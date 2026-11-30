@@ -115,6 +115,7 @@ export function evalExpr(g: Game, area: number, p: number, src: number, that: nu
 export function countOf(g: Game, area: number, p: number, what: string, src = -1): number {
 	const w = what.toLowerCase().replace(/^(a|an) /, '')
 	if (/^villains? under routed$/.test(w)) return g.areas[area].routed?.length ?? 0
+	if (/^facedown encounter cards? in front of you$/.test(w)) return Object.values(g.insts).filter((x) => x.zone === 'dealt' && x.ctrl === p).length
 	if (w === 'villain stage') return ({ I: 1, II: 2, III: 3, IV: 4 } as Record<string, number>)[String(card(I(g, g.areas[area].villain).code).stage ?? 'I').replace(/[AB]$/, '')] ?? (Number.parseInt(String(card(I(g, g.areas[area].villain).code).stage)) || 1)
 	const cm = w.match(/^(?:\w+ )?counters? (?:on|here)\s*(.*)$/)
 	if (cm) {
@@ -1395,6 +1396,12 @@ function fixedTargets(g: Game, who: Who, ctx: Ctx): number[] | null {
 	const p = ctx.player
 	if (who.startsWith('named:')) return named(g, ctx.area, who.slice(6))
 	if (who === 'picks') return (ctx.picks ?? []).filter((u) => g.insts[u])
+	if (who === 'leastScheme' || who === 'mostScheme') {
+		const ss = schemes(g, ctx.area).filter((u) => g.insts[u])
+		if (!ss.length) return []
+		const best = ss.reduce((a, u) => ((who === 'leastScheme' ? g.insts[u].thr < g.insts[a].thr : g.insts[u].thr > g.insts[a].thr) ? u : a), ss[0])
+		return [best]
+	}
 	switch (who) {
 		case 'villain':
 			return [ar.villain]
@@ -2035,6 +2042,35 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			for (const u of t) damage(g, u, n, ctx)
 			return next()
 		}
+		case 'lookEnc': {
+			const top = g.areas[area].encDeck[0]
+			ctx.milled = top !== undefined ? [top] : []
+			if (top !== undefined) log(g, `${srcName}: the top encounter card is ${nameOf(g, top)} (${C(g, top).boost ?? 0} boost).`, p)
+			return next()
+		}
+		case 'cancelAttack': {
+			const aj = [...g.jobs].reverse().find((x) => x.k === 'activate') as Extract<Job, { k: 'activate' }> | undefined
+			if (aj) {
+				for (const b of aj.boosts) if (g.insts[b]?.zone === 'boost') moveTo(g, b, 'encDiscard')
+				g.jobs = g.jobs.filter((x) => x !== aj)
+				log(g, `${srcName}: the attack is cancelled.`, p)
+			}
+			return next()
+		}
+		case 'readyKind': {
+			for (const x of Object.values(g.insts))
+				if (x.ctrl === p && x.zone === 'play' && card(x.code).t === s.kind && (card(x.code).tr ?? '').toLowerCase().includes(s.trait.toLowerCase())) x.ex = false
+			return next()
+		}
+		case 'drawTopIf': {
+			const pl = g.players[p]
+			const top = pl.deck[0]
+			if (top !== undefined) {
+				log(g, `${srcName}: the top card is ${nameOf(g, top)}.`, p)
+				if (cardFilter(s.what)(C(g, top))) moveTo(g, top, 'hand')
+			}
+			return next()
+		}
 		case 'win':
 			g.areas[area].result = 'win'
 			log(g, `${srcName}: the players win!`)
@@ -2289,6 +2325,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const pool = s.zone === 'discard' ? [...pl.discard] : [...(s.top ? pl.deck.slice(0, s.top) : pl.deck), ...(s.zone === 'deckDiscard' ? pl.discard : [])]
 			let match = [...new Set(pool.filter((u) => ok(C(g, u))))]
 			if (s.top === -1 && match.length) match = [match[match.length - 1]] // "the topmost … in your discard pile"
+			if (s.top === -2 && match.length) match = [match[0]] // "the bottommost …"
 			if (!match.length) {
 				log(g, `${srcName}: nothing found for “${s.what}”.`, p)
 				ctx.did = false

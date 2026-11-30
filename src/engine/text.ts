@@ -27,6 +27,8 @@ export type Who =
 	| 'that' // the card the trigger refers to
 	| `named:${string}` // a card in play called this
 	| 'picks' // the cards chosen by "Choose up to 3 different enemies"
+	| 'leastScheme'
+	| 'mostScheme'
 
 export type Step =
 	| { k: 'dmg'; n: Num; to: Who; stun?: boolean }
@@ -102,6 +104,10 @@ export type Step =
 	| { k: 'pickMany'; who: Who; max: number }
 	| { k: 'returnNamed'; name: string }
 	| { k: 'moveDmg'; n: number }
+	| { k: 'cancelAttack' }
+	| { k: 'readyKind'; trait: string; kind: string }
+	| { k: 'drawTopIf'; what: string }
+	| { k: 'lookEnc' }
 	| { k: 'boostPlus'; n: Num }
 	| { k: 'ifControl'; what: string; steps: Step[] }
 	| { k: 'ifSolo'; yes: Step[]; no: Step[] }
@@ -355,6 +361,36 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const alt = sentence(m[1].replace(/\b(a|an) (\w+)$/i, `each $2`), names, villainNames)
 		if (base && alt) return [{ k: 'ifTrait', trait: m[3], yes: alt, no: base }]
 	}
+	if (/^cancel all of its effects and discard it$/i.test(s)) return [{ k: 'cancel' }]
+	if ((m = s.match(/^put (?:a|an) (.+?) from your discard pile on top of your deck$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'top' }]
+	if (/^look at the top card of the encounter deck$/i.test(s)) return [{ k: 'lookEnc' }]
+	if ((m = s.match(/^for each boost icon on that card, (remove|deal) (\d+) additional (threat from|damage to) (?:the chosen|that) (scheme|enemy)$/i)))
+		return [m[1].toLowerCase() === 'remove' ? { k: 'thwart', n: { expr: 'milled:boost', mul: Number(m[2]) }, from: 'that' } : { k: 'dmg', n: { expr: 'milled:boost', mul: Number(m[2]) }, to: 'that' }]
+	if (/^cancel (?:that|this) attack$/i.test(s)) return [{ k: 'cancelAttack' }]
+	if (/^prevent all damage from (?:this|that) attack$/i.test(s)) return [{ k: 'prevent', n: 'all' }]
+	if (/^ready that identity$/i.test(s)) return [{ k: 'ready', who: 'hero' }]
+	if ((m = s.match(/^ready (?:(.+?) and )?each (\w+) (upgrade|support|ally) you control$/i))) {
+		const out: Step[] = []
+		if (m[1]) {
+			const w = whoOf(m[1], names)
+			if (!w) return null
+			out.push({ k: 'ready', who: w })
+		}
+		out.push({ k: 'readyKind', trait: m[2], kind: m[3].toLowerCase() })
+		return out
+	}
+	if ((m = s.match(/^(remove|deal|place) (\d+) threat (?:from|on) the scheme with the (least|most) threat$/i)) || (m = s.match(/^(remove) (\d+) threat from the scheme with the (least|most) threat$/i)))
+		return [m[1].toLowerCase() === 'place' ? { k: 'threat', n: Number(m[2]), on: m[3].toLowerCase() === 'least' ? 'leastScheme' : 'mostScheme' } : { k: 'thwart', n: Number(m[2]), from: m[3].toLowerCase() === 'least' ? 'leastScheme' : 'mostScheme' }]
+	if ((m = s.match(/^if that (enemy|character|minion|villain) has a (stun|confuse|tough) status card, (.+)$/i))) {
+		const st = sentence(m[3].replace(/\bit\b/g, `that ${m[1]}`), names, villainNames)
+		if (st) return [{ k: 'ifStatus', s: m[2].toLowerCase() === 'confuse' ? 'conf' : (m[2].toLowerCase() as 'stun'), who: 'that', steps: st }]
+	}
+	if ((m = s.match(/^look at the top card of your deck\. if (?:that card|it) is an? (.+?), draw it$/i))) return [{ k: 'drawTopIf', what: m[1] }]
+	if ((m = s.match(/^return the bottommost (.+?) from your discard pile to your hand$/i)) || (m = s.match(/^return the topmost (.+?) from your discard pile to your hand$/i)))
+		return [{ k: 'search', what: m[1], zone: 'discard', then: 'hand', top: /bottommost/i.test(s) ? -2 : -1 }]
+	if ((m = s.match(/^(.+?) gets? \+(\d+) (ATK|THW|DEF) for (?:that|this) (?:attack|thwart|defense|use)$/i)) && (whoOf(m[1], names) === 'hero' || names.slice(0, 2).includes(m[1])))
+		return [{ k: 'bonus', stat: m[3].toLowerCase() as 'atk', n: Number(m[2]), who: 'hero' }]
+	if ((m = s.match(/^give each of those (?:characters|enemies|minions) a tough status card$/i))) return [{ k: 'status', s: 'tough', who: 'picks' as Who }]
 	if ((m = s.match(/^for each (printed \[(energy|mental|physical|wild)\] resource|card|boost icon|resource icon|printed resource)s?(?: \(\[boost\]\))? discarded this way, (deal|remove|draw|heal) (\d+) (?:additional )?(damage to|threat from|cards?|damage from) ?(.*)$/i))) {
 		const kind = m[2] ? m[2].toLowerCase() : /boost/i.test(m[1]) ? 'boost' : /resource/i.test(m[1]) ? 'resource' : 'card'
 		const n: Num = { expr: `milled:${kind}`, mul: Number(m[4]) }
@@ -559,6 +595,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		return [{ k: 'encSearch', what: m[1], then: 'reveal', discard: /discard pile/i.test(s) }]
 	if (/^reveal the top card of the encounter deck$/i.test(s) || /^reveal another card from the encounter deck$/i.test(s)) return [{ k: 'revealTop' }]
 	if ((m = s.match(/^look at the top (\d+) cards of your deck$/i))) return [{ k: 'manualLook', n: Number(m[1]) }]
+	if (/^look at the top card of your deck$/i.test(s)) return [{ k: 'manualLook', n: 1 }]
 	if ((m = s.match(/^if (.+?) is (not )?in play, (.+)$/i)) && NAMES.cards.has(m[1].toLowerCase().replace(/^the /, ''))) {
 		const st = sentence(m[3], names, villainNames)
 		if (st) return [{ k: 'ifInPlay', name: m[1].toLowerCase().replace(/^the /, ''), not: !!m[2], steps: st }]
@@ -789,6 +826,8 @@ function fallback(s: string, names: string[], villainNames: string[]): Step[] | 
 		.replace(/\s+\(\[(?:crisis|boost|acceleration|amplify|hazard)\]\)/gi, '')
 		.replace(/\s+in play$/i, '')
 		.replace(/\s+if able$/i, '')
+		.replace(/^(deal|remove|place|draw|heal) (\d+) additional /i, '$1 $2 ')
+		.replace(/ while in (?:hero|alter-ego) form/i, '')
 		.trim()
 	if (tidy !== s) {
 		const t = again(tidy)
@@ -939,6 +978,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 		.split(/(?<=\.)\s+|(?<=!)\s+(?=[A-Z])|\n+/)
 		.map((p) => p.trim())
 		.filter(Boolean)
+	let m2: RegExpMatchArray | null
 	for (const p of parts) {
 		const st = sentence(p, names, villainNames)
 		// "If X, Y. Otherwise, Z." → Z is the "No" answer of the question about X
@@ -953,6 +993,10 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 		}
 		if (st && st.length === 1 && st[0].k === 'otherwise' && prev?.k === 'choose' && prev.options.length === 2 && prev.options[1].label === 'No' && !prev.options[1].steps.length) {
 			prev.options[1] = { label: 'No', steps: st[0].steps }
+			continue
+		}
+		if (prev?.k === 'manualLook' && (prev as { n: number }).n === 1 && (m2 = p.match(/^if (?:that card|it) is an? (.+?), draw it\.?$/i))) {
+			out[out.length - 1] = { k: 'drawTopIf', what: m2[1] }
 			continue
 		}
 		if (!st && /^add (\d+|one|1) (?:of them )?to your hand and discard the (?:others|rest)/i.test(p) && prev?.k === 'manualLook') {
