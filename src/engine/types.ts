@@ -40,6 +40,8 @@ export interface Inst {
 	tough: number
 	/** facedown boost cards waiting for this enemy's next activation */
 	fdBoost?: number
+	/** counters named on the main scheme (knock counters…), apart from its acceleration tokens in ctr */
+	mctr?: number
 	host?: number
 	/** temporary stat bonuses until the end of the phase */
 	bonus?: { atk?: number; thw?: number; def?: number; sch?: number; shield?: number }
@@ -84,6 +86,8 @@ export interface Area {
 	villainDeck?: string[]
 	/** villains defeated so far in a villain-deck scenario ("under Routed") */
 	routed?: string[]
+	/** how the main scheme last advanced ("if the previous stage was advanced by knock counters") */
+	advancedBy?: 'threat' | 'counters' | 'effect'
 	vStage: number
 	villain: number
 	schemeSeq: string[]

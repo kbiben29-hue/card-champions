@@ -3,7 +3,7 @@
 // player can resolve it with the table tools (the game never silently skips text).
 import type { CardData } from '../data/data'
 
-export type Num = number | 'X' | { per: number } | { mul: number; count: string } | { expr: string; mul?: number } // per: n per player; mul: n for each <count>
+export type Num = number | 'X' | { per: number } | { mul: number; count: string; per?: boolean } | { expr: string; mul?: number } // per: n per player; mul: n for each <count>
 
 export type Who =
 	| 'enemy'
@@ -94,6 +94,14 @@ export type Step =
 	| { k: 'win' }
 	| { k: 'setAside'; what: string[] }
 	| { k: 'villainDeck' }
+	| { k: 'boostPlus'; n: Num }
+	| { k: 'ifControl'; what: string; steps: Step[] }
+	| { k: 'ifSolo'; yes: Step[]; no: Step[] }
+	| { k: 'advanceScheme' }
+	| { k: 'fromSetAside'; what: string; n: number; solo?: number; each: boolean }
+	| { k: 'encShuffleIn'; what: string; fromDiscard: boolean }
+	| { k: 'ifAdvanced'; how: 'counters' | 'threat'; steps: Step[] }
+	| { k: 'toughTrait'; trait: string; kind: string }
 	| { k: 'dealThatUnlessSet'; set: string }
 	| { k: 'special'; on: string; label?: string; mine: boolean; one: boolean }
 	| { k: 'redirectAttack' }
@@ -287,6 +295,8 @@ function sentence(raw: string, names: string[], villainNames: string[]): Step[] 
 	if ((m = s.match(/^(.*?)\s*\((\d+)\s*([^)]*?) instead if ([^)]*)\)(.*)$/i))) {
 		const base = sentence(m[1] + m[5], names, villainNames)
 		const alt = sentence((m[1] + m[5]).replace(/\d+/, m[2]), names, villainNames)
+		// the game knows how many players there are
+		if (base && alt && /^this is a single-player game$|^there is only one player$/i.test(m[4].trim())) return [{ k: 'ifSolo', yes: alt, no: base }]
 		if (base && alt) return [{ k: 'choose', options: [{ label: `Yes: ${m[4]} (${m[2]} ${m[3]})`.trim(), steps: alt }, { label: 'No', steps: base }] }]
 	}
 	if ((m = s.match(/^(.*?)\s*\((?:draw|deal|remove|heal) (\d+) [^)]*? instead if ([^)]*)\)(.*)$/i))) {
@@ -295,10 +305,10 @@ function sentence(raw: string, names: string[], villainNames: string[]): Step[] 
 		if (base && alt) return [{ k: 'choose', options: [{ label: `Yes: ${m[3]} (${m[2]})`, steps: alt }, { label: 'No', steps: base }] }]
 	}
 	// "… for each Drone minion engaged with you": the number is counted when it happens
-	if ((m = s.match(/^(.*?\b)(\d+)( .*?) for each (.+?)(?: (?:discarded|placed|dealt) this way)?$/i)) && !/this way$/i.test(s) && !/for this (?:attack|activation|scheme)$/i.test(s)) {
-		const st = sentence(m[1] + m[2] + m[3], names, villainNames)
+	if ((m = s.match(/^(.*?\b)(\d+)(\s*\[per_hero\])?( .*?) for each (.+?)(?: (?:discarded|placed|dealt) this way)?$/i)) && !/this way$/i.test(s) && !/for this (?:attack|activation|scheme)$/i.test(s)) {
+		const st = sentence(m[1] + m[2] + m[4], names, villainNames)
 		if (st && st.length === 1 && 'n' in st[0] && typeof (st[0] as { n: unknown }).n === 'number') {
-			;(st[0] as { n: Num }).n = { mul: Number(m[2]), count: m[4] }
+			;(st[0] as { n: Num }).n = { mul: Number(m[2]), count: m[5], ...(m[3] ? { per: true } : {}) } as Num
 			return st
 		}
 	}
@@ -323,7 +333,26 @@ function sentence(raw: string, names: string[], villainNames: string[]): Step[] 
 	// scenario setup: "Set the Hide! treachery and each Morlock ally aside." / the villain deck
 	if ((m = s.match(/^set (?:the |each )?(.+?) aside(?:,? out of play)?$/i)) && !/modular|encounter set/i.test(m[1]))
 		return [{ k: 'setAside', what: m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.replace(/^(the|each|every|all) /i, '').trim()).filter(Boolean) }]
-	if (/^shuffle the villains together(?: \(without looking\))? to create the villain deck$/i.test(s)) return [{ k: 'villainDeck' }]
+	if (/^shuffle the villains together\s*(?:\(without looking\))?\s*to create the villain deck$/i.test(s)) return [{ k: 'villainDeck' }]
+	if (/^advance to stage \d+A$/i.test(s)) return [{ k: 'advanceScheme' }]
+	if ((m = s.match(/^this card gets \+(\d+|X) boost icons?(?: \(\[boost\]\))?(?:,? where X is (?:equal to )?(.+?))?(?: for this activation)?$/i)))
+		return [{ k: 'boostPlus', n: m[1] === 'X' ? (m[2] ? { expr: m[2] } : 0) : Number(m[1]) }]
+	if ((m = s.match(/^if you control (?:a|an) (.+?), (.+)$/i))) {
+		const st = sentence(m[2].replace(/\bit\b/g, 'that ally'), names, villainNames)
+		if (st) return [{ k: 'ifControl', what: m[1], steps: st }]
+	}
+	if ((m = s.match(/^spend (\d+|a|an) resources? of any type$/i))) return [{ k: 'spendRes', r: 'any', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 }]
+	if ((m = s.match(/^each player puts (\d+|a|an) set-aside (.+?) into play under their control(?: \((\d+) set-aside .+? instead if this is a single-player game\))?$/i)))
+		return [{ k: 'fromSetAside', what: m[2].replace(/s$/, ''), n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1, solo: m[3] ? Number(m[3]) : undefined, each: true }]
+	if ((m = s.match(/^shuffle (?:the )?(.+?) (?:from the encounter discard pile )?into the encounter deck$/i)) && NAMES.cards.has(m[1].toLowerCase().replace(/ (treachery|minion|attachment|side scheme|environment)$/, '')))
+		return [{ k: 'encShuffleIn', what: m[1], fromDiscard: /discard pile/i.test(s) }]
+	if ((m = s.match(/^if the previous stage was advanced by (\w+) counters, (.+)$/i))) {
+		const st = sentence(m[2], names, villainNames)
+		if (st) return [{ k: 'ifAdvanced', how: 'counters', steps: st }]
+	}
+	if ((m = s.match(/^give each (.+?) (ally|minion|character) a tough status card$/i)) && !/^(friendly|other)$/i.test(m[1])) return [{ k: 'toughTrait', trait: m[1], kind: m[2].toLowerCase() === 'character' ? 'ally' : m[2].toLowerCase() }]
+	if (/put it under here$/i.test(s) || /^discard each minion that shares a title with the top villain of the villain deck$/i.test(s)) return [{ k: 'noop' }] // Routed: the engine routes defeated villains
+	if (/^the villain activates against each player in player order$/i.test(s)) return [{ k: 'activate', mode: 'activate' }]
 	if (/^the top card of (?:this|the villain) deck is in play$/i.test(s)) return [{ k: 'noop' }]
 	if ((m = s.match(/^add each (?:card|one) (?:with a printed \[(energy|mental|physical|wild)\] resource )?discarded this way to your hand$/i))) return [{ k: 'addMilled', res: m[1]?.toLowerCase() as 'mental' }]
 	if ((m = s.match(/^discard each other (.+?) environment(?: in play)?$/i))) return [{ k: 'discardEnvTrait', trait: m[1] }]
@@ -417,7 +446,7 @@ function sentence(raw: string, names: string[], villainNames: string[]): Step[] 
 		const w = whoOf(m[1], names)
 		if (w) return [{ k: 'counter', n: -99, who: w }]
 	}
-	if ((m = s.match(/^if there are (\d+)(?: or more)? (?:\w+ )?counters here, (.+)$/i))) {
+	if ((m = s.match(/^if there are (?:at least )?(\d+)(?: or more)? (?:\w+ )?counters here, (.+)$/i))) {
 		const rest = m[2].replace(/^discard this card to (.+)$/i, 'discard this card. $1').replace(/ and (remove|discard|place|deal) /i, '. $1 ')
 		const st = rest.split(/\.\s+/).map((x) => sentence(x, names, villainNames))
 		if (st.every(Boolean)) return [{ k: 'ifCounters', n: Number(m[1]), steps: st.flat() as Step[] }]

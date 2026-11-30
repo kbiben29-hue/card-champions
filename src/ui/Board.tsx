@@ -1017,6 +1017,7 @@ function Tile({ g, x, size, glow, selected, marked, label, ...rest }: { g: Game;
 				)}
 				{x.ctr > 0 && <span className="badge ctr">● {x.ctr}</span>}
 				{x.zone === 'main' && x.ctr > 0 && <span className="badge acc">» {x.ctr}</span>}
+				{x.zone === 'main' && (x.mctr ?? 0) > 0 && <span className="badge ctr">● {x.mctr}</span>}
 				{x.stun > 0 && <span className="badge st stun">STUN{x.stun > 1 ? ` ×${x.stun}` : ''}</span>}
 				{x.conf > 0 && <span className="badge st conf">CONF{x.conf > 1 ? ` ×${x.conf}` : ''}</span>}
 				{x.tough > 0 && <span className="badge st tough">TOUGH</span>}

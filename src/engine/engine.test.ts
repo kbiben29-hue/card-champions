@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, heroes, scenarios } from '../data/data'
-import { apply, attackTargets, named, newGame, playProblem, resolveSteps, stat, thwartTargets, type Game, type Intent } from './engine'
+import { actionsFor, apply, attackTargets, named, newGame, playProblem, resolveSteps, stat, thwartTargets, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -309,4 +309,34 @@ test('Morlock Siege: Hide! and the Morlocks are set aside; a villain deck; 3 rou
 	}
 	assert.equal(g.areas[0].routed?.length, 3)
 	assert.equal(g.winner, 'heroes')
+})
+
+test('Knock, Knock: knock counters each villain phase; at 3 the scheme advances and Morlocks join you', () => {
+	const sc = scenarios().find((x) => x.id === 'morlock_siege')!
+	let g = newGame({ mode: 'coop', seed: 4, players: [{ name: 'K', hero: 'spider_man', deck: deckCodes(starterDeck('spider_man', 'justice', null, 1)) }], areas: [{ scenario: sc.id, modular: sc.modular.slice(0, 2), expert: false }] })
+	g = apply(g, { t: 'mulligan', player: 0, cards: [] })
+	const ar = g.areas[0]
+	const knock = parse(card(g.insts[ar.main].code)).abilities.find((a) => /step one/i.test(a.trigger ?? ''))!
+	assert.ok(knock.steps.every((st) => st.k !== 'manual'))
+	for (let k = 0; k < 3; k++) g = resolveSteps(g, knock.steps, { area: 0, player: 0, src: ar.main })
+	while (g.queue.length) g = apply(g, autoIntent(g)!)
+	assert.equal(card(g.insts[g.areas[0].main].code).n, 'Mutant Massacre')
+	const morlocks = Object.values(g.insts).filter((x) => x.zone === 'play' && card(x.code).n === 'Morlock')
+	assert.equal(morlocks.length, 2) // single-player game: 2 Morlocks
+	assert.ok(morlocks.every((x) => x.tough > 0)) // advanced by knock counters
+	assert.ok(g.areas[0].encDeck.some((u) => card(g.insts[u].code).n === 'Hide!'))
+	assert.equal(g.insts[g.areas[0].main].ctr, 0) // no stray acceleration
+	// Mutant Massacre's Action: exhaust a Morlock ally → shuffle Hide! from the encounter discard pile back in
+	const hide = g.areas[0].encDeck.find((u) => card(g.insts[u].code).n === 'Hide!')!
+	g.areas[0].encDeck = g.areas[0].encDeck.filter((u) => u !== hide)
+	g.areas[0].encDiscard.push(hide)
+	g.insts[hide].zone = 'encDiscard'
+	g.phase = 'player'
+	g.active = 0
+	const acts = actionsFor(g, 0, g.areas[0].main)
+	assert.equal(acts.length, 1)
+	assert.equal(acts[0].why, undefined)
+	g = apply(g, acts[0].intent)
+	assert.equal(g.insts[hide].zone, 'encDeck')
+	assert.equal(Object.values(g.insts).filter((x) => x.zone === 'play' && card(x.code).n === 'Morlock' && x.ex).length, 1)
 })
