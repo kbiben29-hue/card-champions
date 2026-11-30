@@ -111,8 +111,11 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
 
 ## Next steps
 
-0. Card text automation in progress (goal agreed with Kris: 75%): read so far ~55% of player abilities, ~51% of
-   encounter abilities (~53% overall); measure with a coverage script over `CARDS` × `parse()` counting
+0. Card text automation in progress (goal agreed with Kris: 75%), **worked through in order of hero
+   popularity** (Kris's request): `tsx tools/popular.ts` lists heroes most-famous-first with their unread kit
+   text; `tsx tools/popular.ts <set>` shows one hero's. Done so far: roughly the top 30 (Spider-Man … She-Hulk);
+   next: nick_fury, gambit, rogue, magneto, nightcrawler, ghost_spider, wsp, qsv, nebu, valk… Read so far ~61% of
+   player abilities, ~53% of encounter abilities; measure with a coverage script over `CARDS` × `parse()` counting
    abilities with no `manual` step; `npm run sim -- 120 --why` lists the unread text players actually hit, most first.
    "When X attacks" abilities now run as steps during the activation (`attackPlus`, choices, discard after
    attack); "Special" abilities (with their italic labels, e.g. The Hood's Foul Play) resolve via `special`;

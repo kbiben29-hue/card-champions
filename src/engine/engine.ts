@@ -2042,6 +2042,11 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			for (const u of t) damage(g, u, n, ctx)
 			return next()
 		}
+		case 'drawUp': {
+			const pl = g.players[p]
+			draw(g, p, Math.max(0, handSize(g, p) - pl.hand.length))
+			return next()
+		}
 		case 'lookEnc': {
 			const top = g.areas[area].encDeck[0]
 			ctx.milled = top !== undefined ? [top] : []

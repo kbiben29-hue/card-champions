@@ -108,6 +108,7 @@ export type Step =
 	| { k: 'readyKind'; trait: string; kind: string }
 	| { k: 'drawTopIf'; what: string }
 	| { k: 'lookEnc' }
+	| { k: 'drawUp' }
 	| { k: 'boostPlus'; n: Num }
 	| { k: 'ifControl'; what: string; steps: Step[] }
 	| { k: 'ifSolo'; yes: Step[]; no: Step[] }
@@ -276,6 +277,7 @@ function whoOf(s: string, names: string[]): Who | null {
 	if (NAMES.identities.has(s)) return 'hero'
 	if (isVillain(s)) return 'villain'
 	if (/^(the enemy leader|your leader)$/.test(s)) return 'villain'
+	if (/^(an|en|a) enemy with an? \w+ attached$/.test(s) || s === 'en enemy') return 'enemy'
 	// looser references that mean the same thing at a one-player table
 	if (/^(an identity|a hero|an alter-ego|the engaged player|the first player|that player|the active player|the player|your hero or alter-ego|that hero|the attacked hero)$/.test(s)) return 'hero'
 	if (/^(each identity|each player in hero form|each other player|each hero in play|all heroes)$/.test(s)) return 'eachHero'
@@ -362,6 +364,14 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		if (base && alt) return [{ k: 'ifTrait', trait: m[3], yes: alt, no: base }]
 	}
 	if (/^cancel all of its effects and discard it$/i.test(s)) return [{ k: 'cancel' }]
+	if ((m = s.match(/^(?:this|that) attack deals (\d+) additional damage(?: to that enemy)?(?: and gains (overkill|piercing|ranged))?$/i)))
+		return [{ k: 'dmg', n: Number(m[1]), to: 'that' }, ...(m[2] ? [{ k: 'attackGains', kw: m[2].toLowerCase() } as Step] : [])]
+	if ((m = s.match(/^(?:you|your hero) gets? \+(\d+) (ATK|THW|DEF) until the end of (?:this|the) (?:turn|phase|round)$/i))) return [{ k: 'bonus', stat: m[2].toLowerCase() as 'atk', n: Number(m[1]), who: 'hero' }]
+	if ((m = s.match(/^if you have the \[?\[?([\w.'-]+)\]?\]? trait, (.+)$/i))) {
+		const st = sentence(m[2], names, villainNames)
+		if (st) return [{ k: 'ifTrait', trait: m[1], yes: st, no: [] }]
+	}
+	if (/^draw up to your (?:printed )?hand size$/i.test(s)) return [{ k: 'drawUp' }]
 	if ((m = s.match(/^put (?:a|an) (.+?) from your discard pile on top of your deck$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'top' }]
 	if (/^look at the top card of the encounter deck$/i.test(s)) return [{ k: 'lookEnc' }]
 	if ((m = s.match(/^for each boost icon on that card, (remove|deal) (\d+) additional (threat from|damage to) (?:the chosen|that) (scheme|enemy)$/i)))
@@ -837,7 +847,7 @@ function fallback(s: string, names: string[], villainNames: string[]): Step[] | 
 		const t = again(m[1])
 		if (t) return t
 	}
-	if ((m = s.match(/^the player who (?:defeated|controls|completed) (?:this|that) [\w -]+? (may )?(.+)$/i))) {
+	if ((m = s.match(/^the player who (?:defeated|controls|completed) (?:(?:this|that) [\w -]+?|it) (may )?(.+)$/i))) {
 		const t = again(`${m[1] ? 'you may ' : 'that player '}${m[2]}`)
 		if (t) return t
 	}
@@ -993,6 +1003,10 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 		}
 		if (st && st.length === 1 && st[0].k === 'otherwise' && prev?.k === 'choose' && prev.options.length === 2 && prev.options[1].label === 'No' && !prev.options[1].steps.length) {
 			prev.options[1] = { label: 'No', steps: st[0].steps }
+			continue
+		}
+		if ((m2 = p.match(/^X is (?:equal to )?(.+?)\.?$/i)) && prev && 'n' in prev && (prev as { n: unknown }).n === 'X') {
+			out[out.length - 1] = { ...prev, n: { expr: m2[1] } } as Step
 			continue
 		}
 		if (prev?.k === 'manualLook' && (prev as { n: number }).n === 1 && (m2 = p.match(/^if (?:that card|it) is an? (.+?), draw it\.?$/i))) {
