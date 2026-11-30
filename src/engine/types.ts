@@ -80,6 +80,10 @@ export interface Area {
 	players: number[]
 	first: number
 	villainSeq: string[]
+	/** multi-villain scenarios: the shuffled villain deck (card codes), top first */
+	villainDeck?: string[]
+	/** villains defeated so far in a villain-deck scenario ("under Routed") */
+	routed?: string[]
 	vStage: number
 	villain: number
 	schemeSeq: string[]

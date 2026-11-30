@@ -92,6 +92,8 @@ export type Step =
 	| { k: 'traitAttack'; trait: string; mine: boolean }
 	| { k: 'choosePlayer' }
 	| { k: 'win' }
+	| { k: 'setAside'; what: string[] }
+	| { k: 'villainDeck' }
 	| { k: 'dealThatUnlessSet'; set: string }
 	| { k: 'special'; on: string; label?: string; mine: boolean; one: boolean }
 	| { k: 'redirectAttack' }
@@ -318,6 +320,11 @@ function sentence(raw: string, names: string[], villainNames: string[]): Step[] 
 	if ((m = s.match(/^each character (?:that player|you) controls? gets \+(\d+) (THW|ATK|DEF) and \+(\d+) (THW|ATK|DEF) until the end of the phase$/i)))
 		return [{ k: 'bonus', stat: m[2].toLowerCase() as 'atk', n: Number(m[1]), who: 'eachFriendly' }, { k: 'bonus', stat: m[4].toLowerCase() as 'atk', n: Number(m[3]), who: 'eachFriendly' }]
 	if (/^the players win the game$/i.test(s)) return [{ k: 'win' }]
+	// scenario setup: "Set the Hide! treachery and each Morlock ally aside." / the villain deck
+	if ((m = s.match(/^set (?:the |each )?(.+?) aside(?:,? out of play)?$/i)) && !/modular|encounter set/i.test(m[1]))
+		return [{ k: 'setAside', what: m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.replace(/^(the|each|every|all) /i, '').trim()).filter(Boolean) }]
+	if (/^shuffle the villains together(?: \(without looking\))? to create the villain deck$/i.test(s)) return [{ k: 'villainDeck' }]
+	if (/^the top card of (?:this|the villain) deck is in play$/i.test(s)) return [{ k: 'noop' }]
 	if ((m = s.match(/^add each (?:card|one) (?:with a printed \[(energy|mental|physical|wild)\] resource )?discarded this way to your hand$/i))) return [{ k: 'addMilled', res: m[1]?.toLowerCase() as 'mental' }]
 	if ((m = s.match(/^discard each other (.+?) environment(?: in play)?$/i))) return [{ k: 'discardEnvTrait', trait: m[1] }]
 	if (/^discard your hand$/i.test(s)) return [{ k: 'discardHand', n: 99, random: true, each: false }]
@@ -832,7 +839,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 	const out: Step[] = []
 	// split into sentences (keep "e.g." safe enough) and also on " and " joins handled per sentence
 	const parts = t
-		.split(/(?<=[.!])\s+|\n+/)
+		.split(/(?<=\.)\s+|(?<=!)\s+(?=[A-Z])|\n+/)
 		.map((p) => p.trim())
 		.filter(Boolean)
 	for (const p of parts) {

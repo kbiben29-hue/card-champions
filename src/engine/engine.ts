@@ -1041,7 +1041,25 @@ function checkState(g: Game) {
 		if (ar.result) continue
 		// villain defeated
 		const v = g.insts[ar.villain]
-		if (v && v.dmg >= stat(g, ar.villain, 'hp')) {
+		if (v && v.dmg >= stat(g, ar.villain, 'hp') && ar.villainDeck) {
+			// villain-deck scenarios (Morlock Siege): the defeated villain goes under Routed and the next one steps up
+			ar.routed = [...(ar.routed ?? []), v.code]
+			const need = Number((/if there are (\d+) villains under routed, the players win/i.exec(card(I(g, ar.main).code).x ?? '') ?? [])[1] ?? 3)
+			log(g, `${card(v.code).n} is routed (${ar.routed.length}/${need}).`)
+			if (ar.routed.length >= need || !ar.villainDeck.length) {
+				ar.result = 'win'
+				v.zone = 'victory'
+			} else {
+				const code = ar.villainDeck.shift()!
+				v.code = code
+				v.dmg = 0
+				v.stun = 0
+				v.conf = 0
+				v.tough = kw(g, v.uid, 'toughness') ? 1 : 0
+				for (const a of parse(card(code)).abilities.filter((x) => x.timing === 'whenRevealed')) pushSteps(g, a.steps, { area: ar.id, player: ar.players[ar.first], src: v.uid })
+				g.banner = `${card(code).n} steps up!`
+			}
+		} else if (v && v.dmg >= stat(g, ar.villain, 'hp')) {
 			ar.vStage++
 			if (ar.vStage >= ar.villainSeq.length) {
 				ar.result = 'win'
@@ -1803,6 +1821,33 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				log(g, `${srcName}: ${pl.name} discards down to ${nameOf(g, found)}.`, p)
 				if (s.then === 'hand') moveTo(g, found, 'hand')
 				if (s.then === 'play') putIntoPlay(g, found, p)
+			}
+			return next()
+		}
+		case 'setAside': {
+			const ar = g.areas[area]
+			const fits = s.what.map((w) => cardFilter(w))
+			const out = ar.encDeck.filter((u) => fits.some((f) => f(C(g, u))))
+			ar.encDeck = ar.encDeck.filter((u) => !out.includes(u))
+			for (const u of out) I(g, u).zone = 'setAside'
+			if (out.length) log(g, `Setup: ${[...new Set(out.map((u) => nameOf(g, u)))].join(', ')} set aside.`)
+			return next()
+		}
+		case 'villainDeck': {
+			// every villain of the scenario's sets, on the same side (A standard, B expert), shuffled; the top one is in play
+			const ar = g.areas[area]
+			const sc = scenarioById(ar.scenario)
+			const cur = I(g, ar.villain)
+			const side = cur.code.slice(-1)
+			const codes = CARDS.filter((c) => c.t === 'villain' && sc?.sets.includes(c.st ?? '') && c.c.endsWith(side)).map((c) => c.c)
+			if (codes.length > 1) {
+				const deck = shuffle(g, codes)
+				cur.code = deck[0]
+				cur.dmg = 0
+				cur.tough = kw(g, cur.uid, 'toughness') ? 1 : 0
+				ar.villainDeck = deck.slice(1)
+				ar.villainSeq = [deck[0]]
+				log(g, `Setup: the villain deck is shuffled; ${card(deck[0]).n} is the first villain (${deck.length - 1} more in the villain deck).`)
 			}
 			return next()
 		}

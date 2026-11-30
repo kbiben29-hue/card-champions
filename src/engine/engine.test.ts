@@ -294,3 +294,19 @@ test('"If that card\'s printed resource has:" rows follow the discarded card; "a
 	assert.equal(g.later?.length, 1)
 	assert.equal(g.insts[v].dmg, 0)
 })
+
+test('Morlock Siege: Hide! and the Morlocks are set aside; a villain deck; 3 routed villains win', () => {
+	const sc = scenarios().find((x) => x.id === 'morlock_siege')!
+	let g = newGame({ mode: 'coop', seed: 3, players: [{ name: 'K', hero: 'spider_man', deck: deckCodes(starterDeck('spider_man', 'justice', null, 1)) }], areas: [{ scenario: sc.id, modular: sc.modular.slice(0, 2), expert: false }] })
+	g = apply(g, { t: 'mulligan', player: 0, cards: [] })
+	const ar = g.areas[0]
+	assert.equal(ar.villainDeck?.length, 6)
+	assert.ok(!ar.encDeck.some((u) => ['Hide!', 'Morlock'].includes(card(g.insts[u].code).n)))
+	const ctx = { area: 0, player: 0, src: ar.villain }
+	for (let k = 0; k < 3; k++) {
+		assert.equal(g.phase, 'player')
+		g = resolveSteps(g, [{ k: 'dmg', n: 40, to: 'villain' }], ctx)
+	}
+	assert.equal(g.areas[0].routed?.length, 3)
+	assert.equal(g.winner, 'heroes')
+})
