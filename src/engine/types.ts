@@ -55,6 +55,8 @@ export interface Inst {
 
 export interface Player {
 	id: number
+	/** traits gained until the end of the phase (Rocket Boots: Aerial) */
+	gained?: string[]
 	name: string
 	area: number
 	hero: string
@@ -123,6 +125,10 @@ export interface Ctx {
 	that?: number
 	/** cards discarded from a deck by the last step */
 	milled?: number[]
+	/** "Choose up to 3 different enemies" */
+	picks?: number[]
+	/** the last step of a sequence (Wakanda Forever!) */
+	final?: boolean
 	/** the last step did something (for "If no …, this card gains surge") */
 	did?: boolean
 	/** for the encounter card being revealed */

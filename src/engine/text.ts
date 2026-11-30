@@ -26,6 +26,7 @@ export type Who =
 	| 'attached' // the card this is attached to
 	| 'that' // the card the trigger refers to
 	| `named:${string}` // a card in play called this
+	| 'picks' // the cards chosen by "Choose up to 3 different enemies"
 
 export type Step =
 	| { k: 'dmg'; n: Num; to: Who; stun?: boolean }
@@ -48,7 +49,7 @@ export type Step =
 	| { k: 'choose'; options: { label: string; steps: Step[] }[] }
 	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'shuffle'; top?: number; may?: boolean }
 	| { k: 'deckUntil'; what: string; then?: 'hand' | 'play' }
-	| { k: 'branch'; mode: 'res' | 'form' | 'ask'; rows: { cond: string; steps: Step[] }[] }
+	| { k: 'branch'; mode: 'res' | 'form' | 'ask' | 'name'; rows: { cond: string; steps: Step[] }[] }
 	| { k: 'later'; when: 'phase' | 'round' | 'turn'; steps: Step[] }
 	| { k: 'ifPvp'; steps: Step[] }
 	| { k: 'flip' }
@@ -94,6 +95,13 @@ export type Step =
 	| { k: 'win' }
 	| { k: 'setAside'; what: string[] }
 	| { k: 'villainDeck' }
+	| { k: 'resTopDiscard' }
+	| { k: 'gainTrait'; trait: string }
+	| { k: 'ifTrait'; trait: string; yes: Step[]; no: Step[] }
+	| { k: 'ifFinal'; yes: Step[]; no: Step[] }
+	| { k: 'pickMany'; who: Who; max: number }
+	| { k: 'returnNamed'; name: string }
+	| { k: 'moveDmg'; n: number }
 	| { k: 'boostPlus'; n: Num }
 	| { k: 'ifControl'; what: string; steps: Step[] }
 	| { k: 'ifSolo'; yes: Step[]; no: Step[] }
@@ -258,6 +266,7 @@ function whoOf(s: string, names: string[]): Who | null {
 	if (/^attached (minion|villain|enemy|character|ally|scheme)$/.test(s)) return 'attached'
 	if (/^(that enemy|that minion|that character|that scheme|the attacking enemy|that ally)$/.test(s)) return 'that'
 	if (nm.includes(s)) return nm.indexOf(s) < 2 ? 'hero' : 'thisCard'
+	if (/ or /.test(s) && s.split(/ or /).every((x) => nm.slice(0, 2).includes(x) || NAMES.identities.has(x))) return 'hero'
 	if (NAMES.identities.has(s)) return 'hero'
 	if (isVillain(s)) return 'villain'
 	if (/^(the enemy leader|your leader)$/.test(s)) return 'villain'
@@ -281,8 +290,15 @@ function whoOf(s: string, names: string[]): Who | null {
 	return null
 }
 
-/** One sentence → steps (null = not understood). */
+/** One sentence → steps (null = not understood); the last tries (splits, tidying) when nothing matched. */
 function sentence(raw: string, names: string[], villainNames: string[]): Step[] | null {
+	const r = sentenceCore(raw, names, villainNames)
+	if (r) return r
+	const s = raw.trim().replace(/^then,?\s*/i, '').replace(/\.$/, '').trim()
+	return s ? fallback(s, names, villainNames) : r
+}
+
+function sentenceCore(raw: string, names: string[], villainNames: string[]): Step[] | null {
 	let s = raw
 		.trim()
 		.replace(/^then,?\s*/i, '')
@@ -297,6 +313,9 @@ function sentence(raw: string, names: string[], villainNames: string[]): Step[] 
 		const alt = sentence((m[1] + m[5]).replace(/\d+/, m[2]), names, villainNames)
 		// the game knows how many players there are
 		if (base && alt && /^this is a single-player game$|^there is only one player$/i.test(m[4].trim())) return [{ k: 'ifSolo', yes: alt, no: base }]
+		const tr = m[4].trim().match(/^you have the \[?\[?(\w[\w.'-]*)\]?\]? trait$/i)
+		if (base && alt && tr) return [{ k: 'ifTrait', trait: tr[1], yes: alt, no: base }]
+		if (base && alt && /^this is the final step of this sequence$/i.test(m[4].trim())) return [{ k: 'ifFinal', yes: alt, no: base }]
 		if (base && alt) return [{ k: 'choose', options: [{ label: `Yes: ${m[4]} (${m[2]} ${m[3]})`.trim(), steps: alt }, { label: 'No', steps: base }] }]
 	}
 	if ((m = s.match(/^(.*?)\s*\((?:draw|deal|remove|heal) (\d+) [^)]*? instead if ([^)]*)\)(.*)$/i))) {
@@ -330,6 +349,40 @@ function sentence(raw: string, names: string[], villainNames: string[]): Step[] 
 	if ((m = s.match(/^each character (?:that player|you) controls? gets \+(\d+) (THW|ATK|DEF) and \+(\d+) (THW|ATK|DEF) until the end of the phase$/i)))
 		return [{ k: 'bonus', stat: m[2].toLowerCase() as 'atk', n: Number(m[1]), who: 'eachFriendly' }, { k: 'bonus', stat: m[4].toLowerCase() as 'atk', n: Number(m[3]), who: 'eachFriendly' }]
 	if (/^the players win the game$/i.test(s)) return [{ k: 'win' }]
+	// ── hero kits, most popular heroes first (tools/popular.ts)
+	if ((m = s.match(/^(.*?)\s*\((?:from|to|on) each (\w+(?: \w+)?) instead if you have the \[?\[?(\w+)\]?\]? trait\)$/i))) {
+		const base = sentence(m[1], names, villainNames)
+		const alt = sentence(m[1].replace(/\b(a|an) (\w+)$/i, `each $2`), names, villainNames)
+		if (base && alt) return [{ k: 'ifTrait', trait: m[3], yes: alt, no: base }]
+	}
+	if ((m = s.match(/^for each (printed \[(energy|mental|physical|wild)\] resource|card|boost icon|resource icon|printed resource)s?(?: \(\[boost\]\))? discarded this way, (deal|remove|draw|heal) (\d+) (?:additional )?(damage to|threat from|cards?|damage from) ?(.*)$/i))) {
+		const kind = m[2] ? m[2].toLowerCase() : /boost/i.test(m[1]) ? 'boost' : /resource/i.test(m[1]) ? 'resource' : 'card'
+		const n: Num = { expr: `milled:${kind}`, mul: Number(m[4]) }
+		const verb = m[3].toLowerCase()
+		const tgt = m[6] ? (whoOf(m[6], names) ?? (/^that (enemy|scheme|character)$/i.test(m[6]) ? 'that' : null)) : null
+		if (verb === 'deal' && tgt) return [{ k: 'dmg', n, to: tgt }]
+		if (verb === 'remove' && tgt) return [{ k: 'thwart', n, from: tgt }]
+		if (verb === 'heal' && tgt) return [{ k: 'heal', n, who: tgt }]
+		if (verb === 'draw') return [{ k: 'draw', n }]
+	}
+	if ((m = s.match(/^discard (.+?) instead$/i)) && (names.includes(m[1]) || /^this card$/i.test(m[1]))) return [{ k: 'discardSelf' }]
+	if (/^generate the resources of the top card (?:in|of) your discard pile$/i.test(s)) return [{ k: 'resTopDiscard' }]
+	if ((m = s.match(/^return the topmost (.+?) in your discard pile to your hand$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'hand', top: -1 }]
+	if ((m = s.match(/^(?:you )?gains? the \[?\[?(\w+)\]?\]? trait(?: until the end of the (?:phase|round|turn))?$/i))) return [{ k: 'gainTrait', trait: m[1] }]
+	if ((m = s.match(/^choose up to (\d+) (?:different )?(enemies|minions|characters|schemes)$/i))) {
+		const w = ({ enemies: 'enemy', minions: 'minion', characters: 'character', schemes: 'scheme' } as Record<string, Who>)[m[2].toLowerCase()]
+		return [{ k: 'pickMany', who: w, max: Number(m[1]) }]
+	}
+	if ((m = s.match(/^deal (\d+) damage to each of them$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'picks' as Who }]
+	if ((m = s.match(/^remove (\d+) threat from each of them$/i))) return [{ k: 'thwart', n: Number(m[1]), from: 'picks' as Who }]
+	if ((m = s.match(/^return (.+?) to your hand$/i)) && NAMES.cards.has(m[1].toLowerCase()) && !names.includes(m[1])) return [{ k: 'returnNamed', name: m[1] }]
+	if ((m = s.match(/^shuffle (\d+|a|an|one) (.+?) (?:cards? )?from you[r]? discard pile into your deck$/i)))
+		return Array.from({ length: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 }, () => ({ k: 'search', what: m![2], zone: 'discard', then: 'shuffle' }) as Step)
+	if ((m = s.match(/^choose up to (\d+) (?:different )?cards in your discard pile and shuffle them into your deck$/i)))
+		return Array.from({ length: Number(m[1]) }, () => ({ k: 'search', what: 'card', zone: 'discard', then: 'shuffle', may: true }) as Step)
+	if (/^cancel (?:the effects of|all of the effects of|the "?when revealed"? (?:effects|ability) of) that (?:treachery|card)(?: and discard it)?$/i.test(s)) return [{ k: 'cancel' }]
+	if ((m = s.match(/^move (\d+) damage from your (?:hero|identity) to an enemy$/i))) return [{ k: 'moveDmg', n: Number(m[1]) }]
+	if ((m = s.match(/^deal (\d+) damage to the villain and to each enemy engaged with (?:you|that player)$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'villain' }, { k: 'dmg', n: Number(m[1]), to: 'eachMinion' }]
 	// scenario setup: "Set the Hide! treachery and each Morlock ally aside." / the villain deck
 	if ((m = s.match(/^set (?:the |each )?(.+?) aside(?:,? out of play)?$/i)) && !/modular|encounter set/i.test(m[1]))
 		return [{ k: 'setAside', what: m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.replace(/^(the|each|every|all) /i, '').trim()).filter(Boolean) }]
@@ -718,7 +771,7 @@ function sentence(raw: string, names: string[], villainNames: string[]): Step[] 
 		const y = sentence(m[1], names, villainNames)
 		if (y && y.length) return [{ k: 'choose', options: [{ label: `Yes — ${m[1]}`, steps: y }, { label: 'No', steps: [] }] }]
 	}
-	return fallback(s, names, villainNames)
+	return null
 }
 
 const VERBS = 'deal|draw|heal|place|remove|discard|ready|exhaust|stun|confuse|give|take|search|shuffle|return|put|reveal|gain|generate|attach|flip|change|resolve|move|play|add|look|choose|spend|defeat|cancel|prevent|reduce|swap|set'
@@ -827,6 +880,21 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 	const seq = t.match(/^make the following \d+ attacks in order:\s*([\s\S]*)$/i)
 	if (seq) t = seq[1].replace(/•\s*/g, '')
 	// "If that card's printed resource has:\n[physical] - Stun that enemy.\n…" / "If you are in:\n• hero form, …"
+	// "• If you are Bruce Banner, discard 2 cards… • If you are Hulk, exhaust your hero."
+	const ifRows = t.match(/^([\s\S]*?)\n((?:•\s*if you are [^\n]+\n?)+)$/i)
+	if (ifRows) {
+		const before = ifRows[1].trim() ? effect(ifRows[1], names, villainNames) : []
+		const rows = ifRows[2]
+			.split('\n')
+			.map((l) => l.replace(/^•\s*/, '').trim())
+			.filter(Boolean)
+			.map((l) => {
+				const c = l.match(/^if you are (?:in )?(.+?), (.+)$/i)
+				return c ? { cond: c[1], steps: effect(c[2], names, villainNames) } : { cond: l, steps: [{ k: 'manual', text: l } as Step] }
+			})
+		const mode = rows.every((r) => /(hero|alter-ego) form$/i.test(r.cond)) ? 'form' : 'name'
+		return [...before, { k: 'branch', mode, rows }]
+	}
 	const br = t.match(/^([\s\S]*?)\b(?:if|depending on whether) ([^:\n]{0,90}?):\s*\n((?:\s*(?:•|\[(?:physical|energy|mental|wild)\])[\s\S]*))$/i)
 	if (br) {
 		const before = br[1].trim() ? effect(br[1], names, villainNames) : []
@@ -841,7 +909,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 				const c = l.match(/^(.+?)(?:\s+[-–—]\s+|,\s*)(.+)$/)
 				return c ? { cond: c[1].replace(/^if you are /i, ''), text: c[2] } : { cond: l, text: '' }
 			})
-		const mode = /resource/.test(head) ? 'res' : rows.every((r) => /(hero|alter-ego) form$/i.test(r.cond)) ? 'form' : 'ask'
+		const mode = /resource/.test(head) ? 'res' : rows.every((r) => /(hero|alter-ego) form$/i.test(r.cond)) ? 'form' : rows.every((r) => NAMES.identities.has(r.cond.toLowerCase()) || names.slice(0, 2).includes(r.cond)) ? 'name' : 'ask'
 		const out = rows.map((r) => ({ cond: r.cond, steps: /^all of the above\.?$/i.test(r.text) ? [{ k: 'noop' } as Step] : effect(r.text, names, villainNames) }))
 		return [...before, { k: 'branch', mode, rows: out }]
 	}

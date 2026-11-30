@@ -159,11 +159,12 @@ test('Civil War: two teams, each against the other leader, play out', () => {
 })
 
 test('the text reader: "instead if", "for each", drones, encounter searches', () => {
+	// "(8 damage instead if you have the Aerial trait)": the game checks the trait itself
 	const punch = parse(card('01032')).abilities[0].steps[0]
-	assert.equal(punch.k, 'choose')
-	if (punch.k === 'choose') {
-		assert.deepEqual(punch.options[0].steps, [{ k: 'dmg', n: 8, to: 'enemy' }])
-		assert.deepEqual(punch.options[1].steps, [{ k: 'dmg', n: 4, to: 'enemy' }])
+	assert.equal(punch.k, 'ifTrait')
+	if (punch.k === 'ifTrait') {
+		assert.deepEqual(punch.yes, [{ k: 'dmg', n: 8, to: 'enemy' }])
+		assert.deepEqual(punch.no, [{ k: 'dmg', n: 4, to: 'enemy' }])
 	}
 	assert.deepEqual(parse(card('01144a')).abilities[0].steps, [{ k: 'drone', n: 1, each: true, first: false }])
 	const repair = parse(card('01146')).abilities[0].steps

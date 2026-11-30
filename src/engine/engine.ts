@@ -51,7 +51,7 @@ const log = (g: Game, t: string, p?: number) => {
 }
 const perHero = (g: Game, area: number) => g.areas[area].players.filter((p) => !g.players[p].out).length || 1
 type NumV = number | 'X' | { per: number } | { mul: number; count: string; per?: boolean } | { expr: string; mul?: number }
-const nval = (g: Game, n: NumV, area: number, x = 0, p = -1, src = -1, that?: number): number =>
+const nval = (g: Game, n: NumV, area: number, x = 0, p = -1, src = -1, that?: number, milled?: number[]): number =>
 	typeof n === 'number'
 		? n
 		: n === 'X'
@@ -59,11 +59,21 @@ const nval = (g: Game, n: NumV, area: number, x = 0, p = -1, src = -1, that?: nu
 			: 'per' in n && typeof n.per === 'number'
 				? n.per * perHero(g, area)
 				: 'expr' in n
-					? (n.mul ?? 1) * evalExpr(g, area, p, src, that, n.expr)
+					? (n.mul ?? 1) * evalExpr(g, area, p, src, that, n.expr, milled)
 					: (n as { mul: number }).mul * countOf(g, area, p, (n as { count: string }).count, src) * ((n as { per?: boolean }).per ? perHero(g, area) : 1)
 
 /** "your hero's ATK", "that card's printed cost", "the number of boost icons on that card", "the amount of threat on Bomb Scare" */
-export function evalExpr(g: Game, area: number, p: number, src: number, that: number | undefined, expr: string): number {
+export function evalExpr(g: Game, area: number, p: number, src: number, that: number | undefined, expr: string, milled: number[] = []): number {
+	// "for each printed [energy] resource / card / boost icon discarded this way"
+	const ml = expr.match(/^milled:(.+)$/)
+	if (ml) {
+		const k = ml[1]
+		const RES: Record<string, string> = { energy: 'e', mental: 'm', physical: 'p', wild: 'w' }
+		if (k === 'card') return milled.length
+		if (k === 'boost') return milled.reduce((a, u) => a + (C(g, u).boost ?? 0), 0)
+		if (k === 'resource') return milled.reduce((a, u) => a + resourcesOf(g, u).length, 0)
+		return milled.reduce((a, u) => a + [...resourcesOf(g, u)].filter((r) => r === RES[k]).length, 0)
+	}
 	let e = expr.toLowerCase().replace(/\s*\(\[\w+\]\)/g, '').replace(/\.$/, '').trim()
 	let mul = 1
 	if (e.startsWith('double ')) {
@@ -470,6 +480,7 @@ function startTurn(g: Game, p: number) {
 /** "an Avenger ally", "a support with a cost of 2 or less", "an identity-specific event", "a [[Tech]] upgrade" */
 export function cardFilter(what: string): (c: CardData) => boolean {
 	const w = what.toLowerCase().replace(/\[\[|\]\]/g, '').replace(/^(a|an|1|one|the|any) /, '').replace(/ card$/, '').trim()
+	if (/^(card|cards|any card)$/.test(w)) return () => true
 	const cost = w.match(/with a (?:printed )?(?:resource )?cost of (\d+) or (less|more|lower|higher)/)
 	const body = w.replace(/\s*with a (?:printed )?(?:resource )?cost of \d+ or \w+/, '').replace(/\s*(?:named|not named) .*$/, '').trim()
 	const notNamed = what.match(/not named (.+)$/i)?.[1]?.toLowerCase()
@@ -562,6 +573,7 @@ function endPlayerPhase(g: Game, area: number) {
 		const pl = g.players[p]
 		if (pl.out) continue
 		pl.pool = ''
+		pl.gained = undefined
 		// discard down happened through the 'discardDown' prompt answered at end of turn
 		draw(g, p, Math.max(0, handSize(g, p) - pl.hand.length))
 		heroOf(g, p).ex = false
@@ -1041,6 +1053,13 @@ function heal(g: Game, uid: number, n: number | 'all'): number {
 	return k
 }
 
+/** The identity has this trait (printed, or gained this phase like Rocket Boots' Aerial). */
+export function hasTrait(g: Game, p: number, trait: string): boolean {
+	const t = trait.toLowerCase()
+	const pl = g.players[p]
+	return (formCard(g, p).tr ?? '').toLowerCase().replace(/\./g, ' ').split(/\s+/).includes(t) || (pl.gained ?? []).includes(t)
+}
+
 /** The main scheme moves to its next stage: the A side's "When Revealed", then its B side. */
 function advanceMain(g: Game, ar: Area, how: 'threat' | 'counters' | 'effect') {
 	const m = I(g, ar.main)
@@ -1375,6 +1394,7 @@ function fixedTargets(g: Game, who: Who, ctx: Ctx): number[] | null {
 	const ar = g.areas[ctx.area]
 	const p = ctx.player
 	if (who.startsWith('named:')) return named(g, ctx.area, who.slice(6))
+	if (who === 'picks') return (ctx.picks ?? []).filter((u) => g.insts[u])
 	switch (who) {
 		case 'villain':
 			return [ar.villain]
@@ -1447,36 +1467,38 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'dmg': {
 			const t = refs(s.to)
 			if (!t) return false
-			const n = nval(g, s.n, area, stat(g, g.players[p].ident, 'atk'), p, src, ctx.that)
+			const n = nval(g, s.n, area, stat(g, g.players[p].ident, 'atk'), p, src, ctx.that, ctx.milled)
 			let any = 0
 			for (const u of t) {
 				any += damage(g, u, n, ctx)
 				if (s.stun) setStatus(g, u, 'stun')
 			}
 			if (t.length) log(g, `${srcName}: ${n} damage to ${t.map((u) => nameOf(g, u)).join(', ')}.`, p)
+			if (t.length === 1 && ['enemy', 'minion', 'character', 'ally'].includes(s.to)) ctx.that = t[0] // "…that enemy" later on
 			ctx.did = any > 0
 			return next()
 		}
 		case 'thwart': {
 			const t = refs(s.from)
 			if (!t) return false
-			const n = nval(g, s.n, area, stat(g, g.players[p].ident, 'thw'), p, src, ctx.that)
+			const n = nval(g, s.n, area, stat(g, g.players[p].ident, 'thw'), p, src, ctx.that, ctx.milled)
 			let any = 0
 			for (const u of t) any += removeThreat(g, u, n, ctx)
 			if (t.length) log(g, `${srcName}: removes ${n} threat from ${t.map((u) => (g.insts[u] ? nameOf(g, u) : 'a scheme')).join(', ')}.`, p)
+			if (t.length === 1 && ['scheme', 'side'].includes(s.from)) ctx.that = t[0]
 			ctx.did = any > 0
 			return next()
 		}
 		case 'threat': {
 			const t = refs(s.on)
 			if (!t) return false
-			const n = nval(g, s.n, area, 0, p, src, ctx.that)
+			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled)
 			for (const u of t) placeThreat(g, u, n, ctx)
 			ctx.did = t.length > 0
 			return next()
 		}
 		case 'draw': {
-			const n = nval(g, s.n, area, 0, p, src, ctx.that)
+			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled)
 			const who = s.each ? g.areas[area].players.filter((q) => !g.players[q].out) : [p]
 			for (const q of who) draw(g, q, n)
 			log(g, `${srcName}: draw ${n}.`, p)
@@ -1487,7 +1509,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const t = refs(s.who)
 			if (!t) return false
 			let any = 0
-			for (const u of t) any += heal(g, u, s.n === 'all' ? 'all' : nval(g, s.n, area, 0, p, src, ctx.that))
+			for (const u of t) any += heal(g, u, s.n === 'all' ? 'all' : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled))
 			if (t.length) log(g, `${srcName}: heals ${any} damage from ${t.map((u) => nameOf(g, u)).join(', ')}.`, p)
 			ctx.did = any > 0
 			return next()
@@ -1650,7 +1672,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return next()
 		case 'attackPlus': {
 			const aj = [...g.jobs].reverse().find((x) => x.k === 'activate') as Extract<Job, { k: 'activate' }> | undefined
-			const n = nval(g, s.n, area, 0, p, src, ctx.that)
+			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled)
 			if (aj) {
 				aj.plus = (aj.plus ?? 0) + n
 				if (n) log(g, `${srcName}: ${nameOf(g, aj.enemy)} gets +${n} ${s.stat.toUpperCase()} for this ${s.stat === 'atk' ? 'attack' : 'scheme'}.`, p)
@@ -1755,10 +1777,13 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (s.one) cards = cards.slice(0, 1)
 			j.i++
 			const label = s.label?.toLowerCase()
-			for (const u of [...cards].reverse()) {
+			// "Resolving each ability is a step in a sequence": the last one is the final step
+			cards.forEach((u, idx) => void idx)
+			const rev = [...cards].reverse()
+			rev.forEach((u, ri) => {
 				const ab = P(g, u).abilities.filter((a) => a.timing === 'special' && (!label || a.label?.toLowerCase() === label))
-				for (const a of [...ab].reverse()) pushSteps(g, a.steps, { ...ctx, src: u })
-			}
+				for (const a of [...ab].reverse()) pushSteps(g, a.steps, { ...ctx, src: u, final: ri === 0 })
+			})
 			if (!cards.length) log(g, `${srcName}: nothing to resolve.`, p)
 			return false
 		}
@@ -1782,11 +1807,14 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			j.i++
 			let rows: number[] = []
 			if (s.mode === 'res') {
-				const u = ctx.that
+				const u = ctx.milled?.length ? ctx.milled[ctx.milled.length - 1] : ctx.that
 				const res = u !== undefined && g.insts[u] ? resourcesOf(g, u) : ''
 				const names: Record<string, string> = { physical: 'p', energy: 'e', mental: 'm', wild: 'w' }
 				if (res.includes('w')) rows = s.rows.map((_, k) => k)
 				else rows = s.rows.map((r, k) => (res.includes(names[r.cond] ?? '?') ? k : -1)).filter((k) => k >= 0)
+			} else if (s.mode === 'name') {
+				const nm = formCard(g, p).n.toLowerCase()
+				rows = s.rows.map((r, k) => (r.cond.toLowerCase() === nm ? k : -1)).filter((k) => k >= 0)
 			} else if (s.mode === 'form') {
 				const f = g.players[p].form === 'hero' ? 'hero' : 'alter-ego'
 				rows = s.rows.map((r, k) => (r.cond.toLowerCase().startsWith(f) ? k : -1)).filter((k) => k >= 0)
@@ -1950,6 +1978,62 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			j.i++
 			if (x) pushSteps(g, s.steps, { ...ctx, that: x.uid })
 			return false
+		}
+		case 'resTopDiscard': {
+			const pl = g.players[p]
+			const top = pl.discard[pl.discard.length - 1]
+			if (top !== undefined) {
+				pl.pool += resourcesOf(g, top)
+				log(g, `${srcName}: +${resourcesOf(g, top).length} resource (from ${nameOf(g, top)}).`, p)
+			}
+			return next()
+		}
+		case 'gainTrait': {
+			const pl = g.players[p]
+			pl.gained = [...new Set([...(pl.gained ?? []), s.trait.toLowerCase()])]
+			return next()
+		}
+		case 'ifTrait': {
+			j.i++
+			pushSteps(g, hasTrait(g, p, s.trait) ? s.yes : s.no, ctx)
+			return false
+		}
+		case 'ifFinal': {
+			j.i++
+			pushSteps(g, ctx.final ? s.yes : s.no, ctx)
+			return false
+		}
+		case 'pickMany': {
+			const all = targetsFor(g, s.who, ctx)
+			ctx.picks ??= []
+			if (j.pick !== undefined && all.includes(j.pick) && !ctx.picks.includes(j.pick)) ctx.picks.push(j.pick)
+			j.pick = undefined
+			const left = all.filter((u) => !ctx.picks!.includes(u))
+			if (ctx.picks.length < s.max && left.length) {
+				// fewer choices than picks: take them all
+				if (all.length <= s.max) {
+					ctx.picks = all
+					return next()
+				}
+				ask(g, { who: p, kind: 'target', options: left, text: `${srcName}: choose ${ctx.picks.length ? 'another' : 'an'} ${s.who} (${ctx.picks.length + 1} of ${s.max}).`, card: src, why: 'pick' })
+				return false
+			}
+			return next()
+		}
+		case 'returnNamed': {
+			const u = Object.values(g.insts).find((x) => x.ctrl === p && x.zone === 'play' && card(x.code).n.toLowerCase() === s.name.toLowerCase())
+			if (u) moveTo(g, u.uid, 'hand')
+			return next()
+		}
+		case 'moveDmg': {
+			const h = I(g, g.players[p].ident)
+			const n = Math.min(s.n, h.dmg)
+			if (!n) return next()
+			const t = refs('enemy')
+			if (!t) return false
+			h.dmg -= n
+			for (const u of t) damage(g, u, n, ctx)
+			return next()
 		}
 		case 'win':
 			g.areas[area].result = 'win'
@@ -2203,7 +2287,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const pl = g.players[p]
 			const ok = cardFilter(s.what)
 			const pool = s.zone === 'discard' ? [...pl.discard] : [...(s.top ? pl.deck.slice(0, s.top) : pl.deck), ...(s.zone === 'deckDiscard' ? pl.discard : [])]
-			const match = [...new Set(pool.filter((u) => ok(C(g, u))))]
+			let match = [...new Set(pool.filter((u) => ok(C(g, u))))]
+			if (s.top === -1 && match.length) match = [match[match.length - 1]] // "the topmost … in your discard pile"
 			if (!match.length) {
 				log(g, `${srcName}: nothing found for “${s.what}”.`, p)
 				ctx.did = false
@@ -2261,7 +2346,6 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				const u = pl.deck[0]
 				moveTo(g, u, 'discard')
 				ctx.milled.push(u)
-				ctx.that = u
 				log(g, `${srcName}: ${pl.name} discards ${nameOf(g, u)} from the top of their deck.`, p)
 			}
 			return next()
