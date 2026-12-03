@@ -1,8 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { card, imageUrls, maybeCard, type CardData } from '../data/data'
 
 const ok = new Map<string, string>() // code → picture that loaded
-const bad = new Set<string>() // pictures that failed
 
 export const LANDSCAPE = new Set(['main_scheme', 'side_scheme', 'player_side_scheme'])
 export const isLandscape = (code: string) => LANDSCAPE.has(maybeCard(code)?.t ?? '')
@@ -10,32 +9,47 @@ export const isLandscape = (code: string) => LANDSCAPE.has(maybeCard(code)?.t ??
 /** A card picture from MarvelCDB; if no picture loads, a readable text card instead. */
 export function CardImg({ code, className = '', alt }: { code: string; className?: string; alt?: string }) {
 	const c = maybeCard(code)
-	const urls = c ? imageUrls(c).filter((u) => !bad.has(u)) : []
-	const [k, setK] = useState(0)
-	const [retry, setRetry] = useState(0)
-	const known = ok.get(code)
-	const src = known ?? urls[k]
 	if (!c) return <div className={`textcard ${className}`}>?</div>
+	return <CardPicture key={code} c={c} className={className} alt={alt} />
+}
+
+function CardPicture({ c, className, alt }: { c: CardData; className: string; alt?: string }) {
+	const [urls] = useState(() => {
+		const available = imageUrls(c)
+		const known = ok.get(c.c)
+		return known ? [known, ...available.filter((url) => url !== known)] : available
+	})
+	const [index, setIndex] = useState(0)
+	const [retry, setRetry] = useState(false)
+	const timeout = useRef<ReturnType<typeof setTimeout> | null>(null)
+	useEffect(() => () => {
+		if (timeout.current !== null) clearTimeout(timeout.current)
+	}, [])
+
+	const src = urls[index]
 	if (!src) return <TextCard c={c} className={className} />
 	return (
 		<img
 			key={`${src}#${retry}`}
 			className={`cimg ${className}`}
-			src={retry ? `${src}?r=${retry}` : src}
+			src={retry ? `${src}?r=1` : src}
 			alt={alt ?? c.n}
 			draggable={false}
 			decoding="async"
-			onLoad={() => ok.set(code, src)}
+			onLoad={() => ok.set(c.c, src)}
 			onError={() => {
-				// a dropped connection on a phone shouldn't lose the picture: try again twice, then the next file
-				if (retry < 2) {
-					setTimeout(() => setRetry((r) => r + 1), 700 * (retry + 1))
+				if (ok.get(c.c) === src) ok.delete(c.c)
+				if (index + 1 < urls.length || retry) {
+					setIndex(index + 1)
 					return
 				}
-				bad.add(src)
-				ok.delete(code)
-				setRetry(0)
-				setK((x) => x + 1)
+				// Retry once after trying the alternate format. Future mounts can try again.
+				if (timeout.current === null) {
+					timeout.current = setTimeout(() => {
+						setIndex(0)
+						setRetry(true)
+					}, 700)
+				}
 			}}
 		/>
 	)
