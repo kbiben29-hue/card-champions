@@ -1,8 +1,12 @@
 // Character effects: how a card lands on the table and how a hero's hits look, matched to the hero.
 // Hulk smashes the ground, Cyclops fires a red optic blast, Spider-Man casts webs, fliers swoop in,
-// Doctor Strange draws a sigil, Wolverine slashes, Nightcrawler BAMFs… Everything is SVG/CSS, drawn
-// in one fixed layer above the table and gone after about a second.
+// Doctor Strange draws a sigil, Wolverine slashes, Nightcrawler BAMFs… The SVG/CSS layer
+// also provides the base effects on devices without WebGL.
 import type * as React from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { heroes } from '../data/data'
+import { CardImg } from './Card'
+import type { createPixiFx } from './pixiFx'
 
 export type FxKind = 'slam' | 'web' | 'beam' | 'lightning' | 'sigil' | 'claws' | 'shield' | 'smoke' | 'frost' | 'fire' | 'sparks' | 'speed' | 'arrows' | 'rings' | 'symbiote'
 /** How the card itself arrives: drop (default), swoop in from your deck, grow, shrink in from tiny, phase in, pop in after smoke. */
@@ -220,8 +224,59 @@ export function animateArrival(el: HTMLElement, arrive: Arrive, from: DOMRect | 
 }
 
 /** All effects in one fixed layer. */
-export function FxLayer({ items }: { items: Fx[] }) {
-	if (!items.length) return null
+function PixiOverlay({ items }: { items: Fx[] }) {
+	const host = useRef<HTMLDivElement>(null)
+	const renderer = useRef<Awaited<ReturnType<typeof createPixiFx>> | null>(null)
+	const latest = useRef(items)
+
+	useEffect(() => {
+		latest.current = items
+		renderer.current?.sync(items)
+	}, [items])
+
+	useEffect(() => {
+		const element = host.current!
+		const motion = matchMedia('(prefers-reduced-motion: reduce)')
+		let generation = 0
+
+		async function initialize() {
+			const attempt = ++generation
+			try {
+				const { createPixiFx } = await import('./pixiFx')
+				if (attempt !== generation || motion.matches) return
+				const instance = await createPixiFx(element)
+				if (attempt !== generation || motion.matches) {
+					instance.destroy()
+					return
+				}
+				renderer.current = instance
+				instance.sync(latest.current)
+			} catch {
+				// The underlying SVG effects are available even if WebGL or the chunk fails.
+			}
+		}
+
+		const stop = () => {
+			generation++
+			renderer.current?.destroy()
+			renderer.current = null
+		}
+		const onMotionChange = () => {
+			if (motion.matches) stop()
+			else void initialize()
+		}
+		if (!motion.matches) void initialize()
+		motion.addEventListener('change', onMotionChange)
+		return () => {
+			motion.removeEventListener('change', onMotionChange)
+			stop()
+		}
+	}, [])
+
+	return <div ref={host} className="fx-pixi" />
+}
+
+export function FxLayer({ items, enhanced = true }: { items: Fx[]; enhanced?: boolean }) {
 	return (
 		<div className="fx-layer" aria-hidden>
 			<svg className="fx-svg" width="100%" height="100%">
@@ -240,6 +295,7 @@ export function FxLayer({ items }: { items: Fx[] }) {
 					</g>
 				))}
 			</svg>
+			{enhanced && <PixiOverlay items={items} />}
 			{items
 				.filter((z) => z.word)
 				.map((z) => (
@@ -506,28 +562,91 @@ function draw(z: Fx): React.ReactNode {
 	}
 }
 
-/** ?fxdemo — every hero's landing effect and hit, for checking how they look. */
+/** Replay attacks and arrivals on the same effects layer used by the board. */
 export function FxDemo() {
-	const sets = Object.keys(HERO_FX)
-	const params = new URLSearchParams(location.search)
-	const hit = params.get('fxdemo') === 'hit'
-	const W = 70
-	const H2 = 98
-	const cols = Math.max(1, Math.floor((window.innerWidth - 20) / 150))
-	const items: Fx[] = sets.map((s, i) => {
-		const f = HERO_FX[s]
-		const cx = 20 + (i % cols) * 150 + 75
-		const cy = 60 + Math.floor(i / cols) * 190 + 80
-		return { key: s, kind: hit ? f.hit : f.land, x: cx, y: cy, w: W, h: H2, color: f.color, color2: f.color2, word: f.word, big: true, seed: i + 1, fx: hit ? cx - 60 : undefined, fy: hit ? cy + 70 : undefined }
-	})
+	const available = heroes().filter((hero) => HERO_FX[hero.set])
+	const [set, setSet] = useState('cyclops')
+	const [hit, setHit] = useState(new URLSearchParams(location.search).get('fxdemo') === 'hit')
+	const [enhanced, setEnhanced] = useState(true)
+	const [items, setItems] = useState<Fx[]>([])
+	const source = useRef<HTMLDivElement>(null)
+	const target = useRef<HTMLDivElement>(null)
+	const sequence = useRef(0)
+	const hero = available.find((entry) => entry.set === set) ?? available[0]
+	const fx = HERO_FX[hero.set]
+
+	useEffect(() => {
+		if (!items.length) return
+		const timeout = setTimeout(() => setItems([]), 1300)
+		return () => clearTimeout(timeout)
+	}, [items])
+
+	function play() {
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+		const from = source.current!.getBoundingClientRect()
+		const to = hit ? target.current!.getBoundingClientRect() : from
+		const key = ++sequence.current
+		if (!hit) {
+			const element = source.current!
+			for (const animation of element.getAnimations()) animation.cancel()
+			animateArrival(element, fx.arrive, null)
+		}
+		setItems([{
+			key: String(key),
+			kind: hit ? fx.hit : fx.land,
+			x: to.left + to.width / 2,
+			y: to.top + to.height / 2,
+			w: to.width,
+			h: to.height,
+			color: fx.color,
+			color2: fx.color2,
+			word: fx.word,
+			big: true,
+			seed: key,
+			fx: hit ? from.left + from.width / 2 : undefined,
+			fy: hit ? from.top + from.height * 0.3 : undefined,
+		}])
+	}
+
 	return (
-		<div style={{ position: 'relative', minHeight: '100vh', background: '#1b2340' }}>
-			{sets.map((s, i) => (
-				<div key={s} style={{ position: 'absolute', left: 20 + (i % cols) * 150 + 75 - W / 2, top: 60 + Math.floor(i / cols) * 190 + 80 - H2 / 2, width: W, height: H2, background: '#556', border: '2px solid #000', borderRadius: 6, color: '#fff', fontSize: 10, textAlign: 'center' }}>
-					{s}
-				</div>
-			))}
-			<FxLayer items={items} />
-		</div>
+		<main className="fx-demo">
+			<header className="fx-demo-header">
+				<a href={location.pathname}>Card Champions</a>
+				<h1>Character Effects</h1>
+			</header>
+			<div className="fx-demo-stage" key={hero.code}>
+				<div ref={source}><CardImg code={hero.code} /></div>
+				<div ref={target}><CardImg code="01094" /></div>
+			</div>
+			<div className="fx-demo-controls">
+				<label>Hero
+					<select value={hero.set} onChange={(event) => {
+						setItems([])
+						setSet(event.target.value)
+					}}>
+						{available.map((entry) => <option key={entry.set} value={entry.set}>{entry.name}</option>)}
+					</select>
+				</label>
+				<label>Action
+					<select value={hit ? 'attack' : 'arrival'} onChange={(event) => {
+						setItems([])
+						setHit(event.target.value === 'attack')
+					}}>
+						<option value="attack">Attack</option>
+						<option value="arrival">Card arrival</option>
+					</select>
+				</label>
+				<label className="fx-demo-toggle">
+					<input checked={enhanced} type="checkbox" onChange={(event) => {
+						setItems([])
+						setEnhanced(event.target.checked)
+					}} />
+					Enhanced effects
+				</label>
+				<button className="primary" onClick={play}>Play effect</button>
+			</div>
+			<p className="fx-demo-motion">Effects are paused by your reduced-motion preference.</p>
+			<FxLayer items={items} enhanced={enhanced} />
+		</main>
 	)
 }
