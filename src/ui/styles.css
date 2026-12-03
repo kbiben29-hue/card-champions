@@ -5428,3 +5428,43 @@ div.textcard.f-bas {
 		animation-iteration-count: 1 !important;
 	}
 }
+
+/* ───────── pull down to reload (pullRefresh.ts) ───────── */
+.pull-refresh {
+	position: fixed;
+	left: 50%;
+	top: calc(env(safe-area-inset-top, 0px) + 8px);
+	z-index: 9999;
+	transform: translate(-50%, -60px);
+	opacity: 0;
+	pointer-events: none;
+	display: flex;
+	align-items: center;
+	gap: 0.45em;
+	padding: 0.3em 0.9em;
+	background: #fff;
+	color: #111;
+	border: 3px solid #111;
+	border-radius: 6px;
+	box-shadow: 4px 4px 0 #111;
+	font-family: 'Bangers', Impact, sans-serif;
+	font-size: 1.2rem;
+	letter-spacing: 0.05em;
+	white-space: nowrap;
+}
+.pull-refresh.ready {
+	background: var(--gold);
+}
+.pull-refresh .pr-arrow {
+	display: inline-block;
+	font-size: 1.3em;
+	line-height: 1;
+}
+.pull-refresh .pr-arrow.spin {
+	animation: pr-spin 0.7s linear infinite;
+}
+@keyframes pr-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}

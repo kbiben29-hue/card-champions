@@ -100,6 +100,9 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   fallback text cards, rules text with icons), `styles.css`.
 - `src/App.tsx` — 1440-wide stage scaled to fit (height follows the screen's shape: 800–1080), autosave
   (`champions.save.v1`), undo, hot-seat hand-off cover between competitive teams, online host/guest.
+- `src/ui/pullRefresh.ts` — pull down from the top of the screen to reload (iPhone/iPad; the browser's own is
+  off via `overscroll-behavior: none`). Never starts on cards (`touch-action: none`), inputs, during a drag, or
+  inside a scrolled-down list. Autosave brings the table back.
 - `src/net/` — PeerJS online play copied from Argaia (`champions-<code>` peer ids; `?net=local` for tabs).
 
 ## Hard rules
