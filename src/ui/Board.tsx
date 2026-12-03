@@ -396,6 +396,13 @@ export function Board({
 			const add: Fx[] = []
 			const rect = (u: number) => (document.querySelector(`.board [data-uid="${u}"]:not(.hcard)`) as HTMLElement | null)?.getBoundingClientRect() ?? null
 			const deck = (document.querySelector('.board .pile-back.mine') as HTMLElement | null)?.getBoundingClientRect() ?? null
+			const shakeBoard = () => {
+				const felt = document.querySelector('.board') as HTMLElement | null
+				felt?.classList.remove('shake')
+				void felt?.offsetWidth
+				felt?.classList.add('shake')
+				setTimeout(() => felt?.classList.remove('shake'), 450)
+			}
 			let shake = false
 			for (const x of fresh.slice(0, 4)) {
 				const el = document.querySelector(`.board [data-uid="${x.uid}"]:not(.hcard)`) as HTMLElement | null
@@ -406,8 +413,7 @@ export function Board({
 				const hf = heroFx(c.st && HERO_FX[c.st] ? c.st : setOf(x.ctrl), enemy)
 				const r = el.getBoundingClientRect()
 				const big = (c.cost ?? 0) >= 3 || c.t === 'minion' || hf.land === 'slam'
-				animateArrival(el, enemy ? 'drop' : hf.arrive, deck)
-				const delay = !enemy && hf.arrive === 'swoop' ? 520 : 0
+				const delay = animateArrival(el, enemy ? 'drop' : hf.arrive, deck)
 				const item: Fx = {
 					key: `${x.uid}-${performance.now()}`,
 					kind: hf.land,
@@ -421,10 +427,18 @@ export function Board({
 					big,
 					seed: x.uid,
 				}
-				if (delay) setTimeout(() => setFxs((s) => [...s, item]), delay)
-				else add.push(item)
-				if (hf.land === 'slam' && big) shake = true
-				if (delay) setTimeout(() => setFxs((s) => s.filter((z) => z !== item)), delay + 1300)
+				const hardLanding = hf.land === 'slam' && big
+				if (delay) {
+					setTimeout(() => {
+						if (!el.isConnected || !effectsOn() || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+						setFxs((s) => [...s, item])
+						if (hardLanding) shakeBoard()
+						setTimeout(() => setFxs((s) => s.filter((z) => z !== item)), 1300)
+					}, delay)
+				} else {
+					add.push(item)
+					shake ||= hardLanding
+				}
 			}
 			// my hits: Cyclops' optic blast from his card to the enemy, Wolverine's claws on it, webs, lightning…
 			const mineEl = () => rect(g.players[me]?.ident ?? -1)
@@ -457,13 +471,7 @@ export function Board({
 				setFxs((s) => [...s, ...add])
 				setTimeout(() => setFxs((s) => s.filter((z) => !add.includes(z))), 1300)
 			}
-			if (shake) {
-				const felt = document.querySelector('.board') as HTMLElement | null
-				felt?.classList.remove('shake')
-				void felt?.offsetWidth
-				felt?.classList.add('shake')
-				setTimeout(() => felt?.classList.remove('shake'), 450)
-			}
+			if (shake) shakeBoard()
 		})
 	}, [g, me, area])
 
@@ -1241,11 +1249,9 @@ function PromptBox({ g, p, me, marked, send, onHide }: { g: Game; p: Prompt; me:
 			<div className="tray-head">
 				{p.card !== undefined && g.insts[p.card] && <CardImg code={g.insts[p.card].code} className="tray-card" />}
 				<b>{p.text}</b>
-				{p.kind !== 'manual' && (
-					<button className="link hide" onClick={onHide}>
-						hide
-					</button>
-				)}
+				<button className="link hide" onClick={onHide}>
+					hide
+				</button>
 			</div>
 			{body}
 			{rule && <RuleNote r={rule} />}

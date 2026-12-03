@@ -4512,17 +4512,17 @@ div.textcard.f-bas {
 	inset: 0;
 	overflow: visible;
 }
-.fx-pixi {
+.fx-scene {
 	position: absolute;
 	inset: 0;
 }
-.fx-pixi canvas {
+.fx-scene canvas {
 	display: block;
 }
-.fx-pixi canvas[hidden] {
+.fx-scene canvas[hidden] {
 	display: none;
 }
-.fx-layer:has(.fx-pixi-ready:not([hidden])) .fx-beam {
+.fx-layer:has(.fx-scene-ready:not([hidden])) :is(.fx-beam, .fx-slam, .fx-fire, .fx-smoke, .fx-word) {
 	visibility: hidden;
 }
 
@@ -5511,10 +5511,9 @@ div.textcard.f-bas {
 	gap: 18px;
 	padding: clamp(14px, 4vw, 42px);
 	background:
-		radial-gradient(circle at 1px 1px, #fff1 1px, transparent 1.4px) 0 0 / 7px 7px,
-		radial-gradient(ellipse at 14% 70%, #17466d, transparent 57%),
-		radial-gradient(ellipse at 90% 18%, #682630, transparent 52%),
-		#0c1020;
+		radial-gradient(ellipse at 55% 39%, #30333a, transparent 53%),
+		radial-gradient(ellipse at 86% 30%, #392826, transparent 46%),
+		#111318;
 }
 .fx-demo-header {
 	text-align: center;
@@ -5525,10 +5524,9 @@ div.textcard.f-bas {
 }
 .fx-demo-header h1 {
 	margin: 5px 0 0;
-	color: #fff5d3;
-	font: clamp(2.5rem, 8vw, 5.5rem)/1 'Bangers', Impact, sans-serif;
-	letter-spacing: 0.05em;
-	text-shadow: 3px 4px #070910;
+	color: #eeeae3;
+	font: 650 clamp(2rem, 6vw, 4rem)/1.1 system-ui, sans-serif;
+	letter-spacing: -0.035em;
 }
 .fx-demo-stage {
 	display: flex;
@@ -5586,4 +5584,19 @@ div.textcard.f-bas {
 	.fx-demo-motion {
 		display: block;
 	}
+}
+
+.fx-demo .primary,
+.fx-demo .primary:hover {
+	background: #e7ded0;
+	animation: none;
+	transform: none;
+	border: 1px solid #e7ded0;
+	color: #17181c;
+	clip-path: none;
+	box-shadow: none;
+	text-shadow: none;
+	font: 650 1rem system-ui, sans-serif;
+	border-radius: 6px;
+	padding-inline: 14px;
 }
