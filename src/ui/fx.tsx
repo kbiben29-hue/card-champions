@@ -6,7 +6,7 @@ import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { heroes } from '../data/data'
 import { CardImg } from './Card'
-import type { createPixiFx } from './pixiFx'
+import type { createSceneFx } from './sceneFx'
 
 export type FxKind = 'slam' | 'web' | 'beam' | 'lightning' | 'sigil' | 'claws' | 'shield' | 'smoke' | 'frost' | 'fire' | 'sparks' | 'speed' | 'arrows' | 'rings' | 'symbiote'
 /** How the card itself arrives: drop (default), swoop in from your deck, grow, shrink in from tiny, phase in, pop in after smoke. */
@@ -155,7 +155,7 @@ function rng(seed: number) {
 }
 
 /** Play a card's arrival on its own element (Web Animations): swoop from the deck, grow, shrink in… */
-export function animateArrival(el: HTMLElement, arrive: Arrive, from: DOMRect | null) {
+export function animateArrival(el: HTMLElement, arrive: Arrive, from: DOMRect | null, spatial = true) {
 	const tilt = getComputedStyle(el).getPropertyValue('--tilt') || '0deg'
 	const r = el.getBoundingClientRect()
 	const end = `translate(0,0) scale(1) rotate(${tilt})`
@@ -219,14 +219,25 @@ export function animateArrival(el: HTMLElement, arrive: Arrive, from: DOMRect | 
 			]
 			ms = 420
 	}
-	el.animate(frames, { duration: ms, easing: arrive === 'drop' ? 'cubic-bezier(.5,0,.75,0)' : 'cubic-bezier(.3,.7,.3,1)' })
-	return ms
+	if (spatial) {
+		const yaw = arrive === 'swoop' ? -35 : 19
+		frames = frames.map((frame, index) => {
+			const remaining = 1 - index / (frames.length - 1)
+			return {
+				...frame,
+				transform: `perspective(760px) ${frame.transform ?? end} rotateX(${remaining * 34}deg) rotateY(${remaining * yaw}deg)`,
+			}
+		})
+	}
+	const easing = arrive === 'drop' ? 'cubic-bezier(.5,0,.75,0)' : 'cubic-bezier(.3,.7,.3,1)'
+	el.animate(frames, { duration: ms, easing })
+	return arrive === 'swoop' ? 520 : spatial && arrive === 'drop' ? 295 : 0
 }
 
 /** All effects in one fixed layer. */
-function PixiOverlay({ items }: { items: Fx[] }) {
+function SceneOverlay({ items }: { items: Fx[] }) {
 	const host = useRef<HTMLDivElement>(null)
-	const renderer = useRef<Awaited<ReturnType<typeof createPixiFx>> | null>(null)
+	const renderer = useRef<Awaited<ReturnType<typeof createSceneFx>> | null>(null)
 	const latest = useRef(items)
 
 	useEffect(() => {
@@ -242,9 +253,9 @@ function PixiOverlay({ items }: { items: Fx[] }) {
 		async function initialize() {
 			const attempt = ++generation
 			try {
-				const { createPixiFx } = await import('./pixiFx')
+				const { createSceneFx } = await import('./sceneFx')
 				if (attempt !== generation || motion.matches) return
-				const instance = await createPixiFx(element)
+				const instance = createSceneFx(element)
 				if (attempt !== generation || motion.matches) {
 					instance.destroy()
 					return
@@ -273,7 +284,7 @@ function PixiOverlay({ items }: { items: Fx[] }) {
 		}
 	}, [])
 
-	return <div ref={host} className="fx-pixi" />
+	return <div ref={host} className="fx-scene" />
 }
 
 export function FxLayer({ items, enhanced = true }: { items: Fx[]; enhanced?: boolean }) {
@@ -295,7 +306,7 @@ export function FxLayer({ items, enhanced = true }: { items: Fx[]; enhanced?: bo
 					</g>
 				))}
 			</svg>
-			{enhanced && <PixiOverlay items={items} />}
+			{enhanced && <SceneOverlay items={items} />}
 			{items
 				.filter((z) => z.word)
 				.map((z) => (
@@ -572,6 +583,10 @@ export function FxDemo() {
 	const source = useRef<HTMLDivElement>(null)
 	const target = useRef<HTMLDivElement>(null)
 	const sequence = useRef(0)
+	const pending = useRef<ReturnType<typeof setTimeout> | null>(null)
+	useEffect(() => () => {
+		if (pending.current !== null) clearTimeout(pending.current)
+	}, [set, hit, enhanced])
 	const hero = available.find((entry) => entry.set === set) ?? available[0]
 	const fx = HERO_FX[hero.set]
 
@@ -583,15 +598,14 @@ export function FxDemo() {
 
 	function play() {
 		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-		const from = source.current!.getBoundingClientRect()
+		const element = source.current!
+		for (const animation of element.getAnimations()) animation.cancel()
+		const from = element.getBoundingClientRect()
 		const to = hit ? target.current!.getBoundingClientRect() : from
 		const key = ++sequence.current
-		if (!hit) {
-			const element = source.current!
-			for (const animation of element.getAnimations()) animation.cancel()
-			animateArrival(element, fx.arrive, null)
-		}
-		setItems([{
+		if (pending.current !== null) clearTimeout(pending.current)
+		const delay = hit ? 0 : animateArrival(element, fx.arrive, null, enhanced)
+		const item: Fx = {
 			key: String(key),
 			kind: hit ? fx.hit : fx.land,
 			x: to.left + to.width / 2,
@@ -605,7 +619,9 @@ export function FxDemo() {
 			seed: key,
 			fx: hit ? from.left + from.width / 2 : undefined,
 			fy: hit ? from.top + from.height * 0.3 : undefined,
-		}])
+		}
+		if (delay) pending.current = setTimeout(() => setItems([item]), delay)
+		else setItems([item])
 	}
 
 	return (
@@ -641,7 +657,7 @@ export function FxDemo() {
 						setItems([])
 						setEnhanced(event.target.checked)
 					}} />
-					Enhanced effects
+					3D effects
 				</label>
 				<button className="primary" onClick={play}>Play effect</button>
 			</div>
