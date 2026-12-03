@@ -103,13 +103,12 @@ export const hasPicture = (code: string) => {
 	const c = BY.get(code)
 	return !!c && !NO_PIC.has(c.img ?? c.c)
 }
-/** Card picture on MarvelCDB (reprints use the original's picture): the file that exists, first. */
+/** Prefer bundled art and the last known format. The weekly index can lag behind the image host. */
 export function imageUrls(c: CardData): string[] {
 	const code = c.img ?? c.c
 	const b = 'https://marvelcdb.com/bundles/cards/'
-	if (LOCAL.has(code)) return [`./cards/${code}.jpg`]
-	if (NO_PIC.has(code)) return []
-	return JPG.has(code) ? [`${b}${code}.jpg`, `${b}${code}.png`] : [`${b}${code}.png`, `${b}${code}.jpg`]
+	const remote = JPG.has(code) ? [`${b}${code}.jpg`, `${b}${code}.png`] : [`${b}${code}.png`, `${b}${code}.jpg`]
+	return LOCAL.has(code) ? [`./cards/${code}.jpg`, ...remote] : remote
 }
 /** The first of these cards that has a picture (for menus). */
 export const pictureOf = (...codes: string[]) => codes.find((c) => hasPicture(c)) ?? codes[0]
