@@ -855,3 +855,162 @@ test('schemes: Emergency, Psychic Manipulation and Quake; Subdue weakens one att
 test('card text for enemy attacks is never shown half-translated', () => {
 	for (const c of CARDS) assert.ok(!JSON.stringify(parse(c).abilities.map((a) => a.steps)).includes('⟪'), c.c)
 })
+
+// ───────── damage, healing, status cards and threat (R7, R8) ─────────
+const cause = (g: Game, s: Parameters<typeof resolveSteps>[1], src?: number, how?: 'attack' | 'thwart') => resolveSteps(g, s, { area: 0, player: 0, src: src ?? g.areas[0].villain, how })
+
+test('damage from anything: Cosmic Flight, Warning and Wiggle Room prevent it, and a tough status card comes first', () => {
+	let { g, ids, me } = fight('captain_marvel', [], ['01017'])
+	let a = yes(cause(g, [{ k: 'dmg', n: 5, to: 'hero' }]))
+	assert.equal(a.insts[me].dmg, 2)
+	assert.equal(a.insts[ids[0]].zone, 'discard')
+	// declined: all of it
+	assert.equal(settle(cause(g, [{ k: 'dmg', n: 5, to: 'hero' }])).insts[me].dmg, 5)
+	// the tough status card stops it, so nothing is offered
+	g.insts[me].tough = 1
+	a = cause(g, [{ k: 'dmg', n: 5, to: 'hero' }])
+	assert.equal(a.queue.length, 0)
+	assert.deepEqual([a.insts[me].dmg, a.insts[me].tough], [0, 0])
+
+	;({ g, me } = fight('spider_man', ['09021', '01088']))
+	assert.equal(yes(cause(g, [{ k: 'dmg', n: 3, to: 'hero' }])).insts[me].dmg, 2)
+})
+
+test('Groot loses growth counters, Beast Mode and Wild Wild Mojo add damage', () => {
+	let { g, me } = fight('groot')
+	g.insts[me].ctr = 2
+	let a = settle(cause(g, [{ k: 'dmg', n: 5, to: 'hero' }]))
+	assert.deepEqual([a.insts[me].ctr, a.insts[me].dmg], [0, 3])
+
+	;({ g, me } = fight('spider_man'))
+	put(g, '24014', 'side', -1)
+	for (const x of Object.values(g.insts)) if (x.code === '24014') x.thr = 9
+	assert.equal(settle(cause(g, [{ k: 'dmg', n: 2, to: 'hero' }])).insts[me].dmg, 2)
+	g.insts[me].stun = 1
+	a = settle(cause(g, [{ k: 'dmg', n: 2, to: 'hero' }]))
+	assert.equal(a.insts[me].dmg, 3)
+})
+
+test('armour takes the damage, is discarded when full (later in expert mode), and the enemy was not damaged', () => {
+	const { g, v } = fight('spider_man')
+	const suit = put(g, '60117', 'attached', -1, v) // 5, or 8 in expert mode
+	let a = settle(cause(g, [{ k: 'dmg', n: 5, to: 'villain' }]))
+	assert.equal(a.insts[v].dmg, 0)
+	assert.notEqual(a.insts[suit].zone, 'attached')
+	g.areas[0].expert = true
+	a = settle(cause(g, [{ k: 'dmg', n: 5, to: 'villain' }]))
+	assert.deepEqual([a.insts[suit].zone, a.insts[suit].dmg], ['attached', 5])
+})
+
+test('consequential damage and retaliate can be prevented too', () => {
+	const { g } = fight('spider_man')
+	const nick = put(g, '27044', 'play') // Field Agent
+	g.insts[nick].ctr = 3
+	const ally = put(g, '01084', 'play') // Nick Fury (S.H.I.E.L.D.)
+	const go = (x: Game) => apply(x, { t: 'ally', player: 0, uid: ally, power: 'attack', target: x.areas[0].villain })
+	const cons = settle(go(g)).insts[ally].dmg
+	assert.ok(cons > 0)
+	const a = yes(go(g))
+	assert.equal(a.insts[ally].dmg, cons - 1)
+	assert.deepEqual([a.insts[nick].ctr, a.insts[nick].ex], [2, true])
+})
+
+test('after damage: Spider-Ham gains a toon counter, X-23 readies only when exhausted, Orion turns tough', () => {
+	let { g, me } = fight('spiderham')
+	const toons = g.insts[me].ctr
+	assert.equal(settle(cause(g, [{ k: 'dmg', n: 1, to: 'hero' }])).insts[me].ctr, toons + 1)
+
+	;({ g, me } = fight('x23'))
+	let a = settle(cause(g, [{ k: 'dmg', n: 1, to: 'hero' }]))
+	assert.ok(!a.log.some((l) => /^X-23: After/.test(l.t)))
+	a.insts[me].ex = true
+	a = settle(cause(a, [{ k: 'dmg', n: 1, to: 'hero' }]))
+	assert.equal(a.insts[me].ex, false)
+
+	;({ g } = fight('spider_man'))
+	const orion = put(g, '50060', 'engaged')
+	a = settle(cause(g, [{ k: 'dmg', n: 1, to: 'eachMinion' }]))
+	assert.deepEqual([a.insts[orion].dmg, a.insts[orion].tough], [1, 1])
+})
+
+test('Rocket draws for excess damage only', () => {
+	const { g } = fight('rocket')
+	const m = put(g, '01101', 'engaged') // Hydra Mercenary
+	const left = stat(g, m, 'hp')
+	const n = g.players[0].hand.length
+	const at = (k: number) => {
+		const x: Game = structuredClone(g)
+		x.insts[m].dmg = k
+		return settle(hit(x, m)).players[0].hand.length
+	}
+	const atk = stat(g, g.players[0].ident, 'atk')
+	assert.equal(at(left - atk), n)
+	if (atk > 1) assert.equal(at(left - 1), n + 1)
+	else assert.equal(settle(cause(g, [{ k: 'dmg', n: left + 1, to: 'eachMinion' }], g.players[0].ident)).players[0].hand.length, n + 1)
+})
+
+test('status cards: Luke Cage, Mister Sinister and Solid Sound Constructs', () => {
+	let { g, me, v, main } = fight('luke_cage')
+	g.insts[me].tough = 1
+	let a = settle(cause(g, [{ k: 'dmg', n: 4, to: 'hero' }]))
+	assert.deepEqual([a.insts[me].tough, a.insts[me].dmg], [0, 1])
+
+	;({ g, v, main } = fight('spider_man'))
+	g.insts[v].code = '40136'
+	const thr = g.insts[main].thr
+	a = settle(cause(g, [{ k: 'status', s: 'stun', who: 'villain' }]))
+	assert.deepEqual([a.insts[v].stun, a.insts[main].thr], [1, thr + 1])
+
+	;({ g, v } = fight('spider_man'))
+	const c = put(g, '50144', 'attached', -1, v)
+	a = settle(cause(g, [{ k: 'status', s: 'stun', who: 'villain' }]))
+	assert.equal(a.insts[v].stun, 0)
+	assert.notEqual(a.insts[c].zone, 'attached')
+	assert.equal(settle(cause(a, [{ k: 'status', s: 'stun', who: 'villain' }])).insts[v].stun, 1)
+})
+
+test('threat: Counterintelligence and Great Responsibility step in; Day of Reckoning and Henchmen Heist react', () => {
+	let { g, ids, me, main } = fight('spider_man', [], ['08017'])
+	g.insts[main].thr = 0
+	const place = (x: Game, n: number) => cause(x, [{ k: 'threat', n, on: 'main' }])
+	let a = yes(place(g, 5))
+	assert.equal(a.insts[main].thr, 2)
+	assert.equal(a.insts[ids[0]].zone, 'discard')
+	assert.equal(settle(place(g, 5)).insts[main].thr, 5)
+
+	;({ g, me, main } = fight('spider_man', ['01061']))
+	g.insts[main].thr = 0
+	a = yes(place(g, 2))
+	assert.deepEqual([a.insts[main].thr, a.insts[me].dmg], [0, 2])
+
+	;({ g, me } = fight('spider_man'))
+	const day = put(g, '07004', 'side', -1)
+	g.insts[day].thr = 7
+	const put1 = (x: Game, n: number) => settle(cause(x, [{ k: 'threat', n, on: 'thisCard' }], day))
+	assert.deepEqual([put1(g, 1).insts[day].thr, put1(g, 1).insts[me].dmg], [8, 0])
+	assert.deepEqual([put1(g, 3).insts[day].thr, put1(g, 3).insts[me].dmg], [3, 2])
+
+	;({ g, main } = fight('spider_man'))
+	g.insts[main].thr = 0
+	const heist = put(g, '27178', 'side', -1)
+	g.insts[heist].thr = 2
+	const lift = (n: number) => settle(cause(g, [{ k: 'thwart', n, from: 'thisCard' }], heist)).insts[main].thr
+	assert.equal(lift(1), 1)
+	assert.equal(lift(2), 2) // also when that was the last of it
+})
+
+test('the main scheme would be completed: the card that says so steps in first', () => {
+	const { g, v, main } = fight('spider_man')
+	g.insts[v].code = '45101a'
+	const a = settle(cause(g, [{ k: 'threat', n: 99, on: 'main' }]))
+	assert.notEqual(a.phase, 'over')
+	assert.equal(a.insts[main].thr, 0)
+	g.insts[v].code = '45102b'
+	assert.equal(cause(g, [{ k: 'threat', n: 99, on: 'main' }]).phase, 'over')
+})
+
+test('Vision the leader\'s card is not about your own Vision', () => {
+	const { g, me } = fight('vision')
+	put(g, '57046b', 'attached', -1, g.areas[0].villain)
+	assert.equal(settle(cause(g, [{ k: 'dmg', n: 2, to: 'hero' }])).insts[me].dmg, 2)
+})

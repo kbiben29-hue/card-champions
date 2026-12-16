@@ -31,7 +31,8 @@ export type Who =
 	| 'mostScheme'
 
 export type Step =
-	| { k: 'dmg'; n: Num; to: Who; stun?: boolean }
+	/** sure: unpreventable */
+	| { k: 'dmg'; n: Num; to: Who; stun?: boolean; sure?: true }
 	| { k: 'thwart'; n: Num; from: Who }
 	| { k: 'threat'; n: Num; on: Who }
 	| { k: 'draw'; n: Num; each?: boolean }
@@ -80,7 +81,7 @@ export type Step =
 	| { k: 'resolveRevealed' }
 	| { k: 'removeSelf' }
 	| { k: 'exhaustHeroCost' }
-	| { k: 'counter'; n: number | { per: number }; who?: Who }
+	| { k: 'counter'; n: Num; who?: Who }
 	| { k: 'encSearch'; what: string; then: 'reveal' | 'play' | 'engage' | 'hand'; discard: boolean; host?: Who }
 	| { k: 'fdBoost'; who: Who | 'thisEnemy'; n: number; discardSelf?: boolean }
 	| { k: 'pick'; who: Who }
@@ -134,8 +135,15 @@ export type Step =
 	| { k: 'dealThatUnlessSet'; set: string }
 	| { k: 'special'; on: string; label?: string; mine: boolean; one: boolean }
 	| { k: 'redirectAttack'; to?: string }
-	/** this card takes the damage of the attack instead, and is discarded at `max` */
-	| { k: 'absorb'; max: number }
+	/** this card takes the damage instead (only what is over `over`), and is discarded at `max` */
+	| { k: 'absorb'; n: Num; max?: number; over?: number }
+	/** lose a counter for each damage and prevent that much (all: one counter prevents everything) */
+	| { k: 'soak'; n: Num; all?: true }
+	/** prevent some of the threat about to be placed */
+	| { k: 'lessThreat'; n: number | 'all' }
+	| { k: 'allBut'; n: number; on: Who }
+	| { k: 'ifHere'; what: 'thr' | 'dmg'; n: Num; expert?: number; steps: Step[] }
+	| { k: 'lose' }
 	| { k: 'statusOr'; s: 'stun' | 'conf'; alt: Step[] }
 	| { k: 'spendRes'; r: string; n: number }
 	| { k: 'attackPlus'; n: Num; stat: 'atk' | 'sch' }
@@ -205,7 +213,6 @@ export type Window =
 	| 'villainAttacksYou' // when the villain (or an enemy) initiates an attack against you
 	| 'attackDamage' // when you would take damage from an attack
 	| 'treachery' // when a treachery is revealed
-	| 'threatPlaced' // when threat would be placed on a scheme
 	| 'played' // after you play this card / enters play
 	| 'endRound'
 
@@ -355,6 +362,13 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		return st && st.length ? [{ k: 'powerEnd', ...(m[1] ? { if: m[1] as 'cleared' } : {}), steps: st }] : null
 	}
 	if ((m = s.match(/^⟪do (.+)⟫$/))) return [JSON.parse(m[1]) as Step]
+	// "if there is at least 10 threat here, …": the game can see that
+	if ((m = s.match(/^(?:then,? )?if there (?:is|are) (?:at least (\d+)|(\d+) or more|(no))(\s*\[per_hero\])? (threat|damage) here(?: \((\d+) or more in expert mode\))?, ([\s\S]+)$/i)) && !m[3]) {
+		const n = Number(m[1] ?? m[2])
+		return [{ k: 'ifHere', what: m[5].toLowerCase() === 'threat' ? 'thr' : 'dmg', n: m[4] ? { per: n } : n, ...(m[6] ? { expert: Number(m[6]) } : {}), steps: m[7].split('; ').flatMap((x) => effect(`${x.replace(/^./, (a) => a.toUpperCase()).replace(/\.$/, '')}.`, names, villainNames)) }]
+	}
+	if ((m = s.match(/^remove all but (\d+) threat from (?:this scheme|here)$/i))) return [{ k: 'allBut', n: Number(m[1]), on: 'thisCard' }]
+	if (/^the players lose the game$/i.test(s)) return [{ k: 'lose' }]
 	// "Deal 1 damage to the attacker for each boost icon discarded this way"
 	if ((m = s.match(/^(?:take|deal) (\d+) (?:indirect )?damage(?: to (.+?))? for each (.+)$/i))) {
 		const n = eachNum(m[3].replace(/^printed (?=resource)/i, ''), Number(m[1]))
@@ -809,7 +823,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	}
 	if ((m = s.match(/^(ready|exhaust) (.+)$/i))) {
 		const w = whoOf(m[2], names)
-		return w ? [{ k: m[1].toLowerCase() === 'ready' ? 'ready' : 'exhaust', who: w }] : null
+		return w ? [{ k: m[1].toLowerCase() === 'ready' ? 'ready' : 'exhaust', who: w } as Step] : null
 	}
 	if ((m = s.match(/^generate (a|an|\d+) \[(\w+)\] resources?$/i)) || (m = s.match(/^generate (a|an|\d+) resources? of any type$/i))) {
 		const n = /^\d+$/.test(m[1]) ? Number(m[1]) : 1
@@ -1142,10 +1156,9 @@ const TIMING: [RegExp, Timing, ('hero' | 'alter')?][] = [
 function windowOf(trigger: string): Window | undefined {
 	const t = trigger.toLowerCase()
 	if (/when (the villain|an enemy|a villain) (initiates an attack|attacks) (against )?you/.test(t)) return 'villainAttacksYou'
-	if (/when you would take (any amount of )?damage from an attack/.test(t) || /when (your hero|you) would take (any amount of )?damage/.test(t))
-		return 'attackDamage'
+	// without "from an attack" it is any damage: damageMoment()
+	if (/when (your hero|you) would take (any amount of )?damage from an (enemy )?attack/.test(t)) return 'attackDamage'
 	if (/when a treachery( card)? is revealed/.test(t)) return 'treachery'
-	if (/when (any amount of )?threat would be placed on a scheme/.test(t)) return 'threatPlaced'
 	if (/^after you play /.test(t) || /enters play/.test(t)) return 'played'
 	if (/at the end of the round/.test(t)) return 'endRound'
 	return undefined
@@ -1153,7 +1166,7 @@ function windowOf(trigger: string): Window | undefined {
 
 /** A moment in the game that triggers an ability; the engine's emit() announces the same ones. */
 export interface Moment {
-	on: 'villainPhaseBegins' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'boosting' | 'boosted' | 'hurting' | 'hurt'
+	on: 'villainPhaseBegins' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'boosting' | 'boosted' | 'hurting' | 'hurt' | 'statusing' | 'statusOn' | 'toughOff' | 'threatening' | 'threatened' | 'lifted' | 'completing'
 	/** whose moment: yours, this card's own, or any player's (default) */
 	who?: 'you' | 'self' | 'hero' | 'ally'
 	/** changing form: to which one ("this" = the side with the text) */
@@ -1173,6 +1186,10 @@ export interface Moment {
 	foe?: FoeMoment
 	/** about to take (hurting) or having taken (hurt) at least this much damage from an attack */
 	min?: number
+	/** only damage to a defender, excess damage, or exactly what it has left */
+	guarding?: true
+	excess?: true
+	lethal?: true
 }
 export interface FoeMoment {
 	modes: ('attack' | 'scheme')[]
@@ -1205,13 +1222,16 @@ export interface PowerMoment {
 /** A card described in a trigger: "you", "an ally you control", "attached minion", "a Sentinel minion", "Ronan the Accuser". */
 export interface Noun {
 	is?: 'you' | 'self' | 'host' | 'identity'
-	kinds?: ('minion' | 'enemy' | 'ally' | 'side' | 'character' | 'friendly' | 'villain' | 'support')[]
+	kinds?: ('minion' | 'enemy' | 'ally' | 'side' | 'character' | 'friendly' | 'villain' | 'support' | 'main')[]
 	trait?: string
 	name?: string
 	/** it has this card attached */
 	has?: string
 	mine?: true
 	other?: true
+	/** stunned or confused; sharing a trait with your hero */
+	afflicted?: true
+	shares?: true
 }
 function nounOf(c: CardData, s: string): Noun | null {
 	const t = s.trim().replace(/^the player who /, '')
@@ -1370,7 +1390,7 @@ function foeBody(c: CardData, m: Moment, body: string): string {
 		.replace(/if (?:this|that) attack damages a (?:hero|character), (?:that (?:hero|character) is stunned|stun that (?:hero|character))/gi, D({ k: 'attackGains', kw: 'stunOnDamage' }))
 		.replace(/discard each tough status card from that character/gi, D({ k: 'clearStatus', who: 'that', s: 'tough' }))
 	b = b
-		.replace(/place that damage here instead\. then, if there is at least (\d+) damage here, discard ([^.]+)/gi, (w, x, y) => (y.toLowerCase() === c.n.toLowerCase() || /^this card$/i.test(y) ? D({ k: 'absorb', max: n(x) }) : w))
+		.replace(/place that damage here instead\. then, if there is at least (\d+) damage here, discard ([^.]+)/gi, (w, x, y) => (y.toLowerCase() === c.n.toLowerCase() || /^this card$/i.test(y) ? D({ k: 'absorb', n: { expr: 'the damage dealt' }, max: n(x) }) : w))
 		// the attack hits somebody else
 		.replace(/\b(?:it|he|she) attacks (?:an? )?((?:your )?[A-Z][^.]*?) instead/g, (w, x) => (c.t === 'ally' ? w : /^your |leader/.test(x) ? `⟪hand⟫${w}` : D({ k: 'redirectAttack', to: x.toLowerCase() })))
 		.replace(/\bit attacks the villain instead/gi, (w) => `⟪hand⟫${w}`)
@@ -1688,7 +1708,112 @@ function readMoment(c: CardData, ab: Ability): Moment | null {
 		if (m[3]) out.result = 'exact'
 		return out
 	}
-	return powerMoment(c, t) ?? foeMoment(c, ab, t)
+	return powerMoment(c, t) ?? foeMoment(c, ab, t) ?? damageMoment(c, ab, t) ?? threatMoment(c, t)
+}
+
+/** "When … would take damage, place it here instead. Then, if there is at least N damage here, discard": handled in damage(). [1] or [2] = N, [3] = N in expert mode */
+export const ARMOUR = /damage would be (?:dealt to|taken by) [^,]+, place it here instead\.\s*(?:Then, )?if there (?:is|are) (?:at least (\d+)|(\d+) or more) damage here(?: \((\d+) or more in expert mode\))?, (?:discard|(attached enemy attacks the player))|would take any amount of damage, place it here instead\.\s*(?:Then, )?if there (?:is|are) (?:at least (\d+)|(\d+) or more) damage here(?: \((\d+) or more in expert mode\))?, discard/i
+
+/** Damage from any source, and status cards: "When Groot would take any amount of damage", "After a status card is placed on X"… */
+function damageMoment(c: CardData, ab: Ability, t0: string): Moment | null {
+	if (c.f !== 'encounter' && ab.window === 'attackDamage') return null
+	if (ARMOUR.test(ab.text)) return null
+	const t = t0.replace('minister sinister', 'mister sinister')
+	const victim = (s: string): Noun | null => {
+		const n = whom(s)
+		// the leader Vision on an encounter card, not a hero or ally Vision
+		return n?.name && c.f === 'encounter' && NAMES.villains.has(n.name) ? { ...n, kinds: ['enemy'] } : n
+	}
+	const whom = (s: string): Noun | null =>
+		/^(a hero|an identity|a player)$/.test(s) ? { is: 'identity' } : s === 'a character' ? { kinds: ['character'] } : s === 'the enemy leader' ? { kinds: ['villain'] } : s === 'a character other than your hero' ? { kinds: ['friendly'], other: true, shares: true } : s === 'a stunned or confused friendly character' ? { kinds: ['friendly'], afflicted: true } : (nounOf(c, s) ?? (NAMES.identities.has(s) ? { name: s } : null))
+	let m: RegExpMatchArray | null
+	const of = (on: Moment['on'], s: string, more: Partial<Moment> = {}): Moment | null => {
+		const about = victim(s)
+		return about && { on, about, ...more }
+	}
+	if (/^after damage is placed here$/.test(t)) return { on: 'hurt', about: { is: 'self' } }
+	if ((m = t.match(/^(when|after) (.+?) (?:would (?:take|be dealt)|takes?|is dealt) (?:any amount of |at least (\d+) |more than (\d+) |(\d+) or more )?(consequential )?damage( while defending)?( exactly equal to his remaining hit points)?$/))) {
+		const min = m[3] || m[5] ? Number(m[3] ?? m[5]) : m[4] ? Number(m[4]) + 1 : 0
+		return of(m[1] === 'when' ? 'hurting' : 'hurt', m[2], { ...(min ? { min } : {}), ...(m[6] ? { how: 'cons' as const } : {}), ...(m[7] ? { guarding: true as const } : {}), ...(m[8] ? { lethal: true as const } : {}) })
+	}
+	if ((m = t.match(/^when any amount of damage would be dealt to (.+?)( by an attack)?$/))) return of('hurting', m[1], m[2] ? { how: 'attack' } : {})
+	if ((m = t.match(/^when you would deal any amount of damage to (.+)$/))) return of('hurting', m[1], { by: { is: 'you' } })
+	if ((m = t.match(/^after (?:you|a player) deals? (?:any amount of )?(excess )?damage to (.+)$/))) return of('hurt', m[2], { by: { is: 'you' }, ...(m[1] ? { excess: true as const } : {}) })
+	if ((m = t.match(/^after (.+?) deals (\d+) or more damage to (attached .+?) with a single attack$/))) {
+		const by = whom(m[1])
+		return by && of('hurt', m[3], { by, how: 'attack', min: Number(m[2]) })
+	}
+	if ((m = t.match(/^when (.+?)'s attack would deal any amount of damage to (.+)$/))) {
+		const by = victim(m[1])
+		return by && by.is !== 'you' ? of('hurting', m[2], { by, how: 'attack' }) : null
+	}
+	if ((m = t.match(/^after a status card is placed on (.+)$/))) return of('statusOn', m[1])
+	if ((m = t.match(/^after a tough status card is discarded from (.+)$/))) return of('toughOff', m[1])
+	if ((m = t.match(/^when (.+?) would (?:gain a (?:confused or stunned|stunned or confused) status card|be stunned or confused)$/))) return of('statusing', m[1])
+	return null
+}
+/** Threat placed on or removed from a scheme, and the main scheme being completed. */
+function threatMoment(c: CardData, t: string): Moment | null {
+	let m: RegExpMatchArray | null
+	if ((m = t.match(/^when (?:any amount of )?threat would be placed on (a|the main) scheme$/))) return { on: 'threatening', about: { kinds: m[1] === 'a' ? ['side', 'main'] : ['main'] } }
+	if (/^after (?:any amount of )?threat is placed here$/.test(t)) return { on: 'threatened', about: { is: 'self' } }
+	if ((m = t.match(/^after (?:any amount of )?threat is removed from (.+)$/)) && nounOf(c, m[1])?.is === 'self') return { on: 'lifted', about: { is: 'self' } }
+	if (/^when any amount of threat is removed from attached scheme by a thwart$/.test(t)) return { on: 'lifted', about: { is: 'host' }, how: 'thwart' }
+	if (/^when (the main|this) scheme (is|would be) completed$/.test(t)) return { on: 'completing', about: { kinds: ['main'] } }
+	return null
+}
+const ABOUT_DAMAGE = ['hurting', 'hurt', 'statusing', 'statusOn', 'toughOff', 'threatening', 'threatened', 'lifted', 'completing']
+/** What those cards do, as steps the engine knows ("that damage" is filled in by howItWent()). */
+function damageBody(c: CardData, m: Moment, body: string): string {
+	const D = (...s: Step[]) => s.map((x) => `⟪do ${JSON.stringify(x)}⟫`).join('. ')
+	const all: Step = { k: 'prevent', n: 'all' }
+	const n: Num = { expr: 'the damage dealt' }
+	const placed: Num = { expr: 'the threat placed by it' }
+	let b = body.replace(/\[\[|\]\]/g, '').replace(/ \./g, '.')
+	const ident = c.t === 'hero' || c.t === 'alter_ego'
+	if (m.on === 'hurting') {
+		b = b
+			.replace(/^return (?:him|her) to your hand/i, D(all, { k: 'returnHand' }))
+			.replace(/remove that many [\w ]+ counters? from (?:him|her|it|here)\. For each [\w ]+ counter removed this way, prevent 1 of that damage/i, D({ k: 'soak', n }))
+			.replace(/remove 1 [\w ]+ counter from (?:him|her|it|here) instead/i, D({ k: 'soak', n, all: true }))
+			.replace(/remove that many [\w ]+ counters? from ((?!here|him|her)[^.]+?) instead/i, (_w, x) => D(all, { k: 'counter', n: { expr: 'the damage dealt', mul: -1 }, who: `named:${x.toLowerCase()}` }))
+			.replace(/\(you may\) place that many [\w ]+ counters here instead/i, D({ k: 'choose', options: [{ label: 'Place that damage here as counters', steps: [all, { k: 'counter', n }] }, { label: 'No', steps: [] }] }))
+			.replace(/remove (?:that much|an equal amount of) threat from (?:this scheme|here) instead/i, D(all, { k: 'thwart', n, from: 'thisCard' }))
+			.replace(/remove that amount of threat from the main scheme instead(?: \(ignoring.*?icons\))?/i, D(all, { k: 'thwart', n, from: 'main' }))
+			.replace(/(?:reduce|(increase)) that (?:amount|damage) by (\d+)/i, (_w, up, x) => D({ k: 'prevent', n: up ? -Number(x) : Number(x) }))
+			.replace(/increase that amount by that character's ATK/i, D({ k: 'prevent', n: { expr: "that character's ATK", mul: -1 } }))
+			.replace(/(?:if that character shares a Trait with your hero, )?reduce that damage by your DEF/i, D({ k: 'prevent', n: { expr: 'your DEF' } }))
+			.replace(/prevent X of that damage, where X is equal to double your ATK/i, D({ k: 'prevent', n: { expr: 'double your ATK' } }))
+			.replace(/prevent all but (\d+) of that damage\. Place the prevented damage here/i, (_w, x) => D({ k: 'absorb', n, over: Number(x) }))
+			.replace(/(?:wiggle your body and )?prevent all but (\d+) of that damage/i, (_w, x) => D({ k: 'capDamage', n: Number(x) }))
+			.replace(/prevent that damage(?=\.)/i, D(all))
+			.replace(/place it here\. Then, if there is at least (\d+) damage here, discard [^.]+/i, (_w, x) => D({ k: 'absorb', n, max: Number(x) }))
+			.replace(/([A-Z][\w -]+?) takes that damage instead/, (w, x) => (x.toLowerCase() !== c.n.toLowerCase() && !NAMES.identities.has(x.toLowerCase()) ? w : D(all, { k: 'dmg', n, to: x.toLowerCase() === c.n.toLowerCase() ? 'thisCard' : 'hero' })))
+	} else if (m.on === 'hurt') {
+		b = b
+			.replace(/attached character takes an equal amount of damage/i, D({ k: 'dmg', n, to: 'attached' }))
+			.replace(/place an equal amount of threat here/i, D({ k: 'threat', n, on: 'thisCard' }))
+		if (m.about?.is !== 'self') b = b.replace(/^give (?:it|him|her) a tough status card/i, D({ k: 'status', s: 'tough', who: m.about?.kinds?.includes('villain') ? 'villain' : 'attached' }))
+		if (b.toLowerCase().startsWith(`${c.n.toLowerCase()} attacks that player`)) b = D({ k: 'enemyAttacks', who: 'thisCard' }) + b.slice(c.n.length + 20)
+	} else if (m.on === 'statusing') b = b.replace(/discard this card instead\. Give (?:him|her|it) a tough status card/i, D({ k: 'status', s: 'tough', who: 'attached' }, { k: 'discardSelf' }))
+	else if (m.on === 'toughOff') b = b.replace(/(?:he|she) takes (\d+) unpreventable damage/i, (_w, x) => D({ k: 'dmg', n: Number(x), to: 'hero', sure: true }))
+	else if (m.on === 'threatening')
+		b = b
+			.replace(/(?:say "[^"]*" and )?prevent (\d+) of that threat/i, (_w, x) => D({ k: 'lessThreat', n: Number(x) }))
+			.replace(/prevent that threat and /i, `${D({ k: 'lessThreat', n: 'all' })}. `)
+			.replace(/you (or your ally )?takes? it as damage instead/i, (_w, x) => D({ k: 'lessThreat', n: 'all' }, { k: 'dmg', n: placed, to: x ? 'character' : 'hero' }))
+	else if (m.on === 'lifted')
+		b = b.replace(/place an equal amount of threat on the main scheme/i, D({ k: 'threat', n: placed, on: 'main' })).replace(/remove an equal amount of threat from a different scheme/i, D({ k: 'thwart', n: placed, from: 'scheme' }))
+	else if (m.on === 'completing')
+		b = b
+			.replace(/place ([^.]+?) and remove all threat from here instead/i, (_w, x) => `${D({ k: 'allBut', n: 0, on: 'main' })}. Place ${x}`)
+			.replace(/remove all threat from (?:here|it)(?: \(ignoring[^.]*\))?/i, D({ k: 'allBut', n: 0, on: 'main' }))
+			.replace(/(⟫ and place [^.]+?) instead/i, '$1')
+			.replace(/⟫ and place/i, '⟫. Place')
+	if (ident) b = b.replace(/(counters? on) (?:him|her)\b/gi, '$1 this card')
+	// your own hero by name ("ready X-23", "give Colossus a tough status card")
+	if (c.f !== 'encounter' && !ident) b = b.replace(/\b(ready|give) ([A-Z][\w. -]*?)(?=\.|$| a tough)/g, (w, v, x) => (NAMES.identities.has(x.toLowerCase()) ? `${v} your hero` : w))
+	return b
 }
 
 function costs(s: string, names: string[]): Cost[] {
@@ -1798,9 +1923,18 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			let plain = ''
 			const mo = ab.trigger ? momentOf(c, ab) : null
 			if (mo?.power) body = powerBody(mo, body)
-			if (mo?.foe || mo?.on === 'hurting' || mo?.on === 'hurt') body = foeBody(c, mo, (plain = body))
-			const dm = mo?.about && mo.on !== 'hurting' && mo.on !== 'hurt' ? mo : null
+			const hurts = !!mo && ABOUT_DAMAGE.includes(mo.on)
+			if (mo && (mo.foe || hurts)) {
+				plain = body
+				if (hurts) body = damageBody(c, mo, body)
+				if (mo.foe || mo.on === 'hurting' || mo.on === 'hurt') body = foeBody(c, mo, body)
+				// "if there is 10 or more threat here, … . Remove all but 3": everything after it is part of it
+				if (mo.on === 'threatened' || (mo.on === 'hurt' && mo.about?.is === 'self' && c.t === 'environment')) body = body.replace(/ must discard /g, ' discards ').replace(/\s+(?=\S)/g, ' ').replace(/^(if there is [^,]+ here, )([\s\S]+)$/i, (_w, q, rest) => q + rest.replace(/\.\s+(?:Then,? )?(\w)/g, '; $1'))
+			}
+			const dm = mo?.about && !hurts ? mo : null
 			ab.steps = (dm && defeatSteps(c, dm, body, names, villainNames)) || effect(body, names, villainNames)
+			// "discard Sand Form instead → …": the damage doesn't happen
+			if (mo?.on === 'hurting' && arrow.length > 1 && / instead$/i.test(arrow[0].trim())) ab.steps.unshift({ k: 'prevent', n: 'all' })
 			// a half-understood rewrite is never shown: the printed words are
 			if (plain && JSON.stringify(ab.steps).includes('⟪')) ab.steps = effect(plain, names, villainNames)
 			for (const st of ab.steps) if (st.k === 'choose') for (const o of st.options) o.label = o.label.replace(/⟪plus (-?\d+)[^⟫]*⟫/g, (_w, n) => `${Number(n) > 0 ? '+' : ''}${n} for this use`).replace(/⟪[^⟫]*⟫/g, '')

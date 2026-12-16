@@ -53,11 +53,11 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   Resistance; round = Registration player phase, Resistance player phase, both villain phases. Choosing
   Sides is revealed at setup; co-op leader games reveal the leader's side scheme.
   Trigger windows (`openWindow`): villainAttacksYou (free identity interrupts like Spider-Sense resolve by
-  themselves), attackDamage (Backflip-style prevention), treachery (cancel When Revealed), threatPlaced.
+  themselves), attackDamage (Backflip-style prevention), treachery (cancel When Revealed).
   **Moments** (`momentOf()` in text.ts ↔ `emit()` / `stepEvent()` in engine.ts): phases, rounds, turns, changing form,
-  recovering, defending. `momentOf` reads a trigger into a `Moment`; `emit(g, { on, … })` pushes an `event` job: forced
+  recovering, defending, damage, threat. `momentOf` reads a trigger into a `Moment`; `emit(g, { on, … })` pushes an `event` job: forced
   abilities first, then each player's (free ones from play just happen, the rest are offered, cards in hand too). New
-  triggers (R7–R9): add the moment to both; the to-do checker follows `momentOf` by itself.
+  triggers (R9): add the moment to both; the to-do checker follows `momentOf` by itself.
   **Your attacks and thwarts** (`powerMoment()` / `powerBody()` in text.ts ↔ `stepPower()` / `resolve()` in engine.ts): every basic
   attack / thwart and every "(attack)" / "(thwart)" event or ability is one `power` job: stun / confuse → `using` ("when you attack") →
   damage (`hitFoe`: piercing, overkill) → retaliate → `used` ("after you attack") → `powerEnd` steps → consequential damage. Defending
@@ -70,6 +70,12 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   In these events `attacker` is the enemy ("that enemy") and `card` the character hit ("that character"); `attackJob(g)` is the activation to change.
   Your own attacks announce `hurting` / `hurt` for enemies too (`aboutToHit()`; `PowerJob.less` / `cap` change the damage). "Attacks you" is also
   true when an ally defends (FFG ruling); "damages you" is not. `foeBody()` writes `⟪do {step}⟫` marks; if any is left unread, the printed text is read instead.
+  **Damage, status, threat** (`damageMoment()` / `threatMoment()` / `damageBody()` in text.ts): damage from *any* source announces `hurting` / `hurt`.
+  Steps announce it in `dmg`; anything else that hurts (retaliate, overkill, consequential) must go through `strike()`, never bare `damage()`.
+  `soften()` is the one place that prevents / caps / adds damage (`prevent` with a negative n adds). Also `soak` (counters instead), `absorb` (this card
+  takes it), `ifHere` (N threat / damage here), `allBut`, `lose`. "Place it here instead … discard at N" is `ARMOUR` (in `damage()`), not a moment.
+  `setStatus()` announces `statusing` (instead) / `statusOn`; remove tough with `dropTough()` (`toughOff`). `placeThreat()` queues a `place` job when a card
+  cares (`threatening`, `lessThreat`), then `threatened`; `removeThreat()` → `lifted`; `checkState()` → `completing` before the main scheme is completed.
   **Defeats** (`defeatMoment()` / `defeatSteps()` in text.ts ↔ `falls()` / `defeated()` in engine.ts): `checkState()` finds a card
   with no hit points (or a side scheme marked `doomed`), announces `falling` ("would be defeated"; `cleared` for schemes), then
   `defeat` ("when … is defeated", still in play), then removes it and announces `fell` ("after …") and `leaves`. The last two are
@@ -77,7 +83,6 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   `Ctx` of damage() / removeThreat() ("attack", "thwart", "cons"equential). `Noun` describes "you", "an ally you control",
   "attached minion"…. Villains whose "would be defeated" needs scenario rules that don't exist yet are in `LATER` (text.ts). Ends of turns are a
   `turnEnd` job. "+N DEF for that attack" is undone after the attack; `noDamage` steps wait for its result.
-  Armour attachments ("place it here instead … at least N damage") are handled in `damage()`.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).

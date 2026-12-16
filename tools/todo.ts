@@ -7,7 +7,7 @@
 // what the engine now does: LIVE_WINDOWS, LIVE_TRIGGERS, LIVE_COSTS and LIVE_TEXT below.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { CARDS, heroes, packInfo, PACKS, scenarios, setInfo, type CardData } from '../src/data/data'
-import { momentOf, parse, type Ability } from '../src/engine/text'
+import { ARMOUR, momentOf, parse, type Ability } from '../src/engine/text'
 import '../src/engine/engine'
 import { POPULARITY } from './popular'
 
@@ -55,6 +55,7 @@ const LIVE_TEXT: RegExp[] = []
 const EVENT_COSTS_LIVE = false
 const fires = (c: CardData, a: Ability) => {
 	if (momentOf(c, a)) return true // emit() in engine.ts announces it
+	if (ARMOUR.test(a.text)) return true // armour: damage() in engine.ts
 	if (a.window) return LIVE_WINDOWS.has(a.window) && !(a.window === 'played' && /^after you play /i.test(a.trigger ?? '') && !/this (card|event)/i.test(a.trigger ?? '') && !(a.trigger ?? '').toLowerCase().includes(c.n.toLowerCase()))
 	return LIVE_TRIGGERS.some((r) => r.test(a.trigger ?? ''))
 }

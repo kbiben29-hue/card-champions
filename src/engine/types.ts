@@ -191,6 +191,8 @@ export interface Ev {
 	placed?: number
 	excess?: number
 	killed?: boolean
+	/** damage to a character that is defending */
+	guarding?: boolean
 }
 
 /** A hero or ally attacks or thwarts: with a basic power, or through the steps of an event or ability. */
@@ -223,6 +225,7 @@ export interface PowerJob {
 	less?: Record<number, number | 'all'>
 	cap?: Record<number, number>
 	hits?: Record<number, number>
+	over?: Record<number, number>
 	cons: number | 'none'
 	after: { if?: 'cleared' | 'hurt' | 'killed'; steps: Step[]; ctx: Ctx }[]
 }
@@ -233,7 +236,10 @@ export type Job =
 	| PowerJob
 	/** announce something once everything above it is done */
 	| { k: 'say'; ev: Ev }
-	| { k: 'steps'; steps: Step[]; ctx: Ctx; i: number; pick?: number; picks?: number[] }
+	/** facing / less / cap / told: damage these steps are about to deal, like in PowerJob */
+	| { k: 'steps'; steps: Step[]; ctx: Ctx; i: number; pick?: number; picks?: number[]; facing?: number; told?: string[]; less?: Record<number, number | 'all'>; cap?: Record<number, number> }
+	/** threat that some card may still prevent */
+	| { k: 'place'; uid: number; n: number; ctx: Ctx; step: number; less?: number | 'all' }
 	| { k: 'villainPhase'; area: number; step: number; who?: number; told?: string[] }
 	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[]
 			/** attacks a hero, schemes against an alter-ego: decided when it starts */
