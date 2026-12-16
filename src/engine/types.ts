@@ -185,6 +185,12 @@ export interface Ev {
 	hurt?: boolean
 	cleared?: boolean
 	gains?: string[]
+	/** an enemy's activation (attacker = the enemy, card = whom it hits): attack or scheme, undefended, threat placed, excess damage */
+	foe?: 'attack' | 'scheme'
+	undefended?: boolean
+	placed?: number
+	excess?: number
+	killed?: boolean
 }
 
 /** A hero or ally attacks or thwarts: with a basic power, or through the steps of an event or ability. */
@@ -211,6 +217,12 @@ export interface PowerJob {
 	cleared?: boolean
 	killed?: boolean
 	cancelled?: boolean
+	/** the enemy about to take damage, those already announced, less damage for them, and what they took */
+	facing?: number
+	told?: string[]
+	less?: Record<number, number | 'all'>
+	cap?: Record<number, number>
+	hits?: Record<number, number>
 	cons: number | 'none'
 	after: { if?: 'cleared' | 'hurt' | 'killed'; steps: Step[]; ctx: Ctx }[]
 }
@@ -223,7 +235,23 @@ export type Job =
 	| { k: 'say'; ev: Ev }
 	| { k: 'steps'; steps: Step[]; ctx: Ctx; i: number; pick?: number; picks?: number[] }
 	| { k: 'villainPhase'; area: number; step: number; who?: number; told?: string[] }
-	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[] }
+	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[]
+			/** attacks a hero, schemes against an alter-ego: decided when it starts */
+			auto?: boolean
+			warned?: boolean
+			said?: boolean
+			opened?: boolean
+			asked?: boolean
+			prevented?: number | 'all'
+			cap?: number
+			removes?: boolean
+			perBoost?: number
+			/** the boost card being turned faceup (index), announced, and how it is cancelled */
+			turn?: number
+			peek?: boolean
+			cancelBoost?: 'icons' | 'both' | 'card'
+			boostTotal?: number
+			ends?: { if?: 'killed'; steps: Step[]; ctx: Ctx }[] }
 	| { k: 'reveal'; area: number; player: number; uid: number; step: number; fromDeck: boolean; surge?: boolean; cancelled?: boolean }
 	| { k: 'deal'; area: number }
 	| { k: 'endRound'; step?: number }

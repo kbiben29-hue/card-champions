@@ -59,9 +59,21 @@ export type Step =
 	| { k: 'flip' }
 	| { k: 'returnHand' }
 	| { k: 'discardSelf' }
-	| { k: 'prevent'; n: number | 'all' }
+	| { k: 'prevent'; n: Num | 'all' }
+	/** this attack can't deal more than n damage */
+	| { k: 'capDamage'; n: number }
+	/** during an enemy's activation: it schemes / attacks instead; its threat is removed, not placed; +n icons on each boost card */
+	| { k: 'switchTo'; mode: 'attack' | 'scheme' }
+	| { k: 'schemeRemoves' }
+	| { k: 'boostEach'; n: number }
+	/** the boost card being turned faceup loses its icons (and ability), or is discarded */
+	| { k: 'cancelBoost'; what: 'icons' | 'both' | 'card' }
+	/** declare this card (or your hero) the defender without exhausting */
+	| { k: 'defendWith'; who: 'thisCard' | 'hero' }
+	/** once the enemy's attack / activation is over (if it defeated its target) */
+	| { k: 'atEnd'; if?: 'killed'; steps: Step[] }
 	| { k: 'cancel' }
-	| { k: 'mill'; n: number }
+	| { k: 'mill'; n: Num }
 	| { k: 'attackGains'; kw: 'ranged' | 'overkill' | 'piercing' | 'stunOnDamage' }
 	| { k: 'extraBoost'; n: number }
 	| { k: 'revealThis' }
@@ -121,7 +133,9 @@ export type Step =
 	| { k: 'toughTrait'; trait: string; kind: string }
 	| { k: 'dealThatUnlessSet'; set: string }
 	| { k: 'special'; on: string; label?: string; mine: boolean; one: boolean }
-	| { k: 'redirectAttack' }
+	| { k: 'redirectAttack'; to?: string }
+	/** this card takes the damage of the attack instead, and is discarded at `max` */
+	| { k: 'absorb'; max: number }
 	| { k: 'statusOr'; s: 'stun' | 'conf'; alt: Step[] }
 	| { k: 'spendRes'; r: string; n: number }
 	| { k: 'attackPlus'; n: Num; stat: 'atk' | 'sch' }
@@ -340,6 +354,14 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const st = /^discard that ally$/i.test(m[2]) ? [{ k: 'thatTo', to: 'discard' } as Step] : sentence(m[2], names, villainNames)
 		return st && st.length ? [{ k: 'powerEnd', ...(m[1] ? { if: m[1] as 'cleared' } : {}), steps: st }] : null
 	}
+	if ((m = s.match(/^⟪do (.+)⟫$/))) return [JSON.parse(m[1]) as Step]
+	// "Deal 1 damage to the attacker for each boost icon discarded this way"
+	if ((m = s.match(/^(?:take|deal) (\d+) (?:indirect )?damage(?: to (.+?))? for each (.+)$/i))) {
+		const n = eachNum(m[3].replace(/^printed (?=resource)/i, ''), Number(m[1]))
+		const to = m[2] ? whoOf(m[2], names) : 'hero'
+		if (n && to) return [{ k: 'dmg', n, to }]
+	}
+	if ((m = s.match(/^discard (?:(?:the top )?X cards from(?: the top of)? your deck, where X is|cards from the top of your deck equal to) (.+)$/i)) && knownExpr(m[1])) return [{ k: 'mill', n: { expr: m[1] } }]
 	if (/^return that event to your hand$/i.test(s)) return [{ k: 'thatTo', to: 'hand' }]
 	// setup: "Put The Champion environment card and The Challengers environment card into play, each with its … side faceup"
 	if ((m = s.match(/^put the (.+?) environment(?: card)?(?: and the (.+?) environment(?: card)?)? into play(, (?:each with its )?\[?\[?[\w ]+\]?\]? side faceup)?$/i)) && (m[2] || m[3]))
@@ -520,7 +542,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	// facedown boost cards wait for that enemy's next activation
 	if ((m = s.match(/^give (.+?) (\d+|a|an|one) facedown boost cards?$/i))) {
 		const t = m[1].toLowerCase()
-		const w = /^(him|her|the villain|the active villain|attached villain|the enemy leader)$/.test(t) || villainNames.some((v) => v.toLowerCase() === t) ? 'villain' : /^(this enemy|this minion|it)$/.test(t) ? 'thisEnemy' : whoOf(m[1], names)
+		const w = t === 'that enemy' ? 'that' : /^(him|her|the villain|the active villain|attached villain|the enemy leader)$/.test(t) || villainNames.some((v) => v.toLowerCase() === t) ? 'villain' : /^(this enemy|this minion|it)$/.test(t) ? 'thisEnemy' : whoOf(m[1], names)
 		if (w) return [{ k: 'fdBoost', who: w, n: /^\d+$/.test(m[2]) ? Number(m[2]) : 1 }]
 	}
 	if ((m = s.match(/^give this card to (.+?) as a facedown boost card$/i))) {
@@ -574,12 +596,21 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	}
 	// ── during an enemy's attack or scheme: "he gets +2 ATK for this attack"
 	if ((m = s.match(/^(?!(?:choose to )?either )(?:he|she|it|they|the villain|this enemy|that enemy|the attacking enemy|.+?) gets \+(\d+|X) (ATK|SCH) (for each .+? )?for this (?:attack|activation|scheme)$/i))) {
-		const n: Num = m[3] ? { mul: m[1] === 'X' ? 1 : Number(m[1]), count: m[3].replace(/^for each /i, '').trim() } : m[1] === 'X' ? 'X' : Number(m[1])
+		const n: Num = m[3] ? eachNum(m[3].replace(/^for each /i, ''), m[1] === 'X' ? 1 : Number(m[1])) ?? { mul: m[1] === 'X' ? 1 : Number(m[1]), count: m[3].replace(/^for each /i, '').trim() } : m[1] === 'X' ? 'X' : Number(m[1])
 		return [{ k: 'attackPlus', n, stat: m[2].toLowerCase() as 'atk' }]
 	}
 	if ((m = s.match(/^(?!(?:choose to )?either )(?:he|she|it|.+?) gets \+(\d+) (ATK|SCH) for each (.+?) for this (?:attack|activation|scheme)$/i)))
-		return [{ k: 'attackPlus', n: { mul: Number(m[1]), count: m[3] }, stat: m[2].toLowerCase() as 'atk' }]
+		return [{ k: 'attackPlus', n: eachNum(m[3], Number(m[1])) ?? { mul: Number(m[1]), count: m[3] }, stat: m[2].toLowerCase() as 'atk' }]
 	if (/^(?:discard this card after this attack|after this attack, discard this card)$/i.test(s)) return [{ k: 'discardAfterAttack' }]
+	if (/^discard this card after this activation$/i.test(s)) return [{ k: 'discardAfterAttack' }]
+	if ((m = s.match(/^if (?:this|that|the) attack defeats (?:an ally|a character|a friendly character), (.+)$/i))) {
+		const st = sentence(m[1], names, villainNames)
+		if (st && st.length) return [{ k: 'atEnd', if: 'killed', steps: st }]
+	}
+	if (!/discard /i.test(s) && (m = s.match(/^(?:at the end of|after) (?:this|that) (?:attack|activation), (.+)$/i))) {
+		const st = sentence(m[1], names, villainNames)
+		if (st && st.length) return [{ k: 'atEnd', steps: st }]
+	}
 	if (/^do not deal any boost cards for (?:that|this) (?:attack|activation)$/i.test(s)) return [{ k: 'extraBoost', n: -9 }]
 	if ((m = s.match(/^(?:choose to )?either (.+?),? or (.+)$/i)) && !/^each player/i.test(s)) {
 		const a = sentence(m[1], names, villainNames)
@@ -723,7 +754,8 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^(?:he|she|it|they|the villain|the enemy leader) (attacks|schemes) (?:you )?instead$/i))) return [{ k: 'activate', mode: m[1].toLowerCase() === 'attacks' ? 'attack' : 'scheme' }]
 	if ((m = s.match(/^if this activation is an attack, it gains (piercing|overkill|ranged)$/i)) || (m = s.match(/^the attack gains (piercing|overkill|ranged)$/i)))
 		return [{ k: 'attackGains', kw: m[1].toLowerCase() as 'piercing' }]
-	if ((m = s.match(/^give (?:the activating enemy|that enemy|the enemy leader) a tough status card$/i))) return [{ k: 'status', s: 'tough', who: 'villain' }]
+	if (/^give (?:the activating enemy|that enemy) a tough status card$/i.test(s)) return [{ k: 'status', s: 'tough', who: 'that' }]
+	if ((m = s.match(/^give (?:the enemy leader) a tough status card$/i))) return [{ k: 'status', s: 'tough', who: 'villain' }]
 	if ((m = s.match(/^choose to either (.+?) or (.+)$/i))) {
 		const a = sentence(m[1].replace(/^take/i, 'take'), names, villainNames)
 		const b = sentence(m[2], names, villainNames)
@@ -1121,7 +1153,7 @@ function windowOf(trigger: string): Window | undefined {
 
 /** A moment in the game that triggers an ability; the engine's emit() announces the same ones. */
 export interface Moment {
-	on: 'villainPhaseBegins' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent'
+	on: 'villainPhaseBegins' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'boosting' | 'boosted' | 'hurting' | 'hurt'
 	/** whose moment: yours, this card's own, or any player's (default) */
 	who?: 'you' | 'self' | 'hero' | 'ally'
 	/** changing form: to which one ("this" = the side with the text) */
@@ -1137,6 +1169,20 @@ export interface Moment {
 	exact?: true
 	/** your side attacks, thwarts or defends (using / used), or plays such an event (playing / playedEvent) */
 	power?: PowerMoment
+	/** an enemy would attack / attacks / attacked (or schemes), or one of its boost cards is turned faceup */
+	foe?: FoeMoment
+	/** about to take (hurting) or having taken (hurt) at least this much damage from an attack */
+	min?: number
+}
+export interface FoeMoment {
+	modes: ('attack' | 'scheme')[]
+	actor?: Noun
+	nonElite?: true
+	/** the player ("you") or character it is against */
+	at?: Noun
+	undefended?: true
+	/** it damaged this kind of character (or, for a scheme, placed threat) */
+	hurt?: Noun | true
 }
 export type Act = 'attack' | 'thwart' | 'defend' | 'recover'
 export interface PowerMoment {
@@ -1201,6 +1247,155 @@ function nounOf(c: CardData, s: string): Noun | null {
 	if (NAMES.villains.has(t) || NAMES.cards.has(t)) return { name: t }
 	return null
 }
+/** "When an enemy would attack you", "After Rhino attacks and damages a character", "When a boost card is turned faceup during an attack"… */
+function foeMoment(c: CardData, ab: Ability, t0: string): Moment | null {
+	// the player's own "when you are attacked / would take damage" cards are offered by openWindow()
+	if (c.f !== 'encounter' && (ab.window === 'villainAttacksYou' || ab.window === 'attackDamage')) return null
+	const me = c.n.toLowerCase()
+	const t = t0.replace('samarai', 'samurai').replace(/ you , /, ' you ').replace(/ a non-villain character$/, ' a character')
+	const ident = c.t === 'hero' || c.t === 'alter_ego'
+	let m: RegExpMatchArray | null
+	const who = (s: string): Noun | null => {
+		if (me.startsWith(`${s} (`)) return { is: 'self' }
+		if (s === 'attached leader' || s === 'attached enemy' || s === 'the attached villain') return { is: 'host' }
+		if (s === 'a villain' || s === 'the enemy leader') return { kinds: ['villain'] }
+		const on = s.match(/^(?:an|the) enemy with (.+?) attached(?: to it)?$/)
+		if (on) return { has: on[1] }
+		const n = nounOf(c, s)
+		// "Kang" is "Kang (The Conqueror)"
+		return n ?? ([...NAMES.villains].some((v) => v.startsWith(`${s} (`)) ? { name: s } : null)
+	}
+	const victim = (s: string): Noun | null =>
+		/^(you|you or an ally you control|your identity)$/.test(s) ? { is: 'you' } : s === 'a hero' || s === 'a player' ? { is: 'identity' } : s === 'a character' ? { kinds: ['character'] } : s === 'a character you control' ? { kinds: ['friendly'], mine: true } : s === 'the attached identity' ? { is: 'host' } : ident && s === me ? { is: 'you' } : who(s)
+	// boost cards
+	if ((m = t.match(/^(when|after) a boost card (?:is|on an enemy attacking (you) would be) turned face ?up(?: (while the villain attacks|during a scheme activation|during an? (undefended )?attack( against you)?))?$/)))
+		return { on: m[1] === 'when' ? 'boosting' : 'boosted', foe: { modes: m[3] === 'during a scheme activation' ? ['scheme'] : m[2] || m[3] ? ['attack'] : ['attack', 'scheme'], ...(/the villain/.test(m[3] ?? '') ? { actor: { kinds: ['villain' as const] } } : {}), ...(m[4] ? { undefended: true as const } : {}), ...(m[2] || m[5] ? { at: { is: 'you' as const } } : {}) } }
+	// damage from attacks
+	if ((m = t.match(/^(when|after) (.+?) (?:would (?:take|be dealt)|takes?|is dealt) (?:any amount of |at least (\d+) |more than (\d+) )?damage from an (enemy )?attack$/))) {
+		const about = victim(m[2])
+		return about && { on: m[1] === 'when' ? 'hurting' : 'hurt', about, how: m[5] ? 'enemyAttack' : 'attack', ...(m[3] ? { min: Number(m[3]) } : m[4] ? { min: Number(m[4]) + 1 } : {}) }
+	}
+	if ((m = t.match(/^(when|after) (.+?) is attacked$/)) && !/play area/.test(m[2])) {
+		const about = victim(m[2])
+		return about && { on: m[1] === 'when' ? 'hurting' : 'hurt', about, how: 'attack', min: 0 }
+	}
+	// "After X engages you or activates against you", "When X activates or is defeated": the other half has its own job
+	const s = t.replace(/ engages you or (?=activates)/, ' ').replace(/ activates or (?:is defeated|leaves play)$/, ' activates')
+	const ACT = '(?:(?:makes|initiates) an? (?:undefended )?(?:attack|activation|scheme)|(?:attack|scheme|activate)s?)'
+	if (!(m = s.match(new RegExp(`^(when|after) (.+?) (would )?(${ACT}(?: or ${ACT})*)(?: (and places threat on the main scheme)| and damages (.+)| (against )?(.+))?$`)))) return null
+	let actor = m[2] === 'a non-elite minion' ? null : who(m[2])
+	const foe: FoeMoment = { modes: /activat/.test(m[4]) ? ['attack', 'scheme'] : (['attack', 'scheme'] as const).filter((x) => m![4].includes(x)) }
+	if (!actor && m[2] === 'a non-elite minion') {
+		actor = { kinds: ['minion'] }
+		foe.nonElite = true
+	}
+	// only enemies: your own side has powerMoment()
+	if (!actor || actor.is === 'you' || actor.is === 'identity' || actor.kinds?.some((k) => !['enemy', 'minion', 'villain'].includes(k)) || (actor.is === 'self' && !['villain', 'leader', 'minion'].includes(c.t)) || (actor.is === 'host' && c.f !== 'encounter' && !/attached (enemy|minion|villain|leader)/.test(m[2]))) return null
+	foe.actor = actor
+	if (/undefended/.test(m[4])) foe.undefended = true
+	if (m[5]) foe.hurt = true
+	if (m[6]) {
+		const v = victim(m[6])
+		if (!v) return null
+		foe.hurt = v
+	}
+	if (m[8]) {
+		const at = victim(m[8].replace(/^the .+ player$/, 'you').replace(/^an identity with the (.+) trait$/, 'a $1 character'))
+		if (!at) return null
+		foe.at = at.kinds?.includes('character') && !at.trait ? undefined : at
+		if (/^the .+ player$|^a player$/.test(m[8])) foe.at = undefined
+		if (!foe.at) delete foe.at
+	}
+	return { on: m[1] === 'after' ? 'foeActed' : m[3] ? 'foeWould' : 'foeActs', foe }
+}
+
+/** What such a card does to the activation, as steps the engine knows; anything else is read the usual way. */
+function foeBody(c: CardData, m: Moment, body: string): string {
+	const D = (s: Step) => `⟪do ${JSON.stringify(s)}⟫`
+	const n = (x: string) => (/^\d+$/.test(x) ? Number(x) : 1)
+	const A = '(?:this|that|the)(?: enemy\'s)?'
+	const T = String.raw`(?=[.,]|$| and )`
+	const re = (x: string) => new RegExp(x, 'gi')
+	const victim = /\b(?:that|the attacked) (character|ally|hero|identity)\b/i.test(body)
+	let b = body
+		.replace(/\[\[|\]\]/g, '')
+		.replace(/(\S) +/g, '$1 ')
+		.replace(/ \./g, '.')
+		.replace(/the attacked (character|hero|ally)/gi, 'that $1')
+		.replace(/boost icons? boost\b/g, 'boost icon')
+		.replace(/ ?\(\[boost\]\)/g, '')
+		// the card just discarded is "discarded this way"
+		.replace(/\b(boost|resource) (icons?) on (?:that|the discarded) card\b/gi, '$1 $2 discarded this way')
+		.replace(/\b(take|deal) ((?:indirect )?damage)( to [^.,]+?)? equal to the number of boost icons discarded this way/gi, '$1 1 $2$3 for each boost icon discarded this way')
+		.replace(/that character is stunned/gi, 'stun that character')
+		.replace(/avenger's tower/gi, 'Avengers Tower')
+		.replace(/\s*\(max [^)]*\)\.?/gi, '')
+		.replace(/if it is already stunned/gi, 'if that character was already stunned')
+		.replace(/\s*continue that activation\./gi, '')
+	if (m.about?.is === 'self') b = b.replace(/give (?:him|her|it) a facedown/gi, 'give this minion a facedown')
+	if (m.foe?.actor?.is === 'self') b = b.replace(/\b(counters?) on (?:him|her|it)\b/gi, '$1 on this card')
+	if (m.foe) b = b.replace(/\b(give|from|stun|confuse|damage to|counters? on|on) (it|him|her)\b/gi, victim ? '$1 that character' : '$1 that enemy')
+	b = b.replace(/(?:at the end of|after) (?:this|that) attack, discard ([^.]+)/gi, (w, x) => (/^this card$/i.test(x) || x.toLowerCase() === c.n.toLowerCase() ? D({ k: 'discardAfterAttack' }) : w))
+	if (m.on === 'foeWould') {
+		b = b
+			.replace(/(^\s*|, |\. )(?:the villain|that enemy|he|she|it) schemes instead\b/gi, (_w, x) => x + D({ k: 'switchTo', mode: 'scheme' }))
+			.replace(/(^\s*|, |\. )(?:the villain|that enemy|he|she|it) attacks you instead\b/gi, (_w, x) => x + D({ k: 'switchTo', mode: 'attack' }))
+		// "discard this card instead": the activation doesn't happen
+		const first = b.match(/^([^.]+?) instead\./i)
+		if (first && !/\battacks?\b|^if /i.test(first[1])) b = `${D({ k: 'cancelAttack' })}. ${first[1]}.${b.slice(first[0].length)}`
+	}
+	b = b
+		.replace(/cancel that activation(?: and )?/gi, (w) => D({ k: 'cancelAttack' }) + (/and /i.test(w) ? '. ' : ''))
+		.replace(re(`(?:this|that) activation removes threat instead of placing it`), D({ k: 'schemeRemoves' }))
+		.replace(/each of (?:his|her|its) boost cards gains \[boost\]/gi, D({ k: 'boostEach', n: 1 }))
+		.replace(/reduce the amount of threat placed on the scheme by (\d+)/gi, (_w, x) => D({ k: 'attackPlus', n: -n(x), stat: 'sch' }))
+		.replace(/(?:do not give .+? a boost card for (?:this|that) activation)/gi, D({ k: 'extraBoost', n: -9 }))
+		.replace(/declare (.+?)(?: as)?(?: the defender)? without exhausting (?:him|her|them)/gi, (_w, x) => D({ k: 'defendWith', who: x.toLowerCase().startsWith(c.n.toLowerCase()) && c.t === 'ally' ? 'thisCard' : 'hero' }))
+		.replace(/(?:she|he|you) gets? \+(\d+) DEF for (?:this|that) attack/gi, (_w, x) => D({ k: 'powerPlus', n: n(x) }))
+		.replace(/prevent all of that attack's damage/gi, D({ k: 'prevent', n: 'all' }))
+		.replace(re(`prevent (\\d+|all) damage from ${A} attack`), (_w, x) => D({ k: 'prevent', n: /all/i.test(x) ? 'all' : n(x) }))
+		.replace(/(prevent 3 damage[^.]*|⟪do [^⟫]*⟫) and (?=(?:deal|gain|give|stun) )/gi, '$1. ')
+		.replace(/\. deal (\d+) damage to that enemy/g, '. Deal $1 damage to that enemy')
+		.replace(/gain a tough status card/gi, 'give your hero a tough status card')
+		.replace(/reduce the amount of damage (?:this attack deals) by (\d+)/gi, (_w, x) => D({ k: 'prevent', n: n(x) }))
+		.replace(/reduce damage from that attack by the number of boost icons discarded this way/gi, D({ k: 'prevent', n: { expr: 'milled:boost' } }))
+		.replace(/reduce the amount of damage (?:she|he|it) takes by 1 for each skill counter on Finesse/gi, D({ k: 'prevent', n: { mul: 1, count: 'skill counter on finesse' } }))
+		.replace(/(?:you|she|he) cannot take more than (\d+) damage from (?:this|that) attack/gi, (_w, x) => D({ k: 'capDamage', n: n(x) }))
+		.replace(/reduce that amount to (\d+)/gi, (_w, x) => D({ k: 'capDamage', n: n(x) }))
+		.replace(/prevent that damage and discard this card instead/gi, `${D({ k: 'prevent', n: 'all' })}. Discard this card`)
+		.replace(/deal that damage to the attack(?:er|ing character) instead/gi, `${D({ k: 'prevent', n: 'all' })}. ${D({ k: 'dmg', n: { expr: 'the damage dealt' }, to: 'that' })}`)
+		.replace(/deal that much damage to the attacking enemy/gi, D({ k: 'dmg', n: { expr: 'the damage dealt' }, to: 'that' }))
+		.replace(/deal an equal amount of damage to that enemy/gi, D({ k: 'dmg', n: { expr: 'the damage dealt' }, to: 'that' }))
+		.replace(/remove an equal amount of threat from here/gi, D({ k: 'thwart', n: { expr: 'the damage dealt' }, from: 'thisCard' }))
+		.replace(/if (?:this|that) attack damages a (?:hero|character), (?:that (?:hero|character) is stunned|stun that (?:hero|character))/gi, D({ k: 'attackGains', kw: 'stunOnDamage' }))
+		.replace(/discard each tough status card from that character/gi, D({ k: 'clearStatus', who: 'that', s: 'tough' }))
+	b = b
+		.replace(/place that damage here instead\. then, if there is at least (\d+) damage here, discard ([^.]+)/gi, (w, x, y) => (y.toLowerCase() === c.n.toLowerCase() || /^this card$/i.test(y) ? D({ k: 'absorb', max: n(x) }) : w))
+		// the attack hits somebody else
+		.replace(/\b(?:it|he|she) attacks (?:an? )?((?:your )?[A-Z][^.]*?) instead/g, (w, x) => (c.t === 'ally' ? w : /^your |leader/.test(x) ? `⟪hand⟫${w}` : D({ k: 'redirectAttack', to: x.toLowerCase() })))
+		.replace(/\bit attacks the villain instead/gi, (w) => `⟪hand⟫${w}`)
+	if (m.on === 'boosting') b = b.replace(/cancel (?:all|its|that card's) boost icons(?: on that card| discarded this way)?( and "boost" ability)?/gi, (_w, x) => D({ k: 'cancelBoost', what: x ? 'both' : 'icons' })).replace(/discard it instead/gi, D({ k: 'cancelBoost', what: 'card' })).replace(/deal 1 damage to the villain for each boost icon cancelled this way/gi, D({ k: 'dmg', n: { expr: 'milled:boost' }, to: 'that' }))
+	if (m.on === 'foeActs' || m.on === 'boosting') {
+		// more boost cards, dealt before the attack goes on
+		b = b.replace(/give (?:(?!\bgive\b)[^.⟪•])+? (an|a|another|\d+) (?:additional )?(?:facedown )?(?:additional )?boost cards?(?: for (?:this|that) (?:attack|activation))?(?= if | and |[.,]|\s*$)/gi, (_w, x) => D({ k: 'extraBoost', n: n(x) }))
+		b = b.replace(/For each (treachery discarded this way), [^.,]+ gets \+(\d+) ATK for this attack/gi, (_w, what, k) => D({ k: 'attackPlus', n: eachNum(what, n(k))!, stat: 'atk' }))
+		// "he gets +1 ATK for this attack for each …", "+X SCH and +X ATK for this activation, where X is …"
+		b = b
+			.replace(/until the end of (?:his|her|its) attack, ((?:(?! gets).)+ gets \+\d+ ATK)/gi, '$1')
+			.replace(/(^|\. )((?:(?! gets )[^.⟪])+) gets \+(\d+) (ATK|SCH)(?: for (?:this|that) attack)? for each ([^.]+?)(?: for (?:this|that) attack)?(?=\.|$)/gi, (w, x, _a, k, st, what) => {
+				const q = eachNum(what, n(k)) ?? (/^(?:[\w-]+ )?(?:minions? engaged with you|side schemes? in play)$|counters? (?:on|here)\b/i.test(what) ? { mul: n(k), count: what } : null)
+				return x + (q ? D({ k: 'attackPlus', n: q as Num, stat: st.toLowerCase() as 'atk' }) : `⟪hand⟫${w.slice(x.length)}`)
+			})
+			.replace(/(?:(?! gets )[^.⟪])+ gets \+X SCH and \+X ATK for (?:this|that) activation(?:, where|\.) X is ([^.]+)/gi, (w, x) => (knownExpr(x) ? D({ k: 'attackPlus', n: { expr: x }, stat: 'atk' }) : w))
+			.replace(/(?:(?! gets )[^.⟪])+ gets \+1 SCH and \+1 ATK for this activation/gi, (w) => (/^ ?if /i.test(w) ? w : D({ k: 'attackPlus', n: 1, stat: 'atk' })))
+			.replace(/, (?:(?! gets )[^.,⟪])+ gets \+1 SCH and \+1 ATK for this activation/gi, `, ${D({ k: 'attackPlus', n: 1, stat: 'atk' })}`)
+	}
+	b = b.replace(/gets \+(\d+) ATK for the attack/gi, 'gets +$1 ATK for this attack')
+	b = b.replace(/(⟪do [^⟫]*⟫) and (⟪do)/g, '$1. $2').replace(/(⟪do [^⟫]*⟫) if ([^.]+)/g, 'If $2, $1')
+	return b.replace(/resolve (?:his|her) (?=["“])/i, "resolve the villain's ")
+}
+const knownExpr = (x: string) => /^(?:twice )?the number of (?:cards|\[(?:energy|mental|physical)\] resources) in your hand\.?$|^(?:his|her|its) total ATK\.?$/i.test(x.trim())
+
 const actOf = (w: string): Act => (/^attack/.test(w) ? 'attack' : /^thwart/.test(w) ? 'thwart' : 'defend')
 /** "After you attack or thwart", "When Groot makes a basic attack", "After Nova uses a basic power", "After you play an Attack event"… */
 function powerMoment(c: CardData, t0: string): Moment | null {
@@ -1269,6 +1464,7 @@ function eachNum(what: string, mul: number): Num | null {
 	const w = what.toLowerCase().replace(/\s*\(?\[boost\]\)?/g, '').replace(/\s+/g, ' ').trim()
 	const m = w.match(/^(boost|resource) icons? discarded this way$/) ?? w.match(/^(card)s? discarded this way$/)
 	if (m) return { expr: `milled:${m[1]}`, mul }
+	if (/^treachery discarded this way$/.test(w)) return { expr: 'milled:treachery', mul }
 	if (w === "that card's printed cost" || w === 'your atk') return { expr: w, mul }
 	if (/^[\w.-]+ (card|upgrade|support|ally)s? you control$/.test(w)) return { mul, count: w }
 	return null
@@ -1455,6 +1651,7 @@ function readMoment(c: CardData, ab: Ability): Moment | null {
 	if (c.t === 'event' && /^forced/.test(ab.timing)) return null // "if this card is in your hand"
 	const t = ab.trigger.toLowerCase().replace(/\[\[|\]\]/g, '').replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim()
 	let m: RegExpMatchArray | null
+	if (/ activates or (is defeated|leaves play)$/.test(t)) return foeMoment(c, ab, t)
 	if (/defeat|leaves? play|last threat/.test(t) && !/is not defeated/.test(t)) return defeatMoment(c, t)
 	if (/^(when|after) the villain phase begins$/.test(t)) return { on: 'villainPhaseBegins' }
 	if (/^after (resolving )?step (one|1) of the villain phase$/.test(t)) return { on: 'stepOneDone' }
@@ -1491,11 +1688,13 @@ function readMoment(c: CardData, ab: Ability): Moment | null {
 		if (m[3]) out.result = 'exact'
 		return out
 	}
-	return powerMoment(c, t)
+	return powerMoment(c, t) ?? foeMoment(c, ab, t)
 }
 
 function costs(s: string, names: string[]): Cost[] {
 	const out: Cost[] = []
+	// "exhaust Lucky and Good" is one card
+	for (const n of names) if (/ and |, /.test(n)) s = s.split(n).join('this card')
 	for (const part of s.split(/,? and |, /)) {
 		const p = part.trim().replace(/\.$/, '')
 		let m: RegExpMatchArray | null
@@ -1573,6 +1772,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 				body = body
 					.replace(/^([^→]*?basic powers?)\s*\((?:THW|ATK|DEF)[^)]*\)/, '$1')
 					.replace(/^((?:when|after) you )thwart, attack, or defend,/i, '$1thwart or attack or defend,')
+					.replace(/^(when attached character would )scheme, thwart, or attack,/i, '$1attack or scheme,')
 					.replace(/^(after you play an )attack, thwart, or defense event,/i, '$1attack or thwart or defense event,')
 				const tr = (body.match(/^((?:when|after|at the (?:start|end) of)[^,]+),\s*([\s\S]*)$/i) ?? body.match(/^((?:when|after)[^,→]+and takes? no damage)\s*(→[\s\S]*)$/i))
 				if (tr) {
@@ -1595,10 +1795,14 @@ export function parse(c: CardData, alterName?: string): Parsed {
 				const self = c.t === 'upgrade' ? ([...NAMES.identities].some((n) => new RegExp(`\\b${n.replace(/[^\w ]/g, '.')}\\b`).test(`${tr} ${body.toLowerCase()}`)) ? 'your hero' : '') : ident ? 'your hero' : tr.includes(c.n.toLowerCase()) ? c.n : ''
 				if (self && !/villain|minion engaged/i.test(body)) body = body.replace(/\b(ready|damage from|exhaust) (him|her)(?=[.,;]|$)/gi, `$1 ${self}`)
 			}
+			let plain = ''
 			const mo = ab.trigger ? momentOf(c, ab) : null
 			if (mo?.power) body = powerBody(mo, body)
-			const dm = mo?.about ? mo : null
+			if (mo?.foe || mo?.on === 'hurting' || mo?.on === 'hurt') body = foeBody(c, mo, (plain = body))
+			const dm = mo?.about && mo.on !== 'hurting' && mo.on !== 'hurt' ? mo : null
 			ab.steps = (dm && defeatSteps(c, dm, body, names, villainNames)) || effect(body, names, villainNames)
+			// a half-understood rewrite is never shown: the printed words are
+			if (plain && JSON.stringify(ab.steps).includes('⟪')) ab.steps = effect(plain, names, villainNames)
 			for (const st of ab.steps) if (st.k === 'choose') for (const o of st.options) o.label = o.label.replace(/⟪plus (-?\d+)[^⟫]*⟫/g, (_w, n) => `${Number(n) > 0 ? '+' : ''}${n} for this use`).replace(/⟪[^⟫]*⟫/g, '')
 			out.abilities.push(ab)
 			continue

@@ -70,15 +70,16 @@ export function evalExpr(g: Game, area: number, p: number, src: number, that: nu
 		const k = ml[1]
 		const RES: Record<string, string> = { energy: 'e', mental: 'm', physical: 'p', wild: 'w' }
 		if (k === 'card') return milled.length
+		if (k === 'treachery') return milled.filter((u) => C(g, u).t === 'treachery').length
 		if (k === 'boost') return milled.reduce((a, u) => a + (C(g, u).boost ?? 0), 0)
 		if (k === 'resource') return milled.reduce((a, u) => a + resourcesOf(g, u).length, 0)
 		return milled.reduce((a, u) => a + [...resourcesOf(g, u)].filter((r) => r === RES[k]).length, 0)
 	}
 	let e = expr.toLowerCase().replace(/\s*\(\[\w+\]\)/g, '').replace(/\.$/, '').trim()
 	let mul = 1
-	if (e.startsWith('double ')) {
+	if (/^(double|twice) /.test(e)) {
 		mul = 2
-		e = e.slice(7)
+		e = e.slice(e.indexOf(' ') + 1)
 	}
 	if (e.startsWith('half ')) e = e.slice(5)
 	const pl = p >= 0 ? g.players[p] : undefined
@@ -93,6 +94,8 @@ export function evalExpr(g: Game, area: number, p: number, src: number, that: nu
 		if (/^the number of boost icons\s+discarded this way$/.test(e) && milled.length) return milled.reduce((a, u) => a + (C(g, u).boost ?? 0), 0)
 		if (/^the number of boost icons (?:on (?:that|the discarded|this) card|discarded this way)$/.test(e)) return that !== undefined && g.insts[that] ? (C(g, that).boost ?? 0) : 0
 		if (/^the number of (?:printed )?resources on (?:it|that card|the discarded card)$/.test(e)) return that !== undefined && g.insts[that] ? resourcesOf(g, that).length : 0
+		if ((m = e.match(/^the number of \[(energy|mental|physical)\] resources in your hand$/))) return (pl?.hand ?? []).reduce((a, u) => a + [...resourcesOf(g, u)].filter((r) => r === m![1][0]).length, 0)
+		if (/^(his|her|its) total atk$/.test(e)) return statOf(src, 'atk')
 		if (/^the number of cards in your hand$/.test(e)) return pl?.hand.length ?? 0
 		if (/^the (?:amount|number) of damage (?:on|dealt to) your (?:hero|identity)$/.test(e) || /^the amount of damage you have sustained$/.test(e)) return ident !== undefined ? g.insts[ident].dmg : 0
 		if ((m = e.match(/^the (?:amount|number) of threat on (.+)$/))) {
@@ -714,8 +717,8 @@ function stepVillainPhase(g: Game, j: Extract<Job, { k: 'villainPhase' }>): bool
 		j.step = 2
 		for (const p of [...order].reverse()) {
 			const mode = g.players[p].form === 'hero' ? 'attack' : 'scheme'
-			for (const mi of [...engaged(g, p)].reverse()) g.jobs.push(activation(g, ar.id, mi.uid, p, mode))
-			g.jobs.push(activation(g, ar.id, ar.villain, p, mode))
+			for (const mi of [...engaged(g, p)].reverse()) g.jobs.push({ ...activation(g, ar.id, mi.uid, p, mode), auto: true })
+			g.jobs.push({ ...activation(g, ar.id, ar.villain, p, mode), auto: true })
 		}
 		return false
 	}
@@ -742,7 +745,7 @@ function stepVillainPhase(g: Game, j: Extract<Job, { k: 'villainPhase' }>): bool
 	return true
 }
 
-function activation(g: Game, area: number, enemy: number, target: number, mode: 'attack' | 'scheme'): Job {
+function activation(g: Game, area: number, enemy: number, target: number, mode: 'attack' | 'scheme'): Extract<Job, { k: 'activate' }> {
 	return { k: 'activate', area, enemy, target, mode, step: 0, boosts: [], extra: 0, gains: [], prevent: null }
 }
 
@@ -761,7 +764,19 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 	}
 	const ename = nameOf(g, j.enemy)
 	const isVillain = e.zone === 'villain'
+	/** what cards that trigger on this activation want to know */
+	const foeEv = (on: Ev['on'], card?: number): Ev => ({ on, area: j.area, player: j.target, attacker: j.enemy, card, foe: j.mode, undefended: j.mode === 'attack' && (j.defender === undefined || !IN_PLAY.includes(g.insts[j.defender]?.zone)) })
+	const dealBoosts = (n: number) => {
+		for (let k = 0; k < n; k++) {
+			const b = drawEncounter(g, j.area)
+			if (b === null) break
+			I(g, b).zone = 'boost'
+			I(g, b).host = j.enemy
+			j.boosts.push(b)
+		}
+	}
 	if (j.step === 0) {
+		if (j.auto) j.mode = pl.form === 'hero' ? 'attack' : 'scheme'
 		if (j.mode === 'attack' && e.stun) {
 			e.stun--
 			log(g, `${ename} is stunned: instead of attacking, the stun is removed.`)
@@ -772,57 +787,23 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			log(g, `${ename} is confused: instead of scheming, the confusion is removed.`)
 			return true
 		}
+		// "When … would attack": it may scheme instead, or not happen at all
+		if (!j.warned) {
+			j.warned = true
+			if (emit(g, foeEv('foeWould', pl.ident))) return false
+		}
+		if (!j.said) {
+			j.said = true
+			if (j.mode === 'attack') log(g, `${ename} attacks ${heroName(g, j.target)}.`, j.target)
+			else log(g, `${ename} schemes against ${pl.name}.`, j.target)
+			g.banner = `${ename} ${j.mode === 'attack' ? 'attacks' : 'schemes'}!`
+			if (emit(g, foeEv('foeActs', pl.ident))) return false
+		}
 		j.step = 1
 		// boost cards: the villain always; minions only with Villainous
-		const nb = Math.max(0, (isVillain || kw(g, j.enemy, 'villainous') ? 1 : 0) + j.extra + (e.fdBoost ?? 0))
-		e.fdBoost = 0
-		for (let k = 0; k < nb; k++) {
-			const b = drawEncounter(g, j.area)
-			if (b !== null) {
-				I(g, b).zone = 'boost'
-				I(g, b).host = j.enemy
-				j.boosts.push(b)
-			}
-		}
-		// attached / enemy abilities that trigger when it attacks ("When X attacks, give him 1 additional boost card")
-		const later: { steps: Step[]; src: number }[] = []
-		for (const src of [j.enemy, ...attachments(g, j.enemy).map((a) => a.uid)]) {
-			for (const ab of P(g, src).abilities)
-				if (/^forced/.test(ab.timing) && ab.trigger && /when .*(attacks|schemes|activates)/i.test(ab.trigger) && new RegExp(j.mode === 'attack' ? 'attack' : 'scheme', 'i').test(ab.trigger)) {
-					for (const st of ab.steps) {
-						if (st.k === 'extraBoost') {
-							for (let k = 0; k < st.n; k++) {
-								const b = drawEncounter(g, j.area)
-								if (b !== null) {
-									I(g, b).zone = 'boost'
-									I(g, b).host = j.enemy
-									j.boosts.push(b)
-								}
-							}
-						} else if (st.k === 'attackGains') j.gains.push(st.kw)
-					}
-					const rest = ab.steps.filter((st) => st.k !== 'extraBoost' && st.k !== 'attackGains')
-					if (rest.length && !/webbed up/i.test(card(I(g, src).code).n)) later.push({ steps: rest, src })
-					if (/webbed up/i.test(card(I(g, src).code).n) && j.mode === 'attack') {
-						// "When attached enemy would attack, discard Webbed Up instead. Then, stun that enemy."
-						discard(g, src)
-						e.stun = Math.min(e.stun + 1, 1)
-						for (const b of j.boosts) moveTo(g, b, 'encDiscard')
-						log(g, `Webbed Up: ${ename}'s attack is cancelled and ${ename} is stunned.`)
-						return true
-					}
-				}
-		}
-		// the rest of those abilities ("he gets +2 ATK for this attack", choices…) resolve now, before defenders
-		for (const l of later.reverse()) pushSteps(g, l.steps, { area: j.area, player: j.target, src: l.src, that: j.enemy, attack: j.enemy })
-		if (j.mode === 'attack') {
-			log(g, `${ename} attacks ${heroName(g, j.target)}.`, j.target)
-			g.banner = `${ename} attacks!`
-			openWindow(g, j.target, 'villainAttacksYou', { area: j.area, player: j.target, src: j.enemy })
-		} else {
-			log(g, `${ename} schemes against ${pl.name}.`, j.target)
-			g.banner = `${ename} schemes!`
-		}
+		dealBoosts((isVillain || kw(g, j.enemy, 'villainous') ? 1 : 0) + j.extra + (e.fdBoost ?? 0))
+		j.extra = e.fdBoost = 0
+		if (j.mode === 'attack') openWindow(g, j.target, 'villainAttacksYou', { area: j.area, player: j.target, src: j.enemy })
 		return false
 	}
 	if (j.step === 1) {
@@ -833,7 +814,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			if (j.defender !== undefined) return false // already decided ("it attacks Helpful Bystander instead")
 			if (pl.form === 'hero' && !h.ex) opts.push(h.uid)
 			for (const a of allies(g, j.target)) if (!a.ex) opts.push(a.uid)
-			const atk = stat(g, j.enemy, 'atk')
+			const atk = Math.max(0, stat(g, j.enemy, 'atk') + (j.plus ?? 0))
 			const nb = j.boosts.length
 			const def = pl.form === 'hero' && !h.ex ? stat(g, h.uid, 'def') : 0
 			const hit = `${atk} damage${nb ? ` + ${nb} facedown boost card${nb > 1 ? 's' : ''}` : ''}`
@@ -853,52 +834,73 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		if (j.mode === 'attack' && j.defender !== undefined && g.insts[j.defender] && [emit(g, { on: 'defending', area: j.area, player: j.target, card: j.defender, attacker: j.enemy }), I(g, j.defender).zone === 'identity' && emit(g, defense(j, 'using'))].some(Boolean)) return false
 	}
 	if (j.step === 2) {
-		j.step = 3
-		// turn the boost cards faceup
-		let boost = 0
-		for (const b of j.boosts) {
-			const bc = C(g, b)
-			boost += bc.boost ?? 0
-			let amp = 0
-			for (const x of [...sides(g, j.area), ...inZone(g, j.area, 'env'), I(g, g.areas[j.area].main)]) amp += card(x.code).ic?.amp ?? 0
-			if (amp) placeThreat(g, g.areas[j.area].main, amp, { area: j.area, player: j.target, src: b })
-			if (has(bc, 'boostS')) {
-				const ab = P(g, b).abilities.find((a) => a.timing === 'boost')
-				if (ab) {
-					for (const st of ab.steps) {
-						if (st.k === 'attackGains') j.gains.push(st.kw)
-						else if (st.k === 'boostPlus') boost += nval(g, st.n, j.area, 0, j.target, b)
-						else if (st.k === 'extraBoost') {
-							for (let k = 0; k < st.n; k++) {
-								const nb = drawEncounter(g, j.area)
-								if (nb !== null) {
-									boost += C(g, nb).boost ?? 0
-									moveTo(g, nb, 'encDiscard')
-								}
-							}
-						} else if (st.k === 'revealThis') {
-							j.boosts = j.boosts.filter((x) => x !== b)
-							g.jobs.push({ k: 'reveal', area: j.area, player: j.target, uid: b, step: 0, fromDeck: false })
-						} else pushSteps(g, [st], { area: j.area, player: j.target, src: b, that: j.enemy, attack: j.enemy })
+		// turn the boost cards faceup, one at a time
+		if (j.extra > 0) dealBoosts(j.extra)
+		j.extra = 0
+		const b = j.boosts[j.turn ?? 0]
+		if (b === undefined) {
+			j.step = 3
+			if (j.boosts.length) log(g, `Boost: +${j.boostTotal ?? 0} (${j.boosts.map((b) => nameOf(g, b)).join(', ')}).`, j.target)
+			return false
+		}
+		if (!j.peek) {
+			j.peek = true
+			j.cancelBoost = undefined
+			if (emit(g, foeEv('boosting', b))) return false
+		}
+		const off = j.cancelBoost
+		j.peek = false
+		if (off === 'card') {
+			log(g, `${nameOf(g, b)} is discarded.`, j.target)
+			j.boosts = j.boosts.filter((x) => x !== b)
+			moveTo(g, b, 'encDiscard')
+			return false
+		}
+		j.turn = (j.turn ?? 0) + 1
+		const bc = C(g, b)
+		let boost = off ? 0 : (bc.boost ?? 0) + (j.perBoost ?? 0)
+		let amp = 0
+		for (const x of [...sides(g, j.area), ...inZone(g, j.area, 'env'), I(g, g.areas[j.area].main)]) amp += card(x.code).ic?.amp ?? 0
+		if (amp) placeThreat(g, g.areas[j.area].main, amp, { area: j.area, player: j.target, src: b })
+		emit(g, foeEv('boosted', b))
+		const ab = has(bc, 'boostS') && off !== 'both' ? P(g, b).abilities.find((a) => a.timing === 'boost') : undefined
+		for (const st of ab?.steps ?? []) {
+			if (st.k === 'attackGains') j.gains.push(st.kw)
+			else if (st.k === 'boostPlus') boost += nval(g, st.n, j.area, 0, j.target, b)
+			else if (st.k === 'extraBoost') {
+				for (let k = 0; k < st.n; k++) {
+					const nb = drawEncounter(g, j.area)
+					if (nb !== null) {
+						boost += C(g, nb).boost ?? 0
+						moveTo(g, nb, 'encDiscard')
 					}
 				}
-			}
+			} else if (st.k === 'revealThis') {
+				j.boosts = j.boosts.filter((x) => x !== b)
+				j.turn--
+				g.jobs.push({ k: 'reveal', area: j.area, player: j.target, uid: b, step: 0, fromDeck: false })
+			} else pushSteps(g, [st], { area: j.area, player: j.target, src: b, that: j.enemy, attack: j.enemy })
 		}
-		;(j as { boostTotal?: number }).boostTotal = boost
-		if (j.boosts.length) log(g, `Boost: +${boost} (${j.boosts.map((b) => nameOf(g, b)).join(', ')}).`, j.target)
+		j.boostTotal = (j.boostTotal ?? 0) + boost
 		return false
 	}
 	if (j.step === 3) {
 		j.step = 4
-		const boost = (j as { boostTotal?: number }).boostTotal ?? 0
+		const boost = j.boostTotal ?? 0
 		if (j.mode === 'scheme') {
 			const n = Math.max(0, stat(g, j.enemy, 'sch') + boost + (j.plus ?? 0))
-			placeThreat(g, g.areas[j.area].main, n, { area: j.area, player: j.target, src: j.enemy })
-			log(g, `${ename} places ${n} threat on the main scheme.`, j.target)
+			const at = { area: j.area, player: j.target, src: j.enemy }
+			if (j.removes) log(g, `${removeThreat(g, g.areas[j.area].main, n, at)} threat is removed from the main scheme instead.`, j.target)
+			else {
+				placeThreat(g, g.areas[j.area].main, n, at)
+				j.dealt = n
+				log(g, `${ename} places ${n} threat on the main scheme.`, j.target)
+			}
 		} else {
 			let dmg = Math.max(0, stat(g, j.enemy, 'atk') + boost + (j.plus ?? 0))
-			const d = j.defender
-			if (d && g.insts[d]) {
+			// a defender that is gone (a boost card defeated it) leaves the attack undefended
+			const d = j.defender !== undefined && IN_PLAY.includes(g.insts[j.defender]?.zone) ? j.defender : undefined
+			if (d) {
 				const di = I(g, d)
 				if (di.zone === 'identity') {
 					j.exact = dmg === stat(g, d, 'def')
@@ -907,7 +909,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 					j.ctxSrc = d
 				}
 			}
-			const victim = d && g.insts[d] ? d : g.players[j.target].ident
+			const victim = d ?? g.players[j.target].ident
 			if (I(g, victim).zone === 'identity' && dmg > 0) openWindow(g, j.target, 'attackDamage', { area: j.area, player: j.target, src: j.enemy, attack: j.enemy })
 			;(j as { dmg?: number; victim?: number }).dmg = dmg
 			;(j as { victim?: number }).victim = victim
@@ -915,13 +917,19 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		return false
 	}
 	if (j.step === 4) {
+		const victim = (j as { victim?: number }).victim!
+		const left = () => Math.max(0, Math.min((j as { dmg?: number }).dmg ?? 0, j.cap ?? Infinity) - (j.prevented === 'all' ? Infinity : (j.prevented ?? 0)))
+		if (j.mode === 'attack' && !j.asked) {
+			j.asked = true
+			const n = left()
+			if (n && emit(g, { on: 'hurting', area: j.area, player: j.target, card: victim, attacker: j.enemy, dealt: n, hit: { src: j.enemy, player: j.target, how: 'attack', excess: 0, exact: false } })) return false
+		}
 		j.step = 5
+		const after: Ev[] = []
+		if (j.mode === 'scheme') after.push({ ...foeEv('foeActed'), placed: j.dealt ?? 0 })
 		if (j.mode === 'attack') {
-			let dmg = (j as { dmg?: number }).dmg ?? 0
-			const victim = (j as { victim?: number }).victim!
-			const prevent = (j as { prevented?: number | 'all' }).prevented
-			if (prevent === 'all') dmg = 0
-			else if (typeof prevent === 'number') dmg = Math.max(0, dmg - prevent)
+			const dmg = left()
+			const open = foeEv('foeActed', victim)
 			const overkill = j.gains.includes('overkill') || kw(g, j.enemy, 'overkill') > 0
 			const piercing = j.gains.includes('piercing') || kw(g, j.enemy, 'piercing') > 0
 			const vi = g.insts[victim]
@@ -932,6 +940,10 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 				const dealt = damage(g, victim, dmg, { area: j.area, player: j.target, src: j.enemy, how: 'attack' })
 				j.dealt = dealt
 				if (dealt > 0 && j.gains.includes('stunOnDamage') && g.insts[victim]) setStatus(g, victim, 'stun')
+				const beaten = !!g.insts[victim] && vi.dmg >= stat(g, victim, 'hp')
+				if (dealt) after.push({ on: 'hurt', area: j.area, player: j.target, card: victim, attacker: j.enemy, dealt, hit: { src: j.enemy, player: j.target, how: 'attack', excess: 0, exact: false } })
+				after.push({ ...open, dealt, excess: Math.max(0, dealt - hpLeft), killed: beaten, hurt: dealt > 0 })
+				for (const x of j.ends ?? []) if (!x.if || beaten) pushSteps(g, x.steps, x.ctx)
 				if (isAlly && overkill && dmg > hpLeft) damage(g, g.players[j.target].ident, dmg - hpLeft, { area: j.area, player: j.target, src: j.enemy, how: 'attack' })
 				log(g, `${ename} deals ${dealt} damage to ${nameOf(g, victim)}.`, j.target)
 				// retaliate
@@ -944,6 +956,8 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		for (const b of j.boosts) if (g.insts[b]?.zone === 'boost') moveTo(g, b, 'encDiscard')
 		for (const u of (j as { discardAfter?: number[] }).discardAfter ?? []) if (g.insts[u]) discard(g, u)
 		j.step = 6
+		// "After … attacks / schemes" comes once the defenders are done: the last one pushed goes first
+		for (const ev of after.reverse()) emit(g, ev)
 		if (j.mode === 'attack') {
 			const d = j.defender
 			if (d !== undefined && g.insts[d]?.zone === 'identity') emit(g, defense(j, 'used'))
@@ -1377,7 +1391,7 @@ function openWindow(g: Game, p: number, w: Window, ctx: Ctx) {
 	for (const u of sources) {
 		const abs = abilitiesOf(g, u)
 		abs.forEach((ab, k) => {
-			if (ab.window !== w || (ab.form && ab.form !== pl.form) || usedUp(g, u, k, ab) || !fits(ab)) return
+			if (ab.window !== w || momentOf(C(g, u), ab) || (ab.form && ab.form !== pl.form) || usedUp(g, u, k, ab) || !fits(ab)) return
 			if (ab.cost.length === 0 && ab.timing === 'interrupt' && I(g, u).zone === 'identity') {
 				// free identity abilities (Spider-Sense) just happen
 				markUsed(g, u, k, ab)
@@ -1461,7 +1475,8 @@ function nounFits(g: Game, x: Inst, n: Noun, uid: number | undefined): boolean {
 	if (n.is === 'self') return t.uid === x.uid
 	if (n.is === 'host') return x.host === t.uid
 	if (n.is === 'identity') return t.zone === 'identity'
-	if (n.has) return !!t.had?.includes(n.has)
+	if (n.has) return !!t.had?.includes(n.has) || attachments(g, t.uid).some((a) => card(a.code).n.toLowerCase() === n.has)
+	if (n.name && c.n.toLowerCase().startsWith(`${n.name} (`)) return true
 	if (n.name) return !t.facedown && c.n.toLowerCase().replace(/^the /, '') === n.name.replace(/^the /, '')
 	if (n.other && t.uid === x.uid) return false
 	if (n.mine && h >= 0 && own !== h) return false
@@ -1517,6 +1532,19 @@ function momentFits(g: Game, x: Inst, m: Moment, ev: Ev): boolean {
 		return (!w.target && !w.cond) || targetOf(g, x, w, ev) !== undefined
 	}
 	const about = ev.card !== undefined ? g.insts[ev.card] : undefined
+	if (m.foe) {
+		const w = m.foe
+		if (!ev.foe || !w.modes.includes(ev.foe) || (w.actor && !nounFits(g, x, w.actor, ev.attacker))) return false
+		if (w.nonElite && /elite/i.test(C(g, ev.attacker!).tr ?? '')) return false
+		if (w.undefended && !ev.undefended) return false
+		// an attack on your ally is still an attack against you; an encounter card's "you" is whoever is attacked
+		const yours = x.owner < 0 && x.zone !== 'play' ? true : h === ev.player
+		if (w.at && (w.at.is === 'you' ? !yours : !nounFits(g, x, w.at, ev.card))) return false
+		if (w.hurt === true) return !!ev.placed
+		if (!w.hurt) return true
+		if (!ev.hurt) return false
+		return w.hurt.is === 'you' ? yours && about?.zone === 'identity' : w.hurt.mine ? yours : nounFits(g, x, w.hurt, ev.card)
+	}
 	if (m.about) {
 		if (!nounFits(g, x, m.about, ev.card)) return false
 		// "you would be defeated" is about your identity only
@@ -1524,6 +1552,7 @@ function momentFits(g: Game, x: Inst, m: Moment, ev: Ev): boolean {
 		const by = ev.hit
 		if (m.by && !nounFits(g, x, m.by, by?.src)) return false
 		if (m.exact && !by?.exact) return false
+		if (m.min !== undefined && (ev.dealt ?? 0) < m.min) return false
 		const enemy = by !== undefined && (g.insts[by.src]?.owner ?? -1) < 0
 		switch (m.how) {
 			case 'attack':
@@ -1595,9 +1624,10 @@ function useOnEvent(g: Game, p: number, ev: Ev, uid: number, k: number) {
 		if (ev.hit && /the player who defeated it/i.test(ab.text) && !g.players[ev.hit.player]?.out) p = ev.hit.player
 	}
 	// "that enemy" is the attacker, "ready that ally" the defender
-	const about = ev.attacker === undefined || /\bthat (ally|character|hero|identity)\b/i.test(ab.text.replace(/\bthat (ally|character|hero|identity) took\b/gi, '')) ? ev.card : ev.attacker
+	const about = ev.attacker === undefined || /\b(?:that|the attacked) (ally|character|hero|identity)\b/i.test(ab.text.replace(/\bthat (ally|character|hero|identity) took\b/gi, '')) ? ev.card : ev.attacker
 	const m = momentOf(c, ab)
 	const foe = m?.power && ev.acts && ev.on !== 'playing' && ev.on !== 'playedEvent' ? (targetOf(g, x, m.power, ev) ?? ev.targets?.[0] ?? ev.card) : undefined
+	const enemy = !!m?.foe || ev.on === 'hurting' || ev.on === 'hurt'
 	const that = foe === undefined || /\bthat (ally|character)\b/i.test(ab.text) ? about : foe
 	if (m?.power?.instead) {
 		const pj = powerJob(g)
@@ -1605,16 +1635,16 @@ function useOnEvent(g: Game, p: number, ev: Ev, uid: number, k: number) {
 	}
 	// costs that are steps of their own
 	const paid = ab.cost.flatMap((q): Step[] => {
-		if (q.k !== 'other' || !m?.power) return []
+		if (q.k !== 'other' || !(m?.power || enemy)) return []
 		if (/^discard the top card of your deck$/i.test(q.text)) return [{ k: 'mill', n: 1 }]
 		if (/^discard the top card of the encounter deck$/i.test(q.text)) return [{ k: 'encMill', n: 1 }]
 		const pick = q.text.match(/^choose an? (enemy|scheme)$/i)
 		return pick ? [{ k: 'pick', who: pick[1].toLowerCase() as Who }] : []
 	})
 	// costs the game can't take by itself are asked for, never skipped
-	const owed = ab.cost.filter((q): q is { k: 'other'; text: string } => q.k === 'other' && !(m?.power && /^(discard the top card of (your|the encounter) deck|choose an? (enemy|scheme))$/i.test(q.text)) && !/^exhaust (?:a|an|1) |^choose a player$|^remove this card from the game$|^choose a friendly \w+ character$/i.test(q.text))
+	const owed = ab.cost.filter((q): q is { k: 'other'; text: string } => q.k === 'other' && !((m?.power || enemy) && /^(discard the top card of (your|the encounter) deck|choose an? (enemy|scheme))$/i.test(q.text)) && !/^exhaust (?:a|an|1) |^choose a player$|^remove this card from the game$|^choose a friendly \w+ character$/i.test(q.text))
 	const steps: Step[] = [...owed.map((q): Step => ({ k: 'manual', text: `First: ${q.text}.` })), ...(ab.cost.some((q) => q.k === 'other' && /^choose a friendly \w+ character$/i.test(q.text)) ? [{ k: 'pick', who: 'character' } as Step] : []), ...(ab.cost.some((q) => q.k === 'other' && /^choose a player$/i.test(q.text)) ? [{ k: 'choosePlayer' } as Step] : []), ...paid, ...howItWent(g, x, ev, foe !== undefined && owed.some((q) => /^choose /i.test(q.text)) ? [{ k: 'manual', text: ab.text.split('→').pop()!.trim() }] : ab.steps)]
-	resolve(g, ab, steps, { area: ev.area, player: p, src: uid, that, attack: ev.attacker, ...(foe !== undefined ? { foe: that } : {}) }, undefined, c.t === 'event')
+	resolve(g, ab, steps, { area: ev.area, player: p, src: uid, that, attack: ev.attacker, ...(foe !== undefined || enemy ? { foe: that } : {}) }, undefined, c.t === 'event')
 }
 
 const howOf = (ab: Ability): Ctx['how'] => (/attack/.test(ab.tag ?? '') ? 'attack' : /thwart/.test(ab.tag ?? '') ? 'thwart' : undefined)
@@ -1646,9 +1676,19 @@ function resolve(g: Game, ab: Ability, steps: Step[], ctx: Ctx, pick?: number, e
 	if (event && acts.length) emit(g, { on: 'playing', ...ev })
 }
 
+/** "When Loki would take damage from an attack", "When Kang is attacked": true while cards still have to resolve */
+function aboutToHit(g: Game, pj: PowerJob, t: number, n: number): boolean {
+	pj.facing = t
+	return emit(g, { on: 'hurting', area: pj.area, player: pj.player, card: t, attacker: pj.uid, dealt: Math.max(0, n), hit: { src: pj.uid, player: pj.player, how: 'attack', basic: pj.basic, excess: 0, exact: false } })
+}
 /** One enemy takes the damage of an attack: piercing, overkill, and what responses will want to know. */
 function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
 	const x = I(g, t)
+	const less = pj.less?.[t]
+	n = less === 'all' ? 0 : Math.max(0, Math.min(n, pj.cap?.[t] ?? Infinity) - (less ?? 0))
+	if (pj.less) delete pj.less[t]
+	if (pj.cap) delete pj.cap[t]
+	pj.facing = undefined
 	if (pj.gains.includes('piercing')) x.tough = 0
 	const left = Math.max(0, stat(g, t, 'hp') - x.dmg)
 	const minion = x.zone === 'engaged'
@@ -1656,6 +1696,7 @@ function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
 	const dead = !!g.insts[t] && x.dmg >= stat(g, t, 'hp')
 	if (!pj.targets.includes(t)) pj.targets.push(t)
 	pj.dealt += dealt
+	pj.hits = { ...(pj.hits ?? {}), [t]: (pj.hits?.[t] ?? 0) + dealt }
 	pj.alive = pj.alive.filter((u) => u !== t)
 	if (dead) pj.killed = true
 	else pj.alive.push(t)
@@ -1697,6 +1738,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 			log(g, `${who}'s ${j.mode} doesn't happen.`, p)
 			return true
 		}
+		if (!j.steps && a && j.mode === 'attack' && j.facing === undefined && g.insts[j.pick!] && IN_PLAY.includes(a.zone) && aboutToHit(g, j, j.pick!, stat(g, j.uid, 'atk') + j.plus)) return false
 		j.step = 2
 		if (j.steps) {
 			const job: Job & { attack?: boolean } = { k: 'steps', steps: j.steps, ctx: { ...j.ctx, own: j.id }, i: 0, pick: j.pick }
@@ -1731,6 +1773,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 	}
 	if (j.step === 3) {
 		j.step = 4
+		for (const [t, n] of Object.entries(j.hits ?? {})) emit(g, { on: 'hurt', area: j.area, player: p, card: Number(t), attacker: j.uid, dealt: n, hit: { src: j.uid, player: p, how: 'attack', basic: j.basic, excess: 0, exact: false } })
 		emit(g, { on: 'used', ...ev, targets: j.targets, hurt: j.dealt > 0, cleared: j.cleared })
 		return false
 	}
@@ -1750,6 +1793,23 @@ function stepPower(g: Game, j: PowerJob): boolean {
 /** Fill in what the defeat already tells: excess damage, and "if Valkyrie defeated that enemy". */
 function howItWent(g: Game, x: Inst, ev: Ev, steps: Step[]): Step[] {
 	const hit = ev.hit
+	if (ev.foe || ev.on === 'hurting' || ev.on === 'hurt') {
+		const t = ev.card !== undefined ? g.insts[ev.card] : undefined
+		const known = (q: string): number | undefined => (/excess damage/.test(q) ? ev.excess : /threat placed by/.test(q) ? ev.placed : /^(?:the )?(?:amount of )?damage (?:dealt|you took)/.test(q) ? (/you took/.test(q) ? Math.min(5, t?.zone === 'identity' ? (ev.dealt ?? 0) : 0) : (ev.dealt ?? 0)) : undefined)
+		const fill = (l: Step[]): Step[] =>
+			l.flatMap((s): Step[] => {
+				if (s.k === 'choose') {
+					const q = s.options[0]?.label.toLowerCase() ?? ''
+					const yes = /no friendly character took damage from this attack/.test(q) ? !ev.dealt : /attack defeated an ally/.test(q) ? !!ev.killed && t?.zone !== 'identity' : /(he|she) has at least 1 hit point/.test(q) ? true : /no villain is in play/.test(q) ? false : /a minion's activation was cancelled/.test(q) ? ev.attacker !== undefined && g.insts[ev.attacker]?.zone === 'engaged' : /dealt \d+ or more damage/.test(q) ? (ev.dealt ?? 0) >= Number(q.match(/dealt (\d+)/)![1]) : /that character was already stunned/.test(q) ? (t?.stun ?? 0) > 0 : undefined
+					if (yes !== undefined) return fill(s.options[yes ? 0 : 1]?.steps ?? [])
+					return [{ ...s, options: s.options.map((o) => ({ ...o, steps: fill(o.steps) })) }]
+				}
+				const n = 'n' in s && typeof s.n === 'object' ? (s.n as { expr?: string; count?: string; mul?: number }) : undefined
+				const v = n && known((n.expr ?? n.count ?? '').toLowerCase())
+				return [v === undefined ? s : ({ ...s, n: v * (n!.mul ?? 1) } as Step)]
+			})
+		return fill(steps)
+	}
 	if (ev.on === 'used') return steps.flatMap((s) => (s.k === 'choose' && /that thwart removed the last threat/.test(s.options[0]?.label ?? '') ? (s.options[ev.cleared ? 0 : 1]?.steps ?? []) : [s]))
 	if (!hit) return steps
 	return steps.flatMap((s): Step[] => {
@@ -1781,6 +1841,13 @@ function momentText(g: Game, ev: Ev): string {
 		const W = { attack: ['is attacking', 'attacked'], thwart: ['is thwarting', 'thwarted'], defend: ['is defending', 'defended'], recover: ['is recovering', 'recovered'] }[ev.acts?.[0] ?? 'attack']
 		return `${n} ${W[ev.on === 'using' ? 0 : 1]}${t}.`
 	}
+	const foe = ev.attacker !== undefined && g.insts[ev.attacker] ? (g.insts[ev.attacker].zone === 'identity' ? heroName(g, g.insts[ev.attacker].owner) : nameOf(g, ev.attacker)) : ''
+	if (ev.on === 'foeWould') return `${foe} is about to ${ev.foe}.`
+	if (ev.on === 'foeActs') return `${foe} ${ev.foe}s!`
+	if (ev.on === 'foeActed') return `${foe} ${ev.foe === 'attack' ? 'attacked' : 'schemed'}.`
+	if (ev.on === 'boosting' || ev.on === 'boosted') return `${foe}'s boost card: ${n} (+${g.insts[ev.card!] ? (C(g, ev.card!).boost ?? 0) : 0}).`
+	if (ev.on === 'hurting') return `${n} is about to take ${ev.dealt} damage from ${foe}.`
+	if (ev.on === 'hurt') return `${n} took ${ev.dealt} damage from ${foe}.`
 	if (ev.on === 'falling') return `${n} would be defeated!`
 	if (ev.on === 'defeat' || ev.on === 'fell') return `${n} is defeated.`
 	if (ev.on === 'leaves') return `${n} leaves play.`
@@ -2045,6 +2112,12 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			let any = 0
 			const pj = ctx.own !== undefined ? powerJob(g, ctx.own) : undefined
 			const foes = pj?.mode === 'attack' ? t.filter((u) => ['villain', 'engaged'].includes(I(g, u).zone)) : []
+			for (const u of foes) {
+				const key = `${j.i}:${u}`
+				if (pj!.told?.includes(key)) continue
+				pj!.told = [...(pj!.told ?? []), key]
+				if (aboutToHit(g, pj!, u, n + pj!.plus)) return false
+			}
 			const more = foes.length ? pj!.plus : 0
 			if (foes.length) pj!.plus = 0
 			for (const u of t) {
@@ -2284,12 +2357,13 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'noop':
 			return next()
 		case 'attackPlus': {
-			const aj = current(g)
+			// a (thwart) or (attack) card played during an enemy's activation means that activation, not itself
+			const aj = (ctx.attack !== undefined && attackJob(g)) || current(g)
 			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled)
 			if (aj?.k === 'power') aj.plus += n
 			else if (aj) {
 				aj.plus = (aj.plus ?? 0) + n
-				if (n) log(g, `${srcName}: ${nameOf(g, aj.enemy)} gets +${n} ${s.stat.toUpperCase()} for this ${s.stat === 'atk' ? 'attack' : 'scheme'}.`, p)
+				if (n) log(g, `${srcName}: ${nameOf(g, aj.enemy)} gets ${n > 0 ? '+' : ''}${n} ${s.stat.toUpperCase()} for this ${s.stat === 'atk' ? 'attack' : 'scheme'}.`, p)
 			}
 			return next()
 		}
@@ -2380,9 +2454,11 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'redirectAttack': {
 			const aj = [...g.jobs].reverse().find((x) => x.k === 'activate') as Extract<Job, { k: 'activate' }> | undefined
-			if (aj && g.insts[src]?.zone === 'play') {
-				aj.defender = src
-				log(g, `${nameOf(g, aj.enemy)} attacks ${nameOf(g, src)} instead.`, p)
+			// "it attacks a Rescued Captive instead": that ally, if there is one
+			const to = s.to ? named(g, area, s.to).find((u) => I(g, u).zone === 'play' && C(g, u).t === 'ally') : src
+			if (aj && to !== undefined && g.insts[to]?.zone === 'play' && C(g, to).t === 'ally') {
+				aj.defender = to
+				log(g, `${nameOf(g, aj.enemy)} attacks ${nameOf(g, to)} instead.`, p)
 			}
 			return next()
 		}
@@ -3071,8 +3147,79 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (g.insts[src]) moveTo(g, src, 'removed')
 			return next()
 		case 'prevent': {
-			const aj = [...g.jobs].reverse().find((x) => x.k === 'activate') as (Job & { prevented?: number | 'all' }) | undefined
-			if (aj) aj.prevented = s.n === 'all' ? 'all' : ((typeof aj.prevented === 'number' ? aj.prevented : 0) + s.n)
+			const n = s.n === 'all' ? 'all' : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled)
+			const add = (a: number | 'all' | undefined) => (a === 'all' || n === 'all' ? 'all' : (a ?? 0) + n)
+			const pj = current(g)
+			// damage your attack would deal to this enemy, or damage an enemy's attack would deal
+			if (pj?.k === 'power' && pj.facing !== undefined) pj.less = { ...(pj.less ?? {}), [pj.facing]: add(pj.less?.[pj.facing]) }
+			else {
+				const aj = attackJob(g)
+				if (aj) aj.prevented = add(aj.prevented)
+			}
+			return next()
+		}
+		case 'absorb': {
+			const aj = attackJob(g)
+			const x = g.insts[src]
+			if (aj && x) {
+				const n = (aj as { dmg?: number }).dmg ?? 0
+				aj.prevented = 'all'
+				x.dmg += n
+				log(g, `${srcName} takes the ${n} damage instead.`, p)
+				if (x.dmg >= s.max) discard(g, src)
+			}
+			return next()
+		}
+		case 'capDamage': {
+			const pj = current(g)
+			if (pj?.k === 'power' && pj.facing !== undefined) pj.cap = { ...(pj.cap ?? {}), [pj.facing]: s.n }
+			else {
+				const aj = attackJob(g)
+				if (aj) aj.cap = Math.min(aj.cap ?? Infinity, s.n)
+			}
+			return next()
+		}
+		case 'switchTo': {
+			const aj = attackJob(g)
+			if (aj) {
+				aj.mode = s.mode
+				aj.auto = false
+				log(g, `${srcName}: ${nameOf(g, aj.enemy)} ${s.mode === 'attack' ? 'attacks' : 'schemes'} instead.`, p)
+			}
+			return next()
+		}
+		case 'schemeRemoves': {
+			const aj = attackJob(g)
+			if (aj) aj.removes = true
+			return next()
+		}
+		case 'boostEach': {
+			const aj = attackJob(g)
+			if (aj) aj.perBoost = (aj.perBoost ?? 0) + s.n
+			return next()
+		}
+		case 'cancelBoost': {
+			const aj = attackJob(g)
+			const b = aj?.boosts[aj.turn ?? 0]
+			if (aj && b !== undefined) {
+				aj.cancelBoost = s.what
+				ctx.milled = [b]
+				log(g, `${srcName}: ${nameOf(g, b)} is cancelled.`, p)
+			}
+			return next()
+		}
+		case 'defendWith': {
+			const aj = attackJob(g)
+			const d = s.who === 'hero' ? g.players[p].ident : src
+			if (aj && IN_PLAY.includes(I(g, d).zone)) {
+				aj.defender = d
+				log(g, `${nameOf(g, d)} defends.`, p)
+			}
+			return next()
+		}
+		case 'atEnd': {
+			const aj = attackJob(g)
+			if (aj) aj.ends = [...(aj.ends ?? []), { if: s.if, steps: s.steps, ctx }]
 			return next()
 		}
 		case 'cancel': {
@@ -3083,7 +3230,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'mill': {
 			const pl = g.players[p]
 			ctx.milled = []
-			for (let k = 0; k < s.n && pl.deck.length; k++) {
+			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled)
+			for (let k = 0; k < n && pl.deck.length; k++) {
 				const u = pl.deck[0]
 				moveTo(g, u, 'discard')
 				ctx.milled.push(u)

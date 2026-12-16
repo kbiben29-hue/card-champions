@@ -31,7 +31,7 @@ const RULES: Rule[] = [
 	{ id: 'R3', on: 'trigger', re: /\bdefend/i, title: 'Defending', hint: 'fire in stepActivate when a defender is declared and after the attack' },
 	{ id: 'R4', on: 'trigger', re: /defeat|leaves? play|last (threat|counter)/i, title: 'Something is defeated or leaves play', hint: 'fire from the defeat / discard-from-play code; includes "would be defeated"' },
 	{ id: 'R5', on: 'trigger', re: /^(?!.*(\btakes?\b.*damage|you spend this card|deals 3 or more damage))(?=.).*?(?:\b(you|your hero|your identity|your allies|an ally|attached (ally|character|hero)|a friendly character|you control)\b[^,]*\b(attacks?|thwarts?|basic|activates?)\b(?![^,]*against you)|uses? (a|his|her|its|their) basic|attacks or thwarts)/i, title: 'Your hero or ally attacks, thwarts or uses a basic power', hint: 'afterAttack() in engine.ts is an empty stub today' },
-	{ id: 'R6', on: 'trigger', re: /attack|scheme(s|\b.*activat)|activat/i, title: 'An enemy attacks, schemes or activates', hint: 'today only forced "When X attacks / schemes" on the enemy itself fires; "After X attacks you" never does' },
+	{ id: 'R6', on: 'trigger', re: /attack|scheme(s|\b.*activat)|activat/i, title: 'An enemy attacks, schemes or activates', hint: 'foeMoment() in text.ts, stepActivate() in engine.ts' },
 	{ id: 'R7', on: 'trigger', re: /damage|\bheal|stun|confus|tough|status/i, title: 'Damage, healing and status cards', hint: 'in damage(), heal() and setStatus()' },
 	{ id: 'R8', on: 'trigger', re: /threat|scheme/i, title: 'Threat placed on or removed from a scheme', hint: 'in placeThreat / removeThreat; the threatPlaced window exists but is never opened' },
 	{ id: 'R9', on: 'trigger', re: /\bplay|spend|draw|discard|reveal|boost|enters?|engage|resolve|generat|pay|search|shuffl|ready|exhaust|attach|counter|put |deal|dealt/i, title: 'Cards played, spent, drawn, discarded, revealed, engaged, counters…', hint: 'also fix: "After you play <another kind of card>" currently fires when this card itself is played' },
@@ -56,10 +56,7 @@ const EVENT_COSTS_LIVE = false
 const fires = (c: CardData, a: Ability) => {
 	if (momentOf(c, a)) return true // emit() in engine.ts announces it
 	if (a.window) return LIVE_WINDOWS.has(a.window) && !(a.window === 'played' && /^after you play /i.test(a.trigger ?? '') && !/this (card|event)/i.test(a.trigger ?? '') && !(a.trigger ?? '').toLowerCase().includes(c.n.toLowerCase()))
-	const t = a.trigger ?? ''
-	if (LIVE_TRIGGERS.some((r) => r.test(t))) return true
-	if (!/^forced/.test(a.timing)) return false
-	return ['villain', 'leader', 'minion', 'attachment', 'upgrade'].includes(c.t) && /when .*(attacks|schemes|activates)/i.test(t)
+	return LIVE_TRIGGERS.some((r) => r.test(a.trigger ?? ''))
 }
 /** Text that needs no code: deck-building rules, set lists, and things the engine already follows. */
 const FINE = /^(max \d+ (copies )?per deck|uses \(|permanent|setup|restricted|contents|give (this )?to|expert mode|standard mode|unit cost|linked|hero form only|alter-ego form only|team-up|play under any|attach to|counts? toward|\(|when completed: advance|if this (stage|scheme) is completed|the players? (win|lose)|advance to|one |two |three |[\w ,.'&-]+ encounter (set|deck)s?)|deck-?building|include more than|each player is eliminated|^\W*$/i
@@ -86,6 +83,9 @@ function problems(c: CardData): Problem[] {
 			const t = a.trigger ?? a.text
 			out.push({ card: c, text: `never triggers: ${t}`, rule: ruleFor('trigger', t) })
 		}
+		// two triggers in one: the enemy's activation works, the other half waits for its own rule
+		const half = momentOf(c, a)?.foe && a.trigger?.match(/ (engages you) or activates| activates or (is defeated)/i)
+		if (half) out.push({ card: c, text: `never triggers: when it ${half[1] ?? half[2]} (the other half works)`, rule: half[1] ? 'R9' : undefined })
 		for (const k of a.cost) if (k.k !== 'other' && c.t === 'event' && !EVENT_COSTS_LIVE) out.push({ card: c, text: `cost not charged: ${k.k === 'res' ? `spend ${k.n}` : k.k === 'counter' ? `remove ${k.n} counter(s)` : 'exhaust'} (event)`, rule: 'R10' })
 			else if (k.k === 'other' && !LIVE_COSTS.some((r) => r.test(k.text))) out.push({ card: c, text: `cost not charged: ${k.text}`, rule: ruleFor('cost', k.text) })
 	}

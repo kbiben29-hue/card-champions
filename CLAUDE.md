@@ -57,13 +57,19 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   **Moments** (`momentOf()` in text.ts ↔ `emit()` / `stepEvent()` in engine.ts): phases, rounds, turns, changing form,
   recovering, defending. `momentOf` reads a trigger into a `Moment`; `emit(g, { on, … })` pushes an `event` job: forced
   abilities first, then each player's (free ones from play just happen, the rest are offered, cards in hand too). New
-  triggers (R6–R9): add the moment to both; the to-do checker follows `momentOf` by itself.
+  triggers (R7–R9): add the moment to both; the to-do checker follows `momentOf` by itself.
   **Your attacks and thwarts** (`powerMoment()` / `powerBody()` in text.ts ↔ `stepPower()` / `resolve()` in engine.ts): every basic
   attack / thwart and every "(attack)" / "(thwart)" event or ability is one `power` job: stun / confuse → `using` ("when you attack") →
   damage (`hitFoe`: piercing, overkill) → retaliate → `used` ("after you attack") → `powerEnd` steps → consequential damage. Defending
   announces the same two with act `defend`. Events with a label also announce `playing` / `playedEvent`. `powerBody()` rewrites "+2 ATK for
   that attack", "that attack deals 1 additional damage"… into `⟪plus n⟫` marks (step `powerPlus`, this use only); what it can't read stays by
   hand (`⟪hand⟫`). `current(g)` is the innermost attack going on; `Ctx.foe` is "that enemy" for responses. `g.paid` = resources last spent.
+  **Enemy activations** (`foeMoment()` / `foeBody()` in text.ts ↔ `stepActivate()` in engine.ts): `foeWould` ("would attack": `switchTo`, `cancelAttack`)
+  → `foeActs` ("when … attacks / schemes / activates") → boost cards dealt → `villainAttacksYou` window → defenders → each boost card one by one:
+  `boosting` (`cancelBoost`) / `boosted` → `attackDamage` window, then `hurting` ("would take damage from an attack") → damage → `foeActed`, `hurt`.
+  In these events `attacker` is the enemy ("that enemy") and `card` the character hit ("that character"); `attackJob(g)` is the activation to change.
+  Your own attacks announce `hurting` / `hurt` for enemies too (`aboutToHit()`; `PowerJob.less` / `cap` change the damage). "Attacks you" is also
+  true when an ally defends (FFG ruling); "damages you" is not. `foeBody()` writes `⟪do {step}⟫` marks; if any is left unread, the printed text is read instead.
   **Defeats** (`defeatMoment()` / `defeatSteps()` in text.ts ↔ `falls()` / `defeated()` in engine.ts): `checkState()` finds a card
   with no hit points (or a side scheme marked `doomed`), announces `falling` ("would be defeated"; `cleared` for schemes), then
   `defeat` ("when … is defeated", still in play), then removes it and announces `fell` ("after …") and `leaves`. The last two are

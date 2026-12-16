@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { card, heroes, scenarios } from '../data/data'
+import { card, CARDS, heroes, scenarios } from '../data/data'
 import { actionsFor, apply, attackTargets, named, newGame, playProblem, resolveSteps, stat, thwartTargets, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
@@ -222,7 +222,7 @@ test('attack-time text: "+2 ATK for this attack", Special abilities, spending a 
 	assert.equal(kang.k, 'choose')
 	if (kang.k === 'choose') assert.deepEqual(kang.options[1].steps, [{ k: 'attackPlus', n: 2, stat: 'atk' }])
 	const slab = parse(card('40116')).abilities[0].steps
-	assert.deepEqual(slab[1], { k: 'attackPlus', n: { mul: 1, count: 'growth counter on him' }, stat: 'atk' })
+	assert.deepEqual(slab[1], { k: 'attackPlus', n: { mul: 1, count: 'growth counter on this card' }, stat: 'atk' })
 	const hood = parse(card('24001')).abilities[0]
 	assert.equal(hood.timing, 'special')
 	assert.equal(hood.label, 'Foul Play')
@@ -715,4 +715,143 @@ test('"uses a basic power" includes defending', () => {
 	g = apply(g, { t: 'answer', player: 0, value: g.players[0].ident })
 	while (g.queue.length) g = answer(g)
 	assert.equal(g.players[0].hand.length, n + 1)
+})
+
+// ───────── enemies attack, scheme and activate (R6) ─────────
+/** an enemy attacks or schemes against player 1 */
+const act = (g: Game, enemy: number, mode: 'attack' | 'scheme' = 'attack', extra: object = {}) => {
+	const x: Game = structuredClone(g)
+	x.jobs.push({ k: 'activate', area: 0, enemy, target: 0, mode, step: 0, boosts: [], extra: 0, gains: [], prevent: null, ...extra })
+	return resolveSteps(x, [], { area: 0, player: 0, src: enemy })
+}
+/** accept the first window, choice or target that comes up; nobody defends unless told */
+const yes = (g: Game, defender?: number): Game => {
+	let n = 0
+	while (g.queue.length && n++ < 60) {
+		const q = g.queue[0]
+		const value = q.kind === 'defend' ? (defender ?? null) : q.kind === 'window' || q.kind === 'choose' ? 0 : (autoIntent(g) as { value: number }).value
+		g = apply(g, { t: 'answer', player: q.who, value })
+	}
+	return g
+}
+
+test('would attack: Webbed Up stuns instead, Norman Osborn gains infamy, Kingpin schemes, Armor Up turns a scheme into an attack', () => {
+	let { g, me, v } = fight()
+	const web = put(g, '01009', 'play', 0, v)
+	let a = settle(act(g, v))
+	assert.equal(a.insts[me].dmg, 0)
+	assert.equal(a.insts[v].stun, 1)
+	assert.equal(a.insts[web].zone, 'discard')
+	assert.equal(a.jobs.length, 0)
+
+	;({ g, me, v } = fight())
+	const thr = () => a.insts[a.areas[0].main].thr - g.insts[g.areas[0].main].thr
+	g.insts[v].code = '60159a' // "When Kingpin would attack you, he schemes instead"
+	a = settle(act(g, v))
+	assert.equal(a.insts[me].dmg, 0)
+	assert.ok(thr() >= stat(g, v, 'sch'))
+
+	g.insts[v].code = '02001a'
+	const ce = put(g, '02006a', 'env', -1)
+	a = settle(act(g, v))
+	assert.equal(a.insts[me].dmg, 0)
+	assert.equal(a.insts[ce].ctr, 1)
+
+	// alter-ego: the villain would scheme, Armor Up changes you to hero form first
+	;({ g, me, v } = fight('spider_man', ['32010', '01088', '01088', '01088']))
+	g.players[0].form = 'alter'
+	a = yes(act(g, v, 'scheme', { auto: true }))
+	assert.equal(a.players[0].form, 'hero')
+	assert.ok(a.insts[me].dmg > 0)
+	assert.equal(a.insts[a.areas[0].main].thr, g.insts[g.areas[0].main].thr)
+})
+
+test('after an enemy attacks: "attacks you" also when an ally defends, "damages you" only when you are hurt, "that character" is who was hit', () => {
+	const { g, ids, me, v } = fight('spider_man', ['01088', '01088'], ['01066'])
+	const shark = put(g, '01131', 'engaged')
+	let a = settle(act(g, shark))
+	assert.equal(a.insts[shark].tough, 1)
+	assert.equal(a.insts[v].tough, 0)
+
+	const rad = put(g, '01129', 'engaged')
+	g.insts[ids[2]].dmg = 0
+	a = yes(act(g, rad), ids[2])
+	assert.equal(a.players[0].hand.length, 1)
+	assert.equal(a.insts[me].dmg, 0)
+
+	const gob: Game = structuredClone(g)
+	gob.insts[v].code = '02014'
+	const main = gob.areas[0].main
+	assert.equal(yes(act(gob, v)).insts[main].thr, gob.insts[main].thr + 1)
+	assert.equal(yes(act(gob, v), ids[2]).insts[main].thr, gob.insts[main].thr)
+
+	const scorpion = put(g, '02038', 'engaged')
+	a = yes(act(g, scorpion))
+	assert.equal(a.insts[me].stun, 1)
+	assert.equal(a.insts[v].stun, 0)
+})
+
+test('boost cards: Klaw gets exactly one more; Preemptive Strike cancels the icons and hits back for them', () => {
+	const { g, me, v } = fight('spider_man', ['05014', '01088', '01088'])
+	for (const u of g.areas[0].encDeck) g.insts[u].code = '01111' // two boost icons
+	const k: Game = structuredClone(g)
+	k.insts[v].code = '01113'
+	k.players[0].hand = []
+	const deck = k.areas[0].encDeck.length
+	assert.equal(settle(act(k, v)).areas[0].encDeck.length, deck - 2)
+
+	const boosted = card(g.insts[g.areas[0].encDeck[0]].code).boost ?? 0
+	assert.ok(boosted > 0)
+	const atk = stat(g, v, 'atk')
+	assert.equal(settle(act(g, v)).insts[me].dmg, atk + boosted)
+	const a = yes(act(g, v))
+	assert.equal(a.insts[me].dmg, atk)
+	assert.equal(a.insts[v].dmg, boosted)
+})
+
+test('damage from attacks: Counterattack returns it, Temporal Shield and Shocker answer your attacks', () => {
+	let { g, ids, me, v } = fight('spider_man', [], ['08030'])
+	let a = yes(act(g, v))
+	assert.ok(a.insts[me].dmg > 0)
+	assert.equal(a.insts[v].dmg, a.insts[me].dmg)
+	assert.equal(a.insts[ids[0]].zone, 'discard')
+
+	;({ g, me, v } = fight('hulk'))
+	g.insts[v].code = '11001'
+	const shield = put(g, '11014', 'attached', -1, v)
+	a = settle(hit(g, v))
+	assert.equal(a.insts[v].dmg, 0)
+	assert.equal(a.insts[me].dmg, 1)
+	assert.equal(a.insts[shield].zone, 'encDiscard')
+
+	;({ g, me, v } = fight('hulk'))
+	const shocker = put(g, '24045', 'engaged')
+	a = settle(hit(g, shocker))
+	if (a.insts[shocker].zone === 'engaged') assert.equal(a.insts[me].stun, 1)
+	else assert.equal(a.insts[me].stun, 0)
+})
+
+test('schemes: Emergency, Psychic Manipulation and Quake; Subdue weakens one attack', () => {
+	const plain = (g: Game, v: number) => settle(act(g, v, 'scheme')).insts[g.areas[0].main].thr
+	let { g, me, v, main } = fight('spider_man', ['01085', '01088', '01088'])
+	const n = plain(g, v)
+	assert.equal(yes(act(g, v, 'scheme')).insts[main].thr, n - 1)
+
+	;({ g, v, main } = fight('spider_man', ['34017', '01088', '01088', '01088', '01088']))
+	g.insts[main].thr = 5
+	const up = plain(g, v) - 5
+	assert.equal(yes(act(g, v, 'scheme')).insts[main].thr, 5 - up < 0 ? 0 : 5 - up)
+
+	;({ g, v, main } = fight('spider_man', [], ['08012']))
+	const m = put(g, '01131', 'engaged')
+	assert.equal(yes(act(g, m, 'scheme')).insts[m].dmg, 2)
+	assert.equal(yes(act(g, v, 'scheme')).insts[v].dmg, 0)
+
+	;({ g, me, v } = fight('spider_man', ['19018', '01088', '01088']))
+	const full = settle(act(g, v)).insts[me].dmg
+	assert.equal(yes(act(g, v)).insts[me].dmg, Math.max(0, full - 3))
+})
+
+test('card text for enemy attacks is never shown half-translated', () => {
+	for (const c of CARDS) assert.ok(!JSON.stringify(parse(c).abilities.map((a) => a.steps)).includes('⟪'), c.c)
 })
