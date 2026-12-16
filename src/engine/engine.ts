@@ -289,6 +289,7 @@ function drawEncounter(g: Game, area: number): number | null {
 		// an empty encounter deck adds acceleration (1 per reshuffle) to the main scheme
 		I(g, ar.main).ctr += 1
 		log(g, 'The encounter deck is reshuffled: +1 acceleration on the main scheme.')
+		emit(g, { on: 'accelerated', area, player: ar.players[ar.first], card: ar.main })
 	}
 	return ar.encDeck.shift() ?? null
 }
@@ -667,6 +668,18 @@ function step(g: Game, j: Job): boolean {
 			return true
 		case 'turnEnd':
 			return stepTurnEnd(g, j)
+		case 'harm': {
+			if (!g.insts[j.uid] || !IN_PLAY.includes(g.insts[j.uid].zone)) return true
+			const n = brace(g, j, 'hit', blowEv(g, 'hurting', j.uid, j.n, j.ctx))
+			if (n !== null) damage(g, j.uid, n, j.ctx)
+			return n !== null
+		}
+		case 'menace': {
+			if (!g.insts[j.uid]) return true
+			const n = brace(g, j, 'hit', blowEv(g, 'threatening', j.uid, j.n, j.ctx))
+			if (n !== null) placeThreat(g, j.uid, n, j.ctx)
+			return n !== null
+		}
 		case 'event':
 			return stepEvent(g, j)
 		case 'power':
@@ -699,14 +712,18 @@ function stepVillainPhase(g: Game, j: Extract<Job, { k: 'villainPhase' }>): bool
 	if (j.step === 4 && tell('villainPhaseEnds')) return false
 	if (j.step === 0) {
 		// 1. place threat on the main scheme
-		j.step = 1
 		g.phaseArea = ar.id
 		const m = I(g, ar.main)
 		const mc = card(m.code)
 		let n = (mc.esc ?? 0) * (has(mc, 'escF') ? 1 : perHero(g, ar.id)) + m.ctr
 		for (const x of [...sides(g, ar.id), ...inZone(g, ar.id, 'env'), ...inZone(g, ar.id, 'attached'), ...minions(g, ar.id), I(g, ar.villain)])
 			n += card(x.code).ic?.acc ?? 0
-		placeThreat(g, ar.main, n, { area: ar.id, player: order[0], src: ar.main })
+		const at = { area: ar.id, player: order[0], src: ar.main }
+		const left = brace(g, j, 'step1', blowEv(g, 'threatening', ar.main, n, at))
+		if (left === null) return false
+		n = left
+		j.step = 1
+		placeThreat(g, ar.main, n, at)
 		log(g, `Villain phase: ${n} threat on ${mc.n} (${m.thr}/${threshold(g, ar.id)}).`)
 		g.banner = `Villain phase: +${n} threat`
 		tell('stepOneDone')
@@ -861,7 +878,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		let boost = off ? 0 : (bc.boost ?? 0) + (j.perBoost ?? 0)
 		let amp = 0
 		for (const x of [...sides(g, j.area), ...inZone(g, j.area, 'env'), I(g, g.areas[j.area].main)]) amp += card(x.code).ic?.amp ?? 0
-		if (amp) placeThreat(g, g.areas[j.area].main, amp, { area: j.area, player: j.target, src: b })
+		if (amp) menace(g, g.areas[j.area].main, amp, { area: j.area, player: j.target, src: b })
 		emit(g, foeEv('boosted', b))
 		const ab = has(bc, 'boostS') && off !== 'both' ? P(g, b).abilities.find((a) => a.timing === 'boost') : undefined
 		for (const st of ab?.steps ?? []) {
@@ -885,11 +902,17 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		return false
 	}
 	if (j.step === 3) {
-		j.step = 4
 		const boost = j.boostTotal ?? 0
+		if (j.mode !== 'scheme') j.step = 4
 		if (j.mode === 'scheme') {
-			const n = Math.max(0, stat(g, j.enemy, 'sch') + boost + (j.plus ?? 0))
+			let n = Math.max(0, stat(g, j.enemy, 'sch') + boost + (j.plus ?? 0))
 			const at = { area: j.area, player: j.target, src: j.enemy }
+			if (!j.removes) {
+				const left = brace(g, j, 'scheme', blowEv(g, 'threatening', g.areas[j.area].main, n, at))
+				if (left === null) return false
+				n = left
+			}
+			j.step = 4
 			if (j.removes) log(g, `${removeThreat(g, g.areas[j.area].main, n, at)} threat is removed from the main scheme instead.`, j.target)
 			else {
 				placeThreat(g, g.areas[j.area].main, n, at)
@@ -922,7 +945,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		if (j.mode === 'attack' && !j.asked) {
 			j.asked = true
 			const n = left()
-			if (n && emit(g, { on: 'hurting', area: j.area, player: j.target, card: victim, attacker: j.enemy, dealt: n, hit: { src: j.enemy, player: j.target, how: 'attack', excess: 0, exact: false } })) return false
+			if (n && emit(g, { on: 'hurting', area: j.area, player: j.target, card: victim, attacker: j.enemy, dealt: n, defending: victim === j.defender, gains: j.gains.includes('piercing') || kw(g, j.enemy, 'piercing') ? ['piercing'] : [], hit: { src: j.enemy, player: j.target, how: 'attack', excess: 0, exact: false } })) return false
 		}
 		j.step = 5
 		const after: Ev[] = []
@@ -934,7 +957,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			const piercing = j.gains.includes('piercing') || kw(g, j.enemy, 'piercing') > 0
 			const vi = g.insts[victim]
 			if (vi) {
-				if (piercing) vi.tough = 0
+				if (piercing) loseTough(g, victim, true)
 				const isAlly = vi.zone === 'play'
 				const hpLeft = stat(g, victim, 'hp') - vi.dmg
 				const dealt = damage(g, victim, dmg, { area: j.area, player: j.target, src: j.enemy, how: 'attack' })
@@ -944,12 +967,12 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 				if (dealt) after.push({ on: 'hurt', area: j.area, player: j.target, card: victim, attacker: j.enemy, dealt, hit: { src: j.enemy, player: j.target, how: 'attack', excess: 0, exact: false } })
 				after.push({ ...open, dealt, excess: Math.max(0, dealt - hpLeft), killed: beaten, hurt: dealt > 0 })
 				for (const x of j.ends ?? []) if (!x.if || beaten) pushSteps(g, x.steps, x.ctx)
-				if (isAlly && overkill && dmg > hpLeft) damage(g, g.players[j.target].ident, dmg - hpLeft, { area: j.area, player: j.target, src: j.enemy, how: 'attack' })
+				if (isAlly && overkill && dmg > hpLeft) harm(g, g.players[j.target].ident, dmg - hpLeft, { area: j.area, player: j.target, src: j.enemy, how: 'attack', over: true })
 				log(g, `${ename} deals ${dealt} damage to ${nameOf(g, victim)}.`, j.target)
 				// retaliate
 				if (g.insts[victim] && vi.zone !== 'discard') {
 					const r = kw(g, victim, 'retaliate')
-					if (r) damage(g, j.enemy, r, { area: j.area, player: j.target, src: victim })
+					if (r) harm(g, j.enemy, r, { area: j.area, player: j.target, src: victim })
 				}
 			}
 		}
@@ -1026,7 +1049,7 @@ function stepReveal(g: Game, j: Extract<Job, { k: 'reveal' }>): boolean {
 				i.zone = 'boost' // treachery / obligation: resolve, then discard
 		}
 		const inc = kw(g, j.uid, 'incite')
-		if (inc) placeThreat(g, g.areas[j.area].main, inc, ctx)
+		if (inc) menace(g, g.areas[j.area].main, inc, ctx)
 		const hind = kw(g, j.uid, 'hinder')
 		if (hind && (c.t === 'side_scheme' || c.t === 'main_scheme')) I(g, j.uid).thr += hind
 		if (!(j as { cancelled?: boolean }).cancelled) {
@@ -1082,7 +1105,65 @@ export function placeThreat(g: Game, uid: number, n: number, ctx: Ctx) {
 	const i = g.insts[uid]
 	if (!i) return
 	i.thr += n
-	void ctx
+	emit(g, { ...blowEv(g, 'threatened', uid, n, ctx), hit: undefined })
+}
+
+/** What cards want to know about damage or threat that lands (or is about to). */
+function blowEv(g: Game, on: Ev['on'], uid: number, n: number, ctx: Ctx): Ev {
+	const x = I(g, uid)
+	return { on, area: x.area, player: x.zone === 'identity' ? x.owner : x.zone === 'play' && x.ctrl >= 0 ? x.ctrl : ctx.player, card: uid, dealt: n, hit: { src: ctx.src, player: ctx.player, how: ctx.how, basic: ctx.basic, excess: 0, exact: false } }
+}
+const leftOf = (b: { n: number; less?: number | 'all'; cap?: number }) => (b.less === 'all' ? 0 : Math.max(0, Math.min(b.n, b.cap ?? Infinity) - (b.less ?? 0)))
+/** Let cards react to damage or threat before it lands. null: they still have to resolve (come back later); else the amount left. */
+function brace(g: Game, j: Job, key: string, ev: Ev): number | null {
+	const had = j.braced?.[key]
+	if (had !== undefined) return had
+	let n = ev.dealt ?? 0
+	if (j.blow?.key === key) {
+		n = leftOf(j.blow)
+		j.blow = undefined
+	} else if (n > 0) {
+		j.blow = { key, n }
+		if (emit(g, ev)) return null
+		j.blow = undefined
+	}
+	j.braced = { ...(j.braced ?? {}), [key]: n }
+	return n
+}
+/** The damage or threat cards are reacting to right now. */
+const facing = (g: Game) => [...g.jobs].reverse().find((x) => !!x.blow || (x.k === 'power' && x.facing !== undefined) || (x.k === 'activate' && x.step === 4))
+function remains(g: Game): number {
+	const j = facing(g)
+	if (!j) return 0
+	if (j.blow) return leftOf(j.blow)
+	if (j.k === 'power') return leftOf({ n: j.base ?? 0, less: j.less?.[j.facing!], cap: j.cap?.[j.facing!] })
+	return j.k === 'activate' ? leftOf({ n: (j as { dmg?: number }).dmg ?? 0, less: j.prevented, cap: j.cap }) : 0
+}
+/** Prevent some of it (negative: more of it). */
+function soften(g: Game, n: number | 'all') {
+	const add = (a: number | 'all' | undefined) => (a === 'all' || n === 'all' ? 'all' : (a ?? 0) + n)
+	const j = facing(g) ?? attackJob(g)
+	if (j?.blow) j.blow.less = add(j.blow.less)
+	// damage your attack would deal to this enemy, or damage an enemy's attack would deal
+	else if (j?.k === 'power') j.less = { ...(j.less ?? {}), [j.facing!]: add(j.less?.[j.facing!]) }
+	else if (j?.k === 'activate') j.prevented = add(j.prevented)
+}
+const braceable = (g: Game, uid: number) => IN_PLAY.includes(I(g, uid).zone) && !I(g, uid).tough && !I(g, uid).bonus?.shield
+/** Damage from a side effect (retaliate, overkill, consequential…): cards may react first. */
+function harm(g: Game, uid: number, n: number, ctx: Ctx) {
+	if (n > 0 && g.insts[uid] && braceable(g, uid) && onEvent(g, blowEv(g, 'hurting', uid, n, ctx)).length) g.jobs.push({ k: 'harm', uid, n, ctx })
+	else damage(g, uid, n, ctx)
+}
+/** Threat from a side effect (amplify, incite). */
+function menace(g: Game, uid: number, n: number, ctx: Ctx) {
+	if (n > 0 && onEvent(g, blowEv(g, 'threatening', uid, n, ctx)).length) g.jobs.push({ k: 'menace', uid, n, ctx })
+	else placeThreat(g, uid, n, ctx)
+}
+function loseTough(g: Game, uid: number, all = false) {
+	const i = I(g, uid)
+	if (!i.tough) return
+	i.tough = all ? 0 : i.tough - 1
+	emit(g, { on: 'toughGone', area: i.area, player: i.zone === 'identity' ? i.owner : i.ctrl >= 0 ? i.ctrl : undefined, card: uid })
 }
 
 export function removeThreat(g: Game, uid: number, n: number, ctx: Ctx): number {
@@ -1091,6 +1172,7 @@ export function removeThreat(g: Game, uid: number, n: number, ctx: Ctx): number 
 	const before = i.thr
 	const k = Math.min(n, before)
 	i.thr -= k
+	if (k) emit(g, { ...blowEv(g, 'lifted', uid, k, ctx), player: ctx.player })
 	if (i.thr <= 0 && k > 0) {
 		i.hit = { src: ctx.src, player: ctx.player, how: ctx.how, basic: ctx.basic, excess: 0, exact: n === before }
 		if (i.zone === 'side') i.doomed = true // defeated by checkState()
@@ -1110,29 +1192,16 @@ export function damage(g: Game, uid: number, n: number, ctx: Ctx): number {
 		log(g, `${nameOf(g, uid)} can't take damage this phase.`)
 		return 0
 	}
-	if (i.tough > 0) {
-		i.tough--
+	if (i.tough > 0 && !ctx.sure) {
+		loseTough(g, uid)
 		log(g, `${nameOf(g, uid)}'s tough status card prevents the damage.`)
 		return 0
-	}
-	// armour: "When any amount of damage would be dealt to X, place it here instead. Then, if there is at least N damage here, discard"
-	for (const a of attachments(g, uid)) {
-		const t = (card(a.code).x ?? '').replace(/<[^>]+>/g, '')
-		const m = t.match(/damage would be (?:dealt to|taken by) [^,]+, place it here instead\.\s*Then, if there (?:is|are) at least (\d+) damage here, discard/i) ||
-			t.match(/would take any amount of damage, place it here instead\.\s*Then, if there (?:is|are) at least (\d+) damage here, discard/i)
-		if (m) {
-			a.dmg += n
-			log(g, `${card(a.code).n} takes the ${n} damage instead.`)
-			if (a.dmg >= Number(m[1])) {
-				log(g, `${card(a.code).n} is discarded.`)
-				discard(g, a.uid)
-			}
-			return n
-		}
 	}
 	i.dmg += n
 	const over = i.dmg - stat(g, uid, 'hp')
 	i.hit = { src: ctx.src, player: ctx.player, how: ctx.how, basic: ctx.basic, excess: Math.max(0, over), exact: over === 0 }
+	// attacks announce it themselves, once they are done
+	if (ctx.how !== 'attack' || ctx.over) emit(g, { ...blowEv(g, 'hurt', uid, n, ctx), hit: { ...i.hit } })
 	return n
 }
 
@@ -1142,7 +1211,13 @@ function setStatus(g: Game, uid: number, s: 'stun' | 'conf' | 'tough') {
 	if (s !== 'tough' && kw(g, uid, 'stalwart')) return
 	const max = s !== 'tough' && kw(g, uid, 'steady') ? 2 : 1
 	const k = s
+	const ev = { area: i.area, player: i.zone === 'identity' ? i.owner : i.ctrl >= 0 ? i.ctrl : undefined, card: uid }
+	// "would be stunned or confused, discard this card instead"
+	const saver = s === 'tough' ? undefined : onEvent(g, { on: 'afflicting', ...ev })[0]
+	if (saver) return useOnEvent(g, saver.p, { on: 'afflicting', ...ev }, saver.uid, saver.k)
+	const had = i[k]
 	i[k] = Math.min(max, i[k] + 1)
+	if (i[k] > had) emit(g, { on: 'status', ...ev })
 	if (s !== 'tough' && kw(g, uid, 'vulnerable')) discard(g, uid)
 }
 
@@ -1234,13 +1309,17 @@ function checkState(g: Game) {
 		}
 		// main scheme completed
 		const m = g.insts[ar.main]
-		if (m && !ar.result && m.thr >= threshold(g, ar.id) && threshold(g, ar.id) > 0) {
+		const full = !!m && !ar.result && m.thr >= threshold(g, ar.id) && threshold(g, ar.id) > 0
+		const telling = g.jobs.some((x) => x.k === 'event' && x.ev.on === 'completing' && x.ev.area === ar.id)
+		if (m && full && !ar.completing && emit(g, { on: 'completing', area: ar.id, player: ar.players[ar.first], card: m.uid })) ar.completing = true
+		else if (m && full && !telling) {
+			ar.completing = undefined
 			if (ar.mStage + 1 >= ar.schemeSeq.length || /players lose the game/i.test(card(m.code).x ?? '')) {
 				ar.mStage++
 				ar.result = 'lose'
 				log(g, `${card(m.code).n} is completed: the villain wins.`)
 			} else advanceMain(g, ar, 'threat')
-		}
+		} else if (!full && !telling) ar.completing = undefined
 		// "If this stage is completed or there are no Morlock allies in play, the players lose the game."
 		const noAllies = /there are no (\w+) allies in play, the players lose/i.exec(card(m?.code ?? '').x ?? '')
 		if (m && !ar.result && noAllies && !g.jobs.length) {
@@ -1400,6 +1479,7 @@ function openWindow(g: Game, p: number, w: Window, ctx: Ctx) {
 				return
 			}
 			if (/^forced/.test(ab.timing)) {
+				if (momentOf(C(g, u), ab)) return // its own moment comes
 				pushSteps(g, ab.steps, { ...ctx, src: u })
 				return
 			}
@@ -1478,13 +1558,14 @@ function nounFits(g: Game, x: Inst, n: Noun, uid: number | undefined): boolean {
 	if (n.has) return !!t.had?.includes(n.has) || attachments(g, t.uid).some((a) => card(a.code).n.toLowerCase() === n.has)
 	if (n.name && c.n.toLowerCase().startsWith(`${n.name} (`)) return true
 	if (n.name) return !t.facedown && c.n.toLowerCase().replace(/^the /, '') === n.name.replace(/^the /, '')
-	if (n.other && t.uid === x.uid) return false
+	// "another character" on an upgrade or event: not your own hero
+	if (n.other && (t.uid === x.uid || (t.zone === 'identity' && card(x.code).t !== 'ally' && t.owner === h))) return false
 	if (n.mine && h >= 0 && own !== h) return false
 	if (n.trait && (t.facedown || !(c.tr ?? '').toLowerCase().includes(n.trait))) return false
 	const minion = !!t.facedown || c.t === 'minion'
 	const enemy = minion || c.t === 'villain' || c.t === 'leader'
 	const friend = !t.facedown && (c.t === 'ally' || t.zone === 'identity')
-	return !n.kinds || n.kinds.some((k) => ({ minion, enemy, ally: friend && c.t === 'ally', side: /side_scheme$/.test(c.t), character: enemy || friend, friendly: friend, villain: enemy && !minion, support: !t.facedown && c.t === 'support' })[k])
+	return !n.kinds || n.kinds.some((k) => ({ minion, enemy, ally: friend && c.t === 'ally', side: /side_scheme$/.test(c.t), character: enemy || friend, friendly: friend, villain: enemy && !minion, support: !t.facedown && c.t === 'support', main: t.zone === 'main', scheme: t.zone === 'main' || t.zone === 'side' })[k])
 }
 
 /** Abilities during an event; "when you change to hero form" is printed on the side you just left. */
@@ -1550,6 +1631,11 @@ function momentFits(g: Game, x: Inst, m: Moment, ev: Ev): boolean {
 		// "you would be defeated" is about your identity only
 		if (m.about.is === 'you' && about?.zone !== 'identity') return false
 		const by = ev.hit
+		if (m.any && (!ev.dealt || (ev.on === 'hurting' && about?.tough && !ev.gains?.includes('piercing')))) return false
+		if (m.excess && !by?.excess) return false
+		if (m.defending && !ev.defending) return false
+		if (m.afflicted && !about?.stun && !about?.conf) return false
+		if (m.byPlayer && (g.insts[by?.src ?? -1]?.owner ?? -1) < 0) return false
 		if (m.by && !nounFits(g, x, m.by, by?.src)) return false
 		if (m.exact && !by?.exact) return false
 		if (m.min !== undefined && (ev.dealt ?? 0) < m.min) return false
@@ -1566,6 +1652,8 @@ function momentFits(g: Game, x: Inst, m: Moment, ev: Ev): boolean {
 				return by?.how === 'cons'
 			case 'notCons':
 				return by?.how !== 'cons'
+			case 'notAttack':
+				return by?.how !== 'attack'
 		}
 		return true
 	}
@@ -1624,7 +1712,8 @@ function useOnEvent(g: Game, p: number, ev: Ev, uid: number, k: number) {
 		if (ev.hit && /the player who defeated it/i.test(ab.text) && !g.players[ev.hit.player]?.out) p = ev.hit.player
 	}
 	// "that enemy" is the attacker, "ready that ally" the defender
-	const about = ev.attacker === undefined || /\b(?:that|the attacked) (ally|character|hero|identity)\b/i.test(ab.text.replace(/\bthat (ally|character|hero|identity) took\b/gi, '')) ? ev.card : ev.attacker
+	const any = !!momentOf(c, ab)?.any
+	const about = any || ev.attacker === undefined || /\b(?:that|the attacked) (ally|character|hero|identity)\b/i.test(ab.text.replace(/\bthat (ally|character|hero|identity) took\b/gi, '')) ? ev.card : ev.attacker
 	const m = momentOf(c, ab)
 	const foe = m?.power && ev.acts && ev.on !== 'playing' && ev.on !== 'playedEvent' ? (targetOf(g, x, m.power, ev) ?? ev.targets?.[0] ?? ev.card) : undefined
 	const enemy = !!m?.foe || ev.on === 'hurting' || ev.on === 'hurt'
@@ -1679,7 +1768,8 @@ function resolve(g: Game, ab: Ability, steps: Step[], ctx: Ctx, pick?: number, e
 /** "When Loki would take damage from an attack", "When Kang is attacked": true while cards still have to resolve */
 function aboutToHit(g: Game, pj: PowerJob, t: number, n: number): boolean {
 	pj.facing = t
-	return emit(g, { on: 'hurting', area: pj.area, player: pj.player, card: t, attacker: pj.uid, dealt: Math.max(0, n), hit: { src: pj.uid, player: pj.player, how: 'attack', basic: pj.basic, excess: 0, exact: false } })
+	pj.base = Math.max(0, n)
+	return emit(g, { on: 'hurting', area: pj.area, player: pj.player, card: t, attacker: pj.uid, dealt: Math.max(0, n), gains: pj.gains, hit: { src: pj.uid, player: pj.player, how: 'attack', basic: pj.basic, excess: 0, exact: false } })
 }
 /** One enemy takes the damage of an attack: piercing, overkill, and what responses will want to know. */
 function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
@@ -1689,7 +1779,7 @@ function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
 	if (pj.less) delete pj.less[t]
 	if (pj.cap) delete pj.cap[t]
 	pj.facing = undefined
-	if (pj.gains.includes('piercing')) x.tough = 0
+	if (pj.gains.includes('piercing')) loseTough(g, t, true)
 	const left = Math.max(0, stat(g, t, 'hp') - x.dmg)
 	const minion = x.zone === 'engaged'
 	const dealt = damage(g, t, n, ctx)
@@ -1698,10 +1788,11 @@ function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
 	pj.dealt += dealt
 	pj.hits = { ...(pj.hits ?? {}), [t]: (pj.hits?.[t] ?? 0) + dealt }
 	pj.alive = pj.alive.filter((u) => u !== t)
+	if (dead && dealt > left) pj.over = { ...(pj.over ?? {}), [t]: dealt - left }
 	if (dead) pj.killed = true
 	else pj.alive.push(t)
 	if (minion && dead && dealt > left && pj.gains.includes('overkill')) {
-		damage(g, g.areas[pj.area].villain, dealt - left, ctx)
+		harm(g, g.areas[pj.area].villain, dealt - left, { ...ctx, how: 'attack', over: true })
 		log(g, `Overkill: ${dealt - left} damage to ${nameOf(g, g.areas[pj.area].villain)}.`, pj.player)
 	}
 	return dealt
@@ -1765,7 +1856,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 			for (const t of j.alive) {
 				const r = ['villain', 'engaged'].includes(g.insts[t]?.zone) ? kw(g, t, 'retaliate') : 0
 				if (r && a && IN_PLAY.includes(a.zone)) {
-					damage(g, j.uid, r, { area: j.area, player: p, src: t })
+					harm(g, j.uid, r, { area: j.area, player: p, src: t })
 					log(g, `${nameOf(g, t)} retaliates for ${r}.`, p)
 				}
 			}
@@ -1773,7 +1864,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 	}
 	if (j.step === 3) {
 		j.step = 4
-		for (const [t, n] of Object.entries(j.hits ?? {})) emit(g, { on: 'hurt', area: j.area, player: p, card: Number(t), attacker: j.uid, dealt: n, hit: { src: j.uid, player: p, how: 'attack', basic: j.basic, excess: 0, exact: false } })
+		for (const [t, n] of Object.entries(j.hits ?? {})) emit(g, { on: 'hurt', area: j.area, player: p, card: Number(t), attacker: j.uid, dealt: n, hit: { src: j.uid, player: p, how: 'attack', basic: j.basic, excess: j.over?.[Number(t)] ?? 0, exact: false } })
 		emit(g, { on: 'used', ...ev, targets: j.targets, hurt: j.dealt > 0, cleared: j.cleared })
 		return false
 	}
@@ -1785,7 +1876,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 	if (j.basic && a?.zone === 'play' && j.cons !== 'none') {
 		const c = card(a.code)
 		const n = ((j.mode === 'attack' ? c.ac : c.tc) ?? 0) + j.cons
-		if (n > 0) damage(g, j.uid, n, { area: j.area, player: p, src: j.uid, how: 'cons' })
+		if (n > 0) harm(g, j.uid, n, { area: j.area, player: p, src: j.uid, how: 'cons' })
 	}
 	return true
 }
@@ -1793,9 +1884,9 @@ function stepPower(g: Game, j: PowerJob): boolean {
 /** Fill in what the defeat already tells: excess damage, and "if Valkyrie defeated that enemy". */
 function howItWent(g: Game, x: Inst, ev: Ev, steps: Step[]): Step[] {
 	const hit = ev.hit
-	if (ev.foe || ev.on === 'hurting' || ev.on === 'hurt') {
+	if (ev.foe || ['hurting', 'hurt', 'threatening', 'lifted'].includes(ev.on)) {
 		const t = ev.card !== undefined ? g.insts[ev.card] : undefined
-		const known = (q: string): number | undefined => (/excess damage/.test(q) ? ev.excess : /threat placed by/.test(q) ? ev.placed : /^(?:the )?(?:amount of )?damage (?:dealt|you took)/.test(q) ? (/you took/.test(q) ? Math.min(5, t?.zone === 'identity' ? (ev.dealt ?? 0) : 0) : (ev.dealt ?? 0)) : undefined)
+		const known = (q: string): number | undefined => (/excess damage/.test(q) ? ev.excess : /threat placed by/.test(q) ? ev.placed : /amount prevented this way/.test(q) ? ev.dealt : /^(?:the )?(?:amount of )?damage (?:dealt|you took)/.test(q) ? (/you took/.test(q) ? Math.min(5, t?.zone === 'identity' ? (ev.dealt ?? 0) : 0) : (ev.dealt ?? 0)) : undefined)
 		const fill = (l: Step[]): Step[] =>
 			l.flatMap((s): Step[] => {
 				if (s.k === 'choose') {
@@ -1804,6 +1895,7 @@ function howItWent(g: Game, x: Inst, ev: Ev, steps: Step[]): Step[] {
 					if (yes !== undefined) return fill(s.options[yes ? 0 : 1]?.steps ?? [])
 					return [{ ...s, options: s.options.map((o) => ({ ...o, steps: fill(o.steps) })) }]
 				}
+				if (s.k === 'ifDealt') return (ev.dealt ?? 0) >= s.n ? fill(s.steps) : []
 				const n = 'n' in s && typeof s.n === 'object' ? (s.n as { expr?: string; count?: string; mul?: number }) : undefined
 				const v = n && known((n.expr ?? n.count ?? '').toLowerCase())
 				return [v === undefined ? s : ({ ...s, n: v * (n!.mul ?? 1) } as Step)]
@@ -1846,6 +1938,11 @@ function momentText(g: Game, ev: Ev): string {
 	if (ev.on === 'foeActs') return `${foe} ${ev.foe}s!`
 	if (ev.on === 'foeActed') return `${foe} ${ev.foe === 'attack' ? 'attacked' : 'schemed'}.`
 	if (ev.on === 'boosting' || ev.on === 'boosted') return `${foe}'s boost card: ${n} (+${g.insts[ev.card!] ? (C(g, ev.card!).boost ?? 0) : 0}).`
+	if (ev.on === 'threatening') return `${ev.dealt} threat is about to be placed on ${n}.`
+	if (ev.on === 'lifted') return `${ev.dealt} threat was removed from ${n}.`
+	if (ev.on === 'toughGone') return `${n} lost a tough status card.`
+	if (ev.on === 'completing') return `${n} is about to be completed.`
+	if (!foe && (ev.on === 'hurting' || ev.on === 'hurt')) return `${n} ${ev.on === 'hurt' ? 'took' : 'is about to take'} ${ev.dealt} damage.`
 	if (ev.on === 'hurting') return `${n} is about to take ${ev.dealt} damage from ${foe}.`
 	if (ev.on === 'hurt') return `${n} took ${ev.dealt} damage from ${foe}.`
 	if (ev.on === 'falling') return `${n} would be defeated!`
@@ -1859,6 +1956,8 @@ const ASK_FIRST = new Set(['manual', 'thatTo', 'flip', 'flipSelf', 'discardSelf'
 
 /** Forced abilities first, then each player may use theirs, one at a time. */
 function stepEvent(g: Game, j: Extract<Job, { k: 'event' }>): boolean {
+	// what earlier cards left of the damage or threat
+	if ((j.ev.on === 'hurting' || j.ev.on === 'threatening') && facing(g)) j.ev.dealt = remains(g)
 	const all = pending(g, j).filter((o) => !j.used.includes(`${o.uid}:${o.k}`))
 	if (j.step === 0) {
 		const f = all.find((o) => /^forced/.test(o.ab.timing))
@@ -1876,7 +1975,7 @@ function stepEvent(g: Game, j: Extract<Job, { k: 'event' }>): boolean {
 	if (p === undefined) return true
 	const mine = all.filter((o) => o.p === p && !/^forced/.test(o.ab.timing))
 	// free help from a card in play just happens
-	const free = mine.find((o) => I(g, o.uid).zone !== 'hand' && !o.ab.cost.length && !o.ab.steps.some((s) => ASK_FIRST.has(s.k)))
+	const free = mine.find((o) => I(g, o.uid).zone !== 'hand' && !o.ab.cost.length && !o.ab.steps.some((s) => ASK_FIRST.has(s.k) || (s.k === 'dmg' && s.to === 'thisCard')))
 	if (free) {
 		j.used.push(`${free.uid}:${free.k}`)
 		useOnEvent(g, p, j.ev, free.uid, free.k)
@@ -2091,6 +2190,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 	const next = () => {
 		j.i++
 		j.pick = undefined
+		j.braced = undefined
 		return j.i >= j.steps.length
 	}
 	/** resolve a reference to one or more cards, asking when it's "a/an …" */
@@ -2118,13 +2218,24 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				pj!.told = [...(pj!.told ?? []), key]
 				if (aboutToHit(g, pj!, u, n + pj!.plus)) return false
 			}
+			const amount: Record<number, number> = {}
+			if (!s.sure)
+				for (const u of t) {
+					if (foes.includes(u) || !braceable(g, u)) continue
+					const left = brace(g, j, `${j.i}:${u}`, blowEv(g, 'hurting', u, n, ctx))
+					if (left === null) {
+						j.pick = t.length === 1 ? u : j.pick // the same target when this step goes on
+						return false
+					}
+					amount[u] = left
+				}
 			const more = foes.length ? pj!.plus : 0
 			if (foes.length) pj!.plus = 0
 			for (const u of t) {
-				any += foes.includes(u) ? hitFoe(g, pj!, u, Math.max(0, n + more), ctx) : damage(g, u, n, ctx)
+				any += foes.includes(u) ? hitFoe(g, pj!, u, Math.max(0, n + more), ctx) : damage(g, u, amount[u] ?? n, s.sure ? { ...ctx, sure: true } : ctx)
 				if (s.stun) setStatus(g, u, 'stun')
 			}
-			if (t.length) log(g, `${srcName}: ${n + more} damage to ${t.map((u) => nameOf(g, u)).join(', ')}.`, p)
+			if (t.length) log(g, `${srcName}: ${t.length === 1 ? (amount[t[0]] ?? n + more) : n + more} damage to ${t.map((u) => nameOf(g, u)).join(', ')}.`, p)
 			if (t.length === 1 && ['enemy', 'minion', 'character', 'ally'].includes(s.to)) ctx.that = t[0] // "…that enemy" later on
 			ctx.did = any > 0
 			return next()
@@ -2148,7 +2259,16 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const t = refs(s.on)
 			if (!t) return false
 			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled)
-			for (const u of t) placeThreat(g, u, n, ctx)
+			const amount: Record<number, number> = {}
+			for (const u of t) {
+				const left = brace(g, j, `${j.i}:${u}`, blowEv(g, 'threatening', u, n, ctx))
+				if (left === null) {
+					j.pick = t.length === 1 ? u : j.pick
+					return false
+				}
+				amount[u] = left
+			}
+			for (const u of t) placeThreat(g, u, amount[u], ctx)
 			ctx.did = t.length > 0
 			return next()
 		}
@@ -2341,6 +2461,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				else if (x) x.ctr = Math.max(0, x.ctr + cn)
 			}
 			ctx.did = t.length > 0
+			if (cn > 0) for (const u of t) if (g.insts[u]) emit(g, { on: 'countered', area, player: p, card: u })
 			return next()
 		}
 		case 'choosePlayer': {
@@ -2563,7 +2684,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				const x = g.insts[u]
 				if (!x) continue
 				const which = s.s ?? (x.stun ? 'stun' : x.conf ? 'conf' : 'tough')
-				if (x[which] > 0) x[which]--
+				if (which === 'tough') loseTough(g, u)
+				else if (x[which] > 0) x[which]--
 			}
 			return next()
 		}
@@ -2748,7 +2870,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const t = refs('enemy')
 			if (!t) return false
 			h.dmg -= n
-			for (const u of t) damage(g, u, n, ctx)
+			for (const u of t) harm(g, u, n, ctx)
 			return next()
 		}
 		case 'drawUp': {
@@ -2861,6 +2983,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'accel':
 			I(g, g.areas[area].main).ctr += s.n
 			log(g, `${srcName}: +${s.n} acceleration on the main scheme.`)
+			if (s.n > 0) emit(g, { on: 'accelerated', area, player: p, card: g.areas[area].main })
 			return next()
 		case 'defeat': {
 			const t = refs(s.who)
@@ -3148,35 +3271,57 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return next()
 		case 'prevent': {
 			const n = s.n === 'all' ? 'all' : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled)
-			const add = (a: number | 'all' | undefined) => (a === 'all' || n === 'all' ? 'all' : (a ?? 0) + n)
-			const pj = current(g)
-			// damage your attack would deal to this enemy, or damage an enemy's attack would deal
-			if (pj?.k === 'power' && pj.facing !== undefined) pj.less = { ...(pj.less ?? {}), [pj.facing]: add(pj.less?.[pj.facing]) }
-			else {
-				const aj = attackJob(g)
-				if (aj) aj.prevented = add(aj.prevented)
-			}
+			soften(g, n)
 			return next()
 		}
 		case 'absorb': {
-			const aj = attackJob(g)
 			const x = g.insts[src]
-			if (aj && x) {
-				const n = (aj as { dmg?: number }).dmg ?? 0
-				aj.prevented = 'all'
-				x.dmg += n
-				log(g, `${srcName} takes the ${n} damage instead.`, p)
-				if (x.dmg >= s.max) discard(g, src)
+			const n = Math.max(0, remains(g) - (s.keep ?? 0))
+			if (!x || !n) return next()
+			soften(g, n)
+			x.dmg += n
+			log(g, `${srcName} takes ${s.keep ? n : `the ${n}`} damage instead.`, p)
+			if (x.dmg < (g.areas[area].expert && s.expert ? s.expert : s.max)) return next()
+			if (!s.then) {
+				log(g, `${srcName} is discarded.`)
+				discard(g, src)
+				return next()
 			}
+			j.i++
+			pushSteps(g, s.then, ctx)
+			return false
+		}
+		case 'soak': {
+			const u = (fixedTargets(g, s.from, ctx) ?? [])[0]
+			const x = u !== undefined ? g.insts[u] : undefined
+			const n = remains(g)
+			const k = x ? Math.min(n, s.of === 'thr' ? x.thr : x.ctr) : 0
+			soften(g, s.all ? 'all' : k)
+			if (x && s.of === 'thr') removeThreat(g, u!, k, ctx)
+			else if (x) x.ctr -= k
+			if (x && k) log(g, `${srcName}: ${k} ${s.of === 'thr' ? 'threat' : `counter${k > 1 ? 's' : ''}`} removed from ${nameOf(g, u!)} instead.`, p)
 			return next()
 		}
+		case 'ifHere': {
+			const x = g.insts[src]
+			j.i++
+			if (x && (s.of === 'thr' ? x.thr : x.dmg) >= nval(g, s.n, area, 0, p, src)) pushSteps(g, s.steps, ctx)
+			return false
+		}
+		case 'ifDealt': // howItWent() already decided it
+			return next()
+		case 'keepThreat':
+			for (const u of fixedTargets(g, s.who, ctx) ?? []) if (g.insts[u]) g.insts[u].thr = Math.min(g.insts[u].thr, s.n)
+			return next()
+		case 'lose':
+			g.areas[area].result = 'lose'
+			log(g, `${srcName}: the players lose the game.`)
+			return next()
 		case 'capDamage': {
-			const pj = current(g)
-			if (pj?.k === 'power' && pj.facing !== undefined) pj.cap = { ...(pj.cap ?? {}), [pj.facing]: s.n }
-			else {
-				const aj = attackJob(g)
-				if (aj) aj.cap = Math.min(aj.cap ?? Infinity, s.n)
-			}
+			const b = facing(g) ?? attackJob(g)
+			if (b?.blow) b.blow.cap = Math.min(b.blow.cap ?? Infinity, s.n)
+			else if (b?.k === 'power') b.cap = { ...(b.cap ?? {}), [b.facing!]: s.n }
+			else if (b?.k === 'activate') b.cap = Math.min(b.cap ?? Infinity, s.n)
 			return next()
 		}
 		case 'switchTo': {
@@ -3549,7 +3694,8 @@ function payAbility(g: Game, p: number, uid: number, k: number, ab: Ability, pay
 	for (const c of ab.cost) {
 		if (c.k === 'exhaust') (c.hero ? heroOf(g, p) : x).ex = true
 		if (c.k === 'counter') {
-			;(c.hero ? heroOf(g, p) : x).ctr -= c.n
+			const from = c.hero ? heroOf(g, p) : x
+			from.ctr = Math.max(0, from.ctr - c.n)
 			x.used = [...(x.used ?? []), -1]
 		}
 		if (c.k === 'res') spend(g, p, c.n, pay.length ? pay : (autoPay(g, p, c.n, []) ?? []))

@@ -855,3 +855,154 @@ test('schemes: Emergency, Psychic Manipulation and Quake; Subdue weakens one att
 test('card text for enemy attacks is never shown half-translated', () => {
 	for (const c of CARDS) assert.ok(!JSON.stringify(parse(c).abilities.map((a) => a.steps)).includes('⟪'), c.c)
 })
+
+// ───────── damage from any source, status cards, threat ─────────
+/** hero form with an empty hand and no encounter surprises */
+const calm = (hero: string, hand: string[] = [], play: string[] = []) => attacked(hero, hand, play)
+const wound = (g: Game, n: number, to: 'villain' | 'hero') => resolveSteps(g, [{ k: 'dmg', n, to }], { area: 0, player: 0, src: to === 'hero' ? g.areas[0].villain : g.players[0].ident })
+
+test('armour takes the damage instead and breaks at its limit (Armored Rhino Suit)', () => {
+	let { g } = calm('spider_man')
+	const v = g.areas[0].villain
+	const suit = put(g, '01098', 'attached', -1, v)
+	g = settle(wound(g, 3, 'villain'))
+	assert.equal(g.insts[v].dmg, 0)
+	assert.equal(g.insts[suit].dmg, 3)
+	g = settle(apply(g, { t: 'basic', player: 0, power: 'attack', target: v })) // 2 more from a basic attack
+	assert.equal(g.insts[v].dmg, 0)
+	assert.equal(g.insts[suit].zone, 'encDiscard')
+	assert.equal(settle(wound(g, 2, 'villain')).insts[v].dmg, 2)
+})
+
+test('"reduce that amount by 1" on the villain counts for attacks and effects', () => {
+	let { g } = calm('spider_man')
+	const v = g.areas[0].villain
+	put(g, '57024', 'attached', -1, v) // Taskmaster's Shield
+	g = settle(wound(g, 3, 'villain'))
+	assert.equal(g.insts[v].dmg, 2)
+	g = settle(apply(g, { t: 'basic', player: 0, power: 'attack', target: v }))
+	assert.equal(g.insts[v].dmg, 3)
+})
+
+test('damage that is not from an attack can be prevented from hand, and the card is paid for (Wiggle Room)', () => {
+	const { g } = calm('spider_man', ['05005', '01088'])
+	const me = g.players[0].ident
+	const asked = wound(g, 4, 'hero')
+	assert.equal(asked.queue[0]?.kind, 'window')
+	const used = settle(apply(asked, { t: 'answer', player: 0, value: 0 }))
+	assert.equal(used.insts[me].dmg, 1)
+	assert.equal(settle(apply(asked, { t: 'answer', player: 0, value: null })).insts[me].dmg, 4)
+})
+
+test('Groot loses growth counters instead of taking damage', () => {
+	let { g } = calm('groot')
+	const me = g.players[0].ident
+	g.insts[me].ctr = 2
+	g = settle(wound(g, 5, 'hero'))
+	assert.equal(g.insts[me].ctr, 0)
+	assert.equal(g.insts[me].dmg, 3)
+})
+
+test('after taking damage: Spider-Ham gets a toon counter, a tough card means no damage and no counter', () => {
+	const { g } = calm('spiderham')
+	const me = g.players[0].ident
+	const before = g.insts[me].ctr
+	assert.equal(settle(wound(g, 2, 'hero')).insts[me].ctr, before + 1)
+	g.insts[me].tough = 1
+	const t = settle(wound(g, 2, 'hero'))
+	assert.equal(t.insts[me].ctr, before)
+	assert.equal(t.insts[me].tough, 0)
+})
+
+test('excess damage: Rocket draws when his attack overkills a minion, not on an exact defeat', () => {
+	const { g } = calm('rocket')
+	g.players[0].hand = []
+	const atk = stat(g, g.players[0].ident, 'atk')
+	const foe = put(g, '01101', 'engaged', -1) // Hydra Mercenary, 3 hit points
+	const hp = stat(g, foe, 'hp')
+	g.insts[foe].dmg = hp - atk
+	assert.equal(settle(apply(g, { t: 'basic', player: 0, power: 'attack', target: foe })).players[0].hand.length, 0)
+	const h = structuredClone(g)
+	h.insts[g.players[0].ident].bonus = { atk: 1 }
+	assert.equal(settle(apply(h, { t: 'basic', player: 0, power: 'attack', target: foe })).players[0].hand.length, 1)
+})
+
+test('losing a tough card: Luke Cage takes 1 unpreventable damage', () => {
+	const { g } = calm('luke_cage')
+	const me = g.players[0].ident
+	g.insts[me].tough = 1
+	assert.equal(settle(wound(g, 4, 'hero')).insts[me].dmg, 1)
+})
+
+test('status cards: Solid Sound Constructs is discarded instead of the stun; Mister Sinister adds threat', () => {
+	const { g } = calm('spider_man')
+	const v = g.areas[0].villain
+	const main = g.areas[0].main
+	const stun = (x: Game) => settle(resolveSteps(x, [{ k: 'status', s: 'stun', who: 'villain' }], { area: 0, player: 0, src: g.players[0].ident }))
+	const a = structuredClone(g)
+	const solid = put(a, '50144', 'attached', -1, v)
+	const a1 = stun(a)
+	assert.equal(a1.insts[v].stun, 0)
+	assert.equal(a1.insts[solid].zone, 'encDiscard')
+	assert.equal(stun(a1).insts[v].stun, 1)
+	const b = structuredClone(g)
+	b.insts[v].code = '40137'
+	const before = b.insts[main].thr
+	assert.equal(stun(b).insts[main].thr, before + 2)
+})
+
+test('threat: Counterintelligence is offered in the villain phase and prevents 3', () => {
+	let { g } = calm('spider_man', [], ['08017'])
+	const main = g.areas[0].main
+	g.insts[main].ctr = 3 // acceleration, so that there is enough to prevent
+	const before = g.insts[main].thr
+	g = apply(g, { t: 'endTurn', player: 0 })
+	assert.equal(g.queue[0]?.kind, 'window')
+	assert.match(g.queue[0].text, /4 threat is about to be placed/)
+	g = apply(g, { t: 'answer', player: 0, value: 0 })
+	assert.equal(g.insts[main].thr, before + 1)
+})
+
+test('threat: Jennifer Walters prevents 1 once per round; Great Responsibility turns it into damage', () => {
+	const j = ready(game('rhino', ['she_hulk']))
+	const put2 = (x: Game) => resolveSteps(x, [{ k: 'threat', n: 2, on: 'main' }], { area: 0, player: 0, src: x.areas[0].villain })
+	const at = j.insts[j.areas[0].main].thr
+	const once = settle(put2(j))
+	assert.equal(once.insts[once.areas[0].main].thr, at + 1)
+	assert.equal(settle(put2(once)).insts[once.areas[0].main].thr, at + 3)
+	const { g } = calm('spider_man', ['01061'])
+	const before = g.insts[g.areas[0].main].thr
+	let h = put2(g)
+	assert.equal(h.queue[0]?.kind, 'window')
+	h = settle(apply(h, { t: 'answer', player: 0, value: 0 }))
+	assert.equal(h.insts[h.areas[0].main].thr, before)
+	assert.equal(h.insts[h.players[0].ident].dmg, 2)
+})
+
+test('threat placed here: Day of Reckoning goes off at 10 and keeps 3, below that nothing happens', () => {
+	const { g } = calm('spider_man')
+	const s = put(g, '07004', 'side', -1)
+	g.insts[s].thr = 6
+	const add = (x: Game) => settle(resolveSteps(x, [{ k: 'threat', n: 2, on: 'thisCard' }], { area: 0, player: 0, src: s }))
+	const a = add(g)
+	assert.equal(a.insts[s].thr, 8)
+	assert.equal(a.insts[a.players[0].ident].dmg, 0)
+	const b = add(a)
+	assert.equal(b.insts[s].thr, 3)
+	assert.equal(b.insts[b.players[0].ident].dmg, 2)
+})
+
+test('a completed main scheme: "remove all threat from it" stops it, otherwise it advances', () => {
+	const { g } = calm('spider_man')
+	const main = g.areas[0].main
+	const code = g.insts[main].code
+	const full = (x: Game) => settle(resolveSteps(x, [{ k: 'threat', n: 99, on: 'main' }], { area: 0, player: 0, src: x.areas[0].villain }))
+	const saved = structuredClone(g)
+	put(saved, '45101a', 'env', -1)
+	const s = full(saved)
+	assert.equal(s.insts[main].code, code)
+	assert.equal(s.insts[main].thr, 0)
+	assert.equal(s.areas[0].result, undefined)
+	const t = full(g)
+	assert.ok(t.insts[main].code !== code || t.areas[0].result === 'lose')
+})

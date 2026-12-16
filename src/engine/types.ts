@@ -112,6 +112,8 @@ export interface Area {
 	villain: number
 	schemeSeq: string[]
 	mStage: number
+	/** "when the main scheme is completed" was announced */
+	completing?: boolean
 	main: number
 	encDeck: number[]
 	encDiscard: number[]
@@ -155,6 +157,9 @@ export interface Ctx {
 	/** this damage comes from an attack / this threat is removed by a thwart / an ally's consequential damage */
 	how?: 'attack' | 'thwart' | 'cons'
 	basic?: boolean
+	/** unpreventable damage; overkill's share of an attack */
+	sure?: boolean
+	over?: boolean
 	/** the attack / thwart these steps are the body of (its job's id), and what triggered a response to one */
 	own?: number
 	foe?: number
@@ -191,7 +196,12 @@ export interface Ev {
 	placed?: number
 	excess?: number
 	killed?: boolean
+	defending?: boolean
 }
+
+/** Damage or threat that is about to land; cards make it smaller, larger or go elsewhere first. */
+export interface Blow { key: string; n: number; less?: number | 'all'; cap?: number }
+export interface Bracing { blow?: Blow; braced?: Record<string, number> }
 
 /** A hero or ally attacks or thwarts: with a basic power, or through the steps of an event or ability. */
 export interface PowerJob {
@@ -219,6 +229,8 @@ export interface PowerJob {
 	cancelled?: boolean
 	/** the enemy about to take damage, those already announced, less damage for them, and what they took */
 	facing?: number
+	base?: number
+	over?: Record<number, number>
 	told?: string[]
 	less?: Record<number, number | 'all'>
 	cap?: Record<number, number>
@@ -227,7 +239,9 @@ export interface PowerJob {
 	after: { if?: 'cleared' | 'hurt' | 'killed'; steps: Step[]; ctx: Ctx }[]
 }
 
-export type Job =
+export type Job = (
+	/** damage (harm) or threat (menace) from a side effect that cards want to react to first */
+	| { k: 'harm' | 'menace'; uid: number; n: number; ctx: Ctx }
 	| { k: 'event'; ev: Ev; step: number; left: number[]; used: string[]; fixed?: { uid: number; k: number; p: number }[] }
 	| { k: 'turnEnd'; player: number; step: number }
 	| PowerJob
@@ -258,6 +272,7 @@ export type Job =
 	| { k: 'playerTurn'; area: number; player: number }
 	| { k: 'discardDown'; player: number }
 	| { k: 'checkState' }
+) & Bracing
 
 export interface LogLine {
 	t: string

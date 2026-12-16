@@ -57,7 +57,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   **Moments** (`momentOf()` in text.ts ↔ `emit()` / `stepEvent()` in engine.ts): phases, rounds, turns, changing form,
   recovering, defending. `momentOf` reads a trigger into a `Moment`; `emit(g, { on, … })` pushes an `event` job: forced
   abilities first, then each player's (free ones from play just happen, the rest are offered, cards in hand too). New
-  triggers (R7–R9): add the moment to both; the to-do checker follows `momentOf` by itself.
+  triggers (R9): add the moment to both; the to-do checker follows `momentOf` by itself.
   **Your attacks and thwarts** (`powerMoment()` / `powerBody()` in text.ts ↔ `stepPower()` / `resolve()` in engine.ts): every basic
   attack / thwart and every "(attack)" / "(thwart)" event or ability is one `power` job: stun / confuse → `using` ("when you attack") →
   damage (`hitFoe`: piercing, overkill) → retaliate → `used` ("after you attack") → `powerEnd` steps → consequential damage. Defending
@@ -70,6 +70,13 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   In these events `attacker` is the enemy ("that enemy") and `card` the character hit ("that character"); `attackJob(g)` is the activation to change.
   Your own attacks announce `hurting` / `hurt` for enemies too (`aboutToHit()`; `PowerJob.less` / `cap` change the damage). "Attacks you" is also
   true when an ally defends (FFG ruling); "damages you" is not. `foeBody()` writes `⟪do {step}⟫` marks; if any is left unread, the printed text is read instead.
+  **Damage, status cards, threat** (`woundMoment()` / `woundBody()` / `woundSteps()` in text.ts ↔ `brace()` / `harm()` / `menace()` in engine.ts): damage
+  that isn't an attack and all threat announce `hurting` / `threatening` before they land. `brace(g, job, key, ev)` puts a `Blow` on the job and
+  returns null while cards resolve, then the amount left. Side effects (retaliate, overkill, consequential, amplify, incite) use `harm()` / `menace()`,
+  never `damage()` / `placeThreat()` directly. `facing(g)` is the blow being reacted to (also attacks); `soften()`, `absorb` ("place it here instead"), `soak`
+  ("remove that much threat / counters instead") and `capDamage` change it. Afterwards: `hurt` (any source; `Moment.any`), `threatened`, `lifted`
+  (threat removed), `status`, `toughGone` (use `loseTough()`), `countered`, `accelerated`; `afflicting` replaces a stun / confuse; `completing` comes before
+  a full main scheme advances. A target with a tough card isn't announced (the card takes it). `ifHere` = "if there is at least N threat / damage here".
   **Defeats** (`defeatMoment()` / `defeatSteps()` in text.ts ↔ `falls()` / `defeated()` in engine.ts): `checkState()` finds a card
   with no hit points (or a side scheme marked `doomed`), announces `falling` ("would be defeated"; `cleared` for schemes), then
   `defeat` ("when … is defeated", still in play), then removes it and announces `fell` ("after …") and `leaves`. The last two are
@@ -77,7 +84,6 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   `Ctx` of damage() / removeThreat() ("attack", "thwart", "cons"equential). `Noun` describes "you", "an ally you control",
   "attached minion"…. Villains whose "would be defeated" needs scenario rules that don't exist yet are in `LATER` (text.ts). Ends of turns are a
   `turnEnd` job. "+N DEF for that attack" is undone after the attack; `noDamage` steps wait for its result.
-  Armour attachments ("place it here instead … at least N damage") are handled in `damage()`.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).
