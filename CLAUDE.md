@@ -88,6 +88,12 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   `Ctx` of damage() / removeThreat() ("attack", "thwart", "cons"equential). `Noun` describes "you", "an ally you control",
   "attached minion"…. Villains whose "would be defeated" needs scenario rules that don't exist yet are in `LATER` (text.ts). Ends of turns are a
   `turnEnd` job. "+N DEF for that attack" is undone after the attack; `noDamage` steps wait for its result.
+  **Costs** (`src/engine/costs.ts` `readCosts()` ↔ `canPay()` / `use()` / `stepCost()` in engine.ts): what stands before the "→" becomes `Cost[]`.
+  Start every ability and event with `use()`: plain costs (`payNow()`: exhaust, counters, fixed resources) are charged at once, the rest is a
+  `steps` job with `cost: true` on top of the effect (`cards` = pick cards that fit a `Match`, `or`, `if`, "up to N", X, `do` = effect steps).
+  `shareBill()` hands what was paid to the effect's ctx by `Ctx.bill`: `paid` {n, cards} (= "X", "for each … this way" → "thing paid" in `paidBody()`),
+  `that`, `picks`, `milled`. `payFor()` picks cards for an event's printed cost and keeps what its "→" cost needs; resource types are checked by
+  `pays()`. "Take N damage" can't be paid with a tough status card, "deal N damage to" can (FFG). Unread costs are a "First: …" manual prompt.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).
@@ -151,7 +157,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
 0. **Card automation: work down `CARD-TODO.md`** (Kris's request; "go down the card to-do list"). Run `npm run todo`
    for the next job with just its lines, fix, test, `npm run todo -- done [R…]` to cross it off, commit. Per go, do as many jobs as is cheapest in tokens: together when they share code, one when not. Don't read
    the card data or the whole list. Order: shared rules → heroes by popularity → aspect cards → villains → modular sets.
-   Being *read* isn't the same as *working*: many triggers never fire, some costs aren't charged and most constant text
+   Being *read* isn't the same as *working*: some triggers never fire and most constant text
    (`Parsed.notes`) is ignored, all without a manual prompt. That is what the shared rules (R1–R17) are for.
    `npm run sim -- 120 --why` lists the unread text players actually hit, most first. Already there:
    "When X attacks" abilities now run as steps during the activation (`attackPlus`, choices, discard after

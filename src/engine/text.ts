@@ -2,6 +2,7 @@
 // Anything the reader doesn't understand becomes a `manual` step showing that sentence, so the
 // player can resolve it with the table tools (the game never silently skips text).
 import type { CardData } from '../data/data'
+import { readCosts } from './costs'
 
 export type Num = number | 'X' | { per: number } | { mul: number; count: string; per?: boolean } | { expr: string; mul?: number } // per: n per player; mul: n for each <count>
 
@@ -175,6 +176,8 @@ export type Step =
 	| { k: 'powerCons'; n: Num | 'none' }
 	/** once the attack / thwart is over (if it removed all threat, dealt damage or defeated its target) */
 	| { k: 'powerEnd'; if?: 'cleared' | 'hurt' | 'killed'; steps: Step[] }
+	/** paying for the ability, before its effect */
+	| { k: 'cost'; c: Cost }
 	| { k: 'manual'; text: string }
 
 export type Timing =
@@ -190,8 +193,41 @@ export type Timing =
 	| 'special'
 	| 'boost'
 
+/** Which cards a cost may use; `traits` without dots ("shield") */
+export interface Match {
+	kind: string
+	traits?: string[]
+	name?: string
+	aspect?: string
+	/** a printed resource */
+	res?: string
+	/** identity-specific */
+	own?: true
+	other?: true
+	/** shares a trait with your identity */
+	shares?: true
+	/** has an upgrade with this trait attached */
+	hosting?: string
+	/** the highest cost */
+	top?: true
+}
 /** `hero`: the cost is paid by your identity, not by this card ("exhaust your hero") */
-export type Cost = { k: 'exhaust'; hero?: true } | { k: 'counter'; n: number; hero?: true } | { k: 'res'; n: number } | { k: 'discardThis' } | { k: 'other'; text: string }
+export type Cost =
+	| { k: 'exhaust'; hero?: true }
+	| { k: 'counter'; n: number; hero?: true }
+	/** r: exact types ("pp"); printed: no wilds; max: you choose how many; per: as many as there are … */
+	| { k: 'res'; n: number; r?: string; printed?: true; how?: 'same' | 'diff'; max?: number | 'X'; per?: string }
+	| { k: 'discardThis' }
+	| { k: 'cards'; act: 'exhaust' | 'discard' | 'choose'; from: 'play' | 'hand' | 'discard'; what: Match[]; n: number; upTo?: true; random?: true; text: string }
+	/** discard up to `max` from your deck; take up to `max` damage; remove counters / threat from here */
+	| { k: 'deck'; max: number }
+	| { k: 'hurt'; max?: number }
+	| { k: 'drain'; of: 'ctr' | 'thr'; max?: number; all?: true; hero?: true }
+	| { k: 'if'; text: string }
+	| { k: 'or'; options: { label: string; cost: Cost[] }[] }
+	/** paid by doing something an effect could also do ("take 1 damage", "choose an enemy") */
+	| { k: 'do'; text: string; steps: Step[] }
+	| { k: 'other'; text: string }
 
 export interface Ability {
 	timing: Timing
@@ -285,12 +321,12 @@ function num(s: string): Num {
 }
 
 /** Every villain / leader name in the data and every hero's two names (set by the engine at load). */
-export const NAMES = { villains: new Set<string>(), identities: new Set<string>(), cards: new Set<string>() }
+export const NAMES = { villains: new Set<string>(), identities: new Set<string>(), cards: new Set<string>(), traits: new Set<string>() }
 const isVillain = (s: string) => /^(the villain|him|her|the enemy leader)$/i.test(s) || NAMES.villains.has(s.toLowerCase())
 
 const N = String.raw`(\d+(?:\s*\[per_hero\])?|X|a|an)`
 
-function whoOf(s: string, names: string[]): Who | null {
+export function whoOf(s: string, names: string[]): Who | null {
 	s = s
 		.trim()
 		.toLowerCase()
@@ -337,6 +373,7 @@ function whoOf(s: string, names: string[]): Who | null {
 	if (/^(a scheme in play|another scheme|a different scheme|a scheme with threat on it)$/.test(s)) return 'scheme'
 	if (/^(another side scheme|a different side scheme|a side scheme in play)$/.test(s)) return 'side'
 	if (/^(each scheme in play|each other scheme|all schemes)$/.test(s)) return 'eachScheme'
+	if (/^(?:each of )?(?:those|the chosen) (?:characters|enemies|minions|allies|heroes)$|^each chosen enemy$/.test(s)) return 'picks'
 	if (/^(him|her|them)$/.test(s)) return 'that'
 	// a card named on the card: "Criminal Enterprise", "the Red House side scheme"
 	const bare = s.replace(/^the /, '').replace(/ (side scheme|environment|main scheme|minion|attachment|support|upgrade|ally|villain)$/, '')
@@ -387,7 +424,9 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		if (n && to) return [{ k: 'dmg', n, to }]
 	}
 	if ((m = s.match(/^discard (?:(?:the top )?X cards from(?: the top of)? your deck, where X is|cards from the top of your deck equal to) (.+)$/i)) && knownExpr(m[1])) return [{ k: 'mill', n: { expr: m[1] } }]
-	if (/^return that event to your hand$/i.test(s)) return [{ k: 'thatTo', to: 'hand' }]
+	if (/^place X [\w ]*counters? here$/i.test(s)) return [{ k: 'counter', n: 'X' }]
+	if (/^prevent X of that damage$/i.test(s)) return [{ k: 'prevent', n: 'X' }]
+	if (/^return that (?:event|card) to your hand$/i.test(s)) return [{ k: 'thatTo', to: 'hand' }]
 	// setup: "Put The Champion environment card and The Challengers environment card into play, each with its … side faceup"
 	if ((m = s.match(/^put the (.+?) environment(?: card)?(?: and the (.+?) environment(?: card)?)? into play(, (?:each with its )?\[?\[?[\w ]+\]?\]? side faceup)?$/i)) && (m[2] || m[3]))
 		return [m[1], m[2]].filter(Boolean).map((what): Step => ({ k: 'encSearch', what, then: 'play', discard: false }))
@@ -1934,22 +1973,16 @@ function damageBody(c: CardData, m: Moment, body: string): string {
 	return b
 }
 
-function costs(s: string, names: string[]): Cost[] {
-	const out: Cost[] = []
-	// "exhaust Lucky and Good" is one card
-	for (const n of names) if (/ and |, /.test(n)) s = s.split(n).join('this card')
-	for (const part of s.split(/,? and |, /)) {
-		const p = part.trim().replace(/\.$/, '')
-		let m: RegExpMatchArray | null
-		if ((m = p.match(/^exhaust (.+)$/i)) && (whoOf(m[1], names) === 'thisCard' || whoOf(m[1], names) === 'hero' || /^this card$/i.test(m[1])))
-			out.push(whoOf(m[1], names) === 'hero' && names[0] === '\u0000' ? { k: 'exhaust', hero: true } : { k: 'exhaust' })
-		else if ((m = p.match(/^remove (\d+|a|an) .*counters? from (.+)$/i))) out.push({ k: 'counter', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1, ...(names[0] === '\u0000' && (whoOf(m[2], names) === 'hero' || /^(him|her)$/i.test(m[2])) ? { hero: true as const } : {}) })
-		else if ((m = p.match(/^spend (\d+|a|an) (?:\[\w+\] )?resources?(?: of any type)?$/i))) out.push({ k: 'res', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 })
-		else if ((m = p.match(/^spend ((?:\[\w+\]\s*)+) resources?$/i))) out.push({ k: 'res', n: (m[1].match(/\[/g) ?? []).length })
-		else if (/^discard (this card|.+)$/i.test(p) && whoOf(p.replace(/^discard /i, ''), names) === 'thisCard') out.push({ k: 'discardThis' })
-		else out.push({ k: 'other', text: p })
-	}
-	return out
+/** The effect of an ability says how it was paid for: "an equal amount of damage", "for each card exhausted this way". */
+function paidBody(b: string): string {
+	return b
+		.replace(/\ban equal amount of (damage|threat)\b/i, 'X $1')
+		.replace(/\b(each|number of) (?:[\w-]+ )*?(?:card|ally|upgrade|counter|threat|damage|resource)s? (?:discarded|exhausted|removed|spent|taken)(?: this way)?(?=\s*(?:[.,]|$))/gi, '$1 thing paid')
+		.replace(/\bput (X [\w ]*counters? here)/i, 'place $1')
+		.replace(/\badd that card to your hand(?=\.?$)/i, 'return that card to your hand')
+		.replace(/(equal to that ally's printed hit points) and give/i, '$1. Give')
+		.replace(/\b(ready that (\w+) and heal \d+ damage from) it\b/i, '$1 that $2')
+		.replace(/\s+\./g, '.')
 }
 
 const cache = new Map<string, Parsed>()
@@ -2035,13 +2068,16 @@ export function parse(c: CardData, alterName?: string): Parsed {
 					body = tr[2]
 				}
 			}
+			let printed = ''
 			const arrow = body.split('→')
 			// an arrow inside a bullet is that option's cost, not the ability's
 			if (arrow.length > 1 && !/•|\n\s*-\s?[A-Z]/.test(arrow[0])) {
-				ab.cost = costs(arrow[0], names)
-				// on an ally or support "from him" is that card; on your hero's upgrade it is your hero
-				if (['ally', 'support'].includes(c.t) && /counters? from (him|her)\b/i.test(arrow[0])) for (const q of ab.cost) if (q.k === 'counter') delete q.hero
+				ab.cost = readCosts(arrow[0], names, ['ally', 'support', 'minion'].includes(c.t) ? 'this card' : 'your hero')
 				body = arrow.slice(1).join('→')
+				if (ab.cost.some((q) => ['cards', 'deck', 'hurt', 'drain', 'res'].includes(q.k))) {
+					printed = body
+					body = paidBody(body)
+				}
 			}
 			// "After Tigra attacks and defeats a minion, heal 1 damage from her": her = Tigra
 			if (ab.trigger && ['ally', 'hero', 'alter_ego', 'upgrade'].includes(c.t)) {
@@ -2069,6 +2105,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			if (mo?.on === 'hurting' && arrow.length > 1 && / instead$/i.test(arrow[0].trim())) ab.steps.unshift({ k: 'prevent', n: 'all' })
 			// a half-understood rewrite is never shown: the printed words are
 			if (plain && JSON.stringify(ab.steps).includes('⟪')) ab.steps = effect(plain, names, villainNames)
+			if (printed && /"text":"[^"]*(?:thing paid|place X|return that card)/.test(JSON.stringify(ab.steps))) ab.steps = effect(printed, names, villainNames)
 			for (const st of ab.steps) if (st.k === 'choose') for (const o of st.options) o.label = o.label.replace(/⟪plus (-?\d+)[^⟫]*⟫/g, (_w, n) => `${Number(n) > 0 ? '+' : ''}${n} for this use`).replace(/⟪[^⟫]*⟫/g, '')
 			out.abilities.push(ab)
 			continue

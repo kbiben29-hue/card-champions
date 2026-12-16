@@ -337,7 +337,7 @@ test('Knock, Knock: knock counters each villain phase; at 3 the scheme advances 
 	const acts = actionsFor(g, 0, g.areas[0].main)
 	assert.equal(acts.length, 1)
 	assert.equal(acts[0].why, undefined)
-	g = apply(g, acts[0].intent)
+	g = settle(apply(g, acts[0].intent))
 	assert.equal(g.insts[hide].zone, 'encDeck')
 	assert.equal(Object.values(g.insts).filter((x) => x.zone === 'play' && card(x.code).n === 'Morlock' && x.ex).length, 1)
 })
@@ -1043,7 +1043,7 @@ test('entering play: a card reacts to itself once, and Hawkeye to minions, not t
 })
 
 test('a cost after "After you play" is really paid, or the ability is left alone', () => {
-	const { g, ids, v } = fight('spider_man', ['04100', '01088'])
+	const { g, ids, v } = fight('spider_man', ['04100', '01090'])
 	const go = (pool: string) => {
 		const x: Game = structuredClone(g)
 		x.players[0].pool = pool
@@ -1161,4 +1161,119 @@ test('Frozen in Time: discarded instead of readying; named abilities set off the
 	assert.equal(settle(cause(a, [{ k: 'ready', who: 'hero' }])).insts[me].ex, false)
 	const pull = parse(card('49001a')).abilities.find((x) => x.name === 'magnetic pull')
 	assert.ok(pull)
+})
+
+// ───────── costs before the "→" (R10) ─────────
+/** use ability `k` of a card in play */
+const useIt = (g: Game, uid: number, k = 0) => apply(g, { t: 'ability', player: 0, uid, ab: k })
+/** why it can't be used now */
+const whyNot = (g: Game, uid: number, word: RegExp) => actionsFor(g, 0, uid).find((a) => word.test(a.label))?.why
+
+test('costs: damage is taken (never past a tough status card), and an ally hurts itself, not the villain', () => {
+	const { g, ids, me, v } = fight('she_hulk', [], ['01027', '01030'])
+	const n = g.players[0].hand.length
+	const a = settle(useIt(g, ids[0]))
+	assert.deepEqual([a.insts[me].dmg, a.players[0].hand.length, a.insts[ids[0]].ex], [1, n + 1, true])
+	g.insts[me].tough = 1
+	assert.throws(() => useIt(g, ids[0]), /can't pay/)
+	const before = g.insts[v].dmg
+	const b = settle(useIt(g, ids[1]))
+	assert.deepEqual([b.insts[ids[1]].dmg, b.insts[v].dmg], [2, before + 1])
+})
+
+test('costs: resources must be of the right type, and a card that fits is found', () => {
+	const { g, ids } = fight('iron_man', ['01088', '01089'], ['01039'])
+	const a = useIt(g, ids[2])
+	assert.deepEqual([a.insts[ids[0]].zone, a.insts[ids[1]].zone], ['hand', 'discard'])
+	g.players[0].hand = [ids[0]]
+	assert.equal(whyNot(g, ids[2], /Rocket Boots/), "can't pay")
+	g.players[0].pool = 'w'
+	assert.equal(useIt(g, ids[2]).players[0].pool, '')
+})
+
+test('costs: X resources and "up to" ask how many, and the effect counts them', () => {
+	const { g, ids } = fight('captain_marvel', ['01088', '01088'], ['01018'])
+	let a = useIt(g, ids[2])
+	assert.equal(a.queue[0].kind === 'choose' && a.queue[0].options.length, 4)
+	a = settle(answer(a, 3))
+	assert.deepEqual([a.insts[ids[2]].ctr, a.players[0].hand.length], [4, 0])
+
+	const { g: g2, ids: i2, main } = fight('she_hulk', ['01023', '01088', '01089', '01090'])
+	g2.players[0].form = 'alter'
+	g2.insts[main].thr = 6
+	let b = play(g2, i2[0])
+	b = answer(b, i2[1])
+	b = answer(b, i2[2])
+	b = settle(answer(b, null)) // enough
+	assert.deepEqual([b.insts[main].thr, b.insts[i2[3]].zone], [4, 'hand'])
+})
+
+test('costs: you choose the card; a cost can\'t be skipped', () => {
+	const { g, ids } = fight('captain_america', ['01088', '01089'])
+	const me = g.players[0].ident
+	g.insts[me].ex = true
+	let a = useIt(g, me)
+	assert.equal(a.queue[0].kind, 'searchPick')
+	assert.equal(a.insts[me].ex, true)
+	a = answer(a, null)
+	assert.equal(a.queue[0].kind, 'searchPick')
+	a = settle(answer(a, ids[1]))
+	assert.deepEqual([a.insts[me].ex, a.insts[ids[1]].zone, a.insts[ids[0]].zone], [false, 'discard', 'hand'])
+})
+
+test('costs of events: exhaust your hero, a named card or allies; not playable when that is impossible', () => {
+	const { g, ids, me } = fight('captain_america', ['25019', '03017', '01090', '01090', '01090'], ['01084', '01083'])
+	const a = settle(play(g, ids[0]))
+	assert.equal(a.insts[me].ex, true)
+	g.insts[me].ex = true
+	assert.match(playProblem(g, 0, ids[0]) ?? '', /can't pay/)
+	const n = g.players[0].hand.length
+	let b = play(g, ids[1])
+	b = answer(b, ids[5])
+	b = settle(answer(b, ids[6]))
+	assert.deepEqual([b.insts[ids[5]].ex, b.insts[ids[6]].ex], [true, true])
+	assert.equal(b.players[0].hand.length, n - 1 - Math.ceil((card('03017').cost ?? 0) / 2) + 2)
+
+	const { g: h, ids: hi } = fight('hawkeye', ['04009', '01090', '01090'])
+	assert.match(playProblem(h, 0, hi[0]) ?? '', /can't pay/)
+	const bow = put(h, CARDS.find((c) => c.n === "Hawkeye's Bow")!.c, 'play')
+	assert.equal(settle(play(h, hi[0])).insts[bow].ex, true)
+})
+
+test('costs: "choose to either" offers what you can pay; a filtered discard keeps that card from being spent', () => {
+	const { g, ids } = fight('spider_man', ['01088'], [])
+	const ob = put(g, '39030', 'side', -1)
+	g.insts[ob].thr = 4
+	let a = useIt(g, ob)
+	assert.equal(a.queue[0].kind === 'choose' && a.queue[0].options.length, 2)
+	a = settle(answer(a, 1))
+	assert.equal(a.insts[ids[0]].zone, 'discard')
+	g.players[0].hand = []
+	a = settle(useIt(g, ob))
+	assert.equal(a.insts[g.players[0].ident].ex, true)
+})
+
+test('every cost in the game can be charged without trouble', () => {
+	const { g, v } = fight('spider_man', ['01088', '01089', '01090', '01005', '01005'], ['01084', '01085'])
+	let used = 0
+	for (const c of CARDS) {
+		if (!['ally', 'upgrade', 'support', 'event', 'attachment', 'environment', 'side_scheme', 'obligation'].includes(c.t)) continue
+		parse(c).abilities.forEach((ab, k) => {
+			if (!ab.cost.length || ab.timing !== 'action') return
+			for (const form of ['hero', 'alter'] as const) {
+				if (ab.form && ab.form !== form) continue
+				const x: Game = structuredClone(g)
+				x.players[0].form = form
+				x.players[0].pool = 'www'
+				const own = ['ally', 'upgrade', 'support'].includes(c.t)
+				const uid = put(x, c.c, c.t === 'event' ? 'hand' : own ? 'play' : c.t === 'attachment' ? 'attached' : c.t === 'side_scheme' ? 'side' : 'env', own || c.t === 'event' ? 0 : -1, c.t === 'attachment' ? v : undefined)
+				x.insts[uid].ctr = x.insts[uid].thr = 3
+				if (c.t === 'event' ? playProblem(x, 0, uid) : actionsFor(x, 0, uid).find((a) => a.intent.t === 'ability' && a.intent.ab === k)?.why) continue
+				const a = settle(c.t === 'event' ? play(x, uid) : useIt(x, uid, k))
+				assert.ok(a.phase === 'over' || !a.jobs.length, c.c)
+				used++
+			}
+		})
+	}
+	assert.ok(used > 500, String(used))
 })

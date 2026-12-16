@@ -4,10 +4,10 @@
 //   npm run todo -- done [R3 …]   → recount, cross off finished jobs, rewrite CARD-TODO.md
 // Card jobs cross themselves off when nothing is left. Rule jobs (R…) are ticked by naming them after `done`;
 // whatever the checker still finds for a ticked rule moves to the card jobs, so nothing gets lost. Teach the checker
-// what the engine now does: LIVE_WINDOWS, LIVE_TRIGGERS, LIVE_COSTS and LIVE_TEXT below.
+// what the engine now does: LIVE_WINDOWS, LIVE_TRIGGERS and LIVE_TEXT below.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { CARDS, heroes, packInfo, PACKS, scenarios, setInfo, type CardData } from '../src/data/data'
-import { ARMOUR, momentOf, parse, type Ability } from '../src/engine/text'
+import { ARMOUR, momentOf, parse, type Ability, type Cost } from '../src/engine/text'
 import '../src/engine/engine'
 import { POPULARITY } from './popular'
 
@@ -35,7 +35,7 @@ const RULES: Rule[] = [
 	{ id: 'R7', on: 'trigger', re: /damage|\bheal|stun|confus|tough|status/i, title: 'Damage, healing and status cards', hint: 'in damage(), heal() and setStatus()' },
 	{ id: 'R8', on: 'trigger', re: /threat|scheme/i, title: 'Threat placed on or removed from a scheme', hint: 'in placeThreat / removeThreat; the threatPlaced window exists but is never opened' },
 	{ id: 'R9', on: 'trigger', re: /\bplay|spend|draw|discard|reveal|boost|enters?|engage|resolve|generat|pay|search|shuffl|ready|exhaust|attach|counter|put |deal|dealt/i, title: 'Cards played, spent, drawn, discarded, revealed, engaged, counters…', hint: 'also fix: "After you play <another kind of card>" currently fires when this card itself is played' },
-	{ id: 'R10', on: 'cost', re: /./, title: 'Costs before the "→" that are not charged', hint: 'deal / take damage, discard, "spend N", exhaust another card: payAbility() and canPayCost() skip Cost k:"other", so these are free today. Playing an event never calls payAbility() at all, so even its "exhaust your hero" is free' },
+	{ id: 'R10', on: 'cost', re: /./, title: 'Costs before the "→" that are not charged', hint: 'readCosts() in costs.ts; canPay(), use() and stepCost() in engine.ts' },
 	{ id: 'R11', on: 'constant', re: /\b(action|interrupt|response|resource|when revealed|when defeated|preparation|special)\b\s*(\([^)]*\))?\s*:/i, title: 'Abilities the reader misses because of how they are printed', hint: 'named abilities ("Healing Factor - Response:"), "When Revealed (Name):", a missing colon, abilities given to another card' },
 	{ id: 'R12', on: 'constant', re: /^(play (only|this)|max \d+ per (?!deck)|requirement|spend this card only|limit)/i, title: 'Who may play it, and how many', hint: 'Play only if…, Max 1 per player / enemy / ally, Requirement (…): playProblem()' },
 	{ id: 'R13', on: 'constant', re: /double the number|reduce the (resource )?cost|increase the (resource )?cost|costs? \d|additional cost|generates?\b/i, title: 'Cheaper cards and doubled resources', hint: 'The Power of Justice etc.: resourcesOf / affordable / autoPay / spend need to know the card being paid for' },
@@ -47,12 +47,9 @@ const RULES: Rule[] = [
 
 /** Triggered abilities that already fire in the engine. Windows: those openWindow() is called with, or played directly. */
 const LIVE_WINDOWS = new Set(['villainAttacksYou', 'attackDamage', 'treachery'])
-/** Grow these as the shared rules get done (first two: the trigger / cost text; third: constant text). */
+/** Grow these as the shared rules get done (first: the trigger text; second: constant text). */
 const LIVE_TRIGGERS: RegExp[] = []
-const LIVE_COSTS: RegExp[] = [/^exhaust (?:a|an|1) /i, /^remove this card from the game$/i]
 const LIVE_TEXT: RegExp[] = []
-/** true once playing an event charges its costs before the "→" */
-const EVENT_COSTS_LIVE = false
 const fires = (c: CardData, a: Ability) => {
 	if (momentOf(c, a)) return true // emit() in engine.ts announces it
 	if (ARMOUR.test(a.text)) return true // armour: damage() in engine.ts
@@ -87,8 +84,9 @@ function problems(c: CardData): Problem[] {
 		// two triggers in one: the enemy's activation works, the other half waits for its own rule
 		const half = momentOf(c, a)?.foe && a.trigger?.match(/ activates or (is defeated)/i)
 		if (half) out.push({ card: c, text: `never triggers: when it ${half[1]} (the other half works)` })
-		for (const k of a.cost) if (k.k !== 'other' && c.t === 'event' && !EVENT_COSTS_LIVE) out.push({ card: c, text: `cost not charged: ${k.k === 'res' ? `spend ${k.n}` : k.k === 'counter' ? `remove ${k.n} counter(s)` : 'exhaust'} (event)`, rule: 'R10' })
-			else if (k.k === 'other' && !LIVE_COSTS.some((r) => r.test(k.text))) out.push({ card: c, text: `cost not charged: ${k.text}`, rule: ruleFor('cost', k.text) })
+		// costs the reader can't charge are asked for by hand ("First: …")
+		const byHand = (q: Cost): string[] => (q.k === 'other' ? [q.text] : q.k === 'or' ? q.options.flatMap((o) => o.cost.flatMap(byHand)) : [])
+		for (const t of a.cost.flatMap(byHand)) out.push({ card: c, text: `cost by hand: ${t}`, rule: ruleFor('cost', t) })
 	}
 	// the A side of a main scheme only lists the setup, which newGame() follows
 	if (!(c.t === 'main_scheme' && /contents/i.test(c.x ?? ''))) for (const n of p.notes) if (!FINE.test(n.trim()) && !LIVE_TEXT.some((r) => r.test(n))) out.push({ card: c, text: `ignored: ${n}`, rule: ruleFor('constant', n) })

@@ -1172,9 +1172,11 @@ function PromptBox({ g, p, me, marked, send, onHide }: { g: Game; p: Prompt; me:
 									{nm(u)}
 								</button>
 							))}
-							<button className="link" onClick={() => send({ t: 'answer', player: me, value: null })}>
-								Skip
-							</button>
+							{p.skip !== false && (
+								<button className="link" onClick={() => send({ t: 'answer', player: me, value: null })}>
+									{p.why === 'cost' ? 'Done' : 'Skip'}
+								</button>
+							)}
 						</div>
 					</>
 				)
@@ -1235,6 +1237,11 @@ function PromptBox({ g, p, me, marked, send, onHide }: { g: Game; p: Prompt; me:
 								<CardImg code={g.insts[u].code} />
 							</button>
 						))}
+						{p.skip && (
+							<button className="primary" onClick={() => send({ t: 'answer', player: me, value: null })}>
+								Done
+							</button>
+						)}
 					</div>
 				)
 			case 'allyLimit':

@@ -126,13 +126,13 @@ export interface Area {
 /** Things waiting for an answer. `who` is the player who answers (hot-seat: whoever is on the device). */
 export type Prompt = { who: number; text: string; card?: number } & (
 	| { kind: 'mulligan' }
-	| { kind: 'target'; options: number[]; skip?: boolean; why: string }
+	| /** skip: false = a cost that must be paid, true = "up to" (you may stop) */ { kind: 'target'; options: number[]; skip?: boolean; why: string }
 	| { kind: 'choose'; options: string[] }
 	| { kind: 'defend'; attacker: number; options: number[] }
 	| { kind: 'manual'; lines: string[] }
 	| { kind: 'discardDown'; n: number }
 	| { kind: 'window'; options: { uid: number; ab: number; label: string }[] }
-	| { kind: 'searchPick'; options: number[] }
+	| { kind: 'searchPick'; options: number[]; skip?: boolean }
 	| { kind: 'allyLimit' }
 )
 
@@ -141,6 +141,9 @@ export interface Ctx {
 	player: number
 	src: number
 	that?: number
+	/** links the paying of a cost to the ability it is for; what was paid: how many ("X"), and which cards */
+	bill?: number
+	paid?: { n: number; cards: number[] }
 	/** cards discarded from a deck by the last step */
 	milled?: number[]
 	/** "Choose up to 3 different enemies" */
@@ -243,7 +246,7 @@ export type Job =
 	/** announce something once everything above it is done */
 	| { k: 'say'; ev: Ev }
 	/** facing / less / cap / told: damage these steps are about to deal, like in PowerJob */
-	| { k: 'steps'; steps: Step[]; ctx: Ctx; i: number; pick?: number; picks?: number[]; facing?: number; told?: string[]; less?: Record<number, number | 'all'>; cap?: Record<number, number> }
+	| { k: 'steps'; steps: Step[]; ctx: Ctx; i: number; /** paying a cost */ cost?: true; pick?: number; picks?: number[]; facing?: number; told?: string[]; less?: Record<number, number | 'all'>; cap?: Record<number, number> }
 	/** an encounter card that some card may still stop from being dealt */
 	| { k: 'dealOne'; player: number; step: number; off?: boolean }
 	/** threat that some card may still prevent */
