@@ -54,7 +54,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   Trigger windows (`openWindow`): villainAttacksYou (free identity interrupts like Spider-Sense resolve by
   themselves), attackDamage (Backflip-style prevention), treachery (cancel When Revealed), threatPlaced.
   Armour attachments ("place it here instead … at least N damage") are handled in `damage()`.
-  Table tools (`tool` intent) fix anything by hand.
+  Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).
 - `src/engine/autoplay.ts` — a simple autoplayer for tests and `npm run sim` (not an opponent).

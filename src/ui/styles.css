@@ -1275,6 +1275,17 @@ body.dragging * {
 	padding: 0.15em 0.55em;
 	font-size: 0.9rem;
 }
+.tools-now {
+	margin-top: 4px;
+	padding: 0.25em 0.5em;
+	background: #ffd23f;
+	border: 2px solid #000;
+	border-radius: 6px;
+}
+.viewer .tools-done {
+	width: 100%;
+	margin-top: 8px;
+}
 .log.floating {
 	position: absolute;
 	left: 14px;

@@ -126,7 +126,8 @@ export function Board({
 		if (e) setErr(e)
 		else {
 			setAim(null)
-			setSel(null)
+			// table tools: the card's box stays up until you tap Done, so you can make several changes in a row
+			if (it.t !== 'tool' && it.t !== 'draw') setSel(null)
 		}
 		return e
 	}
@@ -1334,6 +1335,20 @@ function Viewer({
 	const needsTarget = inHand && (pr.attach || pr.abilities[0]?.steps.some((s) => 'to' in s || 'from' in s))
 	const backCode = c.back
 	const [flip, setFlip] = useState(false)
+	// what the table tools have done so far (the box can cover the card itself)
+	const gone = x.zone === 'discard' || x.zone === 'encDiscard'
+	const now = [
+		gone ? 'in the discard pile' : x.zone === 'hand' ? 'in hand' : '',
+		`${x.dmg} damage`,
+		`${x.thr} threat`,
+		x.ctr ? `${x.ctr} counter${x.ctr === 1 ? '' : 's'}` : '',
+		x.ex ? 'exhausted' : '',
+		x.stun ? 'stunned' : '',
+		x.conf ? 'confused' : '',
+		x.tough ? 'tough' : '',
+	]
+		.filter(Boolean)
+		.join(' · ')
 	const shown = flip && backCode ? backCode : x.code
 	const payInfo = inHand ? autoPay(g, me, c.cost ?? 0, [uid]) : null
 	return (
@@ -1382,6 +1397,9 @@ function Viewer({
 				{canControl && (
 					<details open={tools} onToggle={(e) => setTools((e.target as HTMLDetailsElement).open)}>
 						<summary>Table tools (fix by hand)</summary>
+						<div className="tools-now" aria-live="polite">
+							<b>Now:</b> {now}
+						</div>
 						<div className="tools">
 							{(
 								[
@@ -1396,7 +1414,7 @@ function Viewer({
 									['conf', x.conf ? 'Remove confused' : 'Confuse'],
 									['tough', x.tough ? 'Remove tough' : 'Tough'],
 									...(x.zone === 'engaged' ? [['defeat', 'Defeat']] : []),
-									...(x.zone !== 'identity' && x.zone !== 'villain' && x.zone !== 'main' ? [['discard', 'Discard']] : []),
+									...(x.zone !== 'identity' && x.zone !== 'villain' && x.zone !== 'main' && !gone ? [['discard', 'Discard']] : []),
 									...(x.owner >= 0 && x.zone !== 'hand' && x.zone !== 'identity' ? [['hand', 'To hand']] : []),
 								] as [string, string][]
 							).map(([op, l]) => (
@@ -1406,6 +1424,9 @@ function Viewer({
 							))}
 							<button onClick={() => play({ t: 'draw', player: me })}>Draw a card</button>
 						</div>
+						<button className="primary tools-done" onClick={onClose}>
+							Done
+						</button>
 					</details>
 				)}
 				{void startAim}
