@@ -193,6 +193,12 @@ export interface Ev {
 	killed?: boolean
 	/** damage to a character that is defending */
 	guarding?: boolean
+	/** what a spent card paid for, what a card was attached to, the name (or timing) of the ability used */
+	paidFor?: number
+	host?: number
+	label?: string
+	fromDeck?: boolean
+	resolved?: boolean
 }
 
 /** A hero or ally attacks or thwarts: with a basic power, or through the steps of an event or ability. */
@@ -238,6 +244,8 @@ export type Job =
 	| { k: 'say'; ev: Ev }
 	/** facing / less / cap / told: damage these steps are about to deal, like in PowerJob */
 	| { k: 'steps'; steps: Step[]; ctx: Ctx; i: number; pick?: number; picks?: number[]; facing?: number; told?: string[]; less?: Record<number, number | 'all'>; cap?: Record<number, number> }
+	/** an encounter card that some card may still stop from being dealt */
+	| { k: 'dealOne'; player: number; step: number; off?: boolean }
 	/** threat that some card may still prevent */
 	| { k: 'place'; uid: number; n: number; ctx: Ctx; step: number; less?: number | 'all' }
 	| { k: 'villainPhase'; area: number; step: number; who?: number; told?: string[] }
@@ -288,6 +296,8 @@ export interface Game {
 	jobs: Job[]
 	log: LogLine[]
 	rng: number
+	/** cards just spent, waiting for "after you spend this card" */
+	spent?: { card: number; player: number; paidFor?: number }[]
 	/** resources spent on the last card paid for */
 	paid?: string
 	winner?: string

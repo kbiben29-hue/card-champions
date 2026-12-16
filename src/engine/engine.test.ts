@@ -1014,3 +1014,151 @@ test('Vision the leader\'s card is not about your own Vision', () => {
 	put(g, '57046b', 'attached', -1, g.areas[0].villain)
 	assert.equal(settle(cause(g, [{ k: 'dmg', n: 2, to: 'hero' }])).insts[me].dmg, 2)
 })
+
+// ───────── cards played, entering play, engaged, revealed, spent, counters (R9) ─────────
+const play = (g: Game, uid: number, pay: number[] = []) => apply(g, { t: 'play', player: 0, uid, pay })
+/** player 1 reveals this encounter card */
+const reveal = (g: Game, code: string) => {
+	const x: Game = structuredClone(g)
+	const u = put(x, code, 'env', -1)
+	x.insts[u].zone = 'dealt'
+	x.jobs.push({ k: 'reveal', area: 0, player: 0, uid: u, step: 0, fromDeck: true })
+	return { g: cause(x, []), u }
+}
+
+test('entering play: a card reacts to itself once, and Hawkeye to minions, not to himself', () => {
+	const { g, ids } = fight('spider_man', ['01067', '01066', '01088', '01088', '01088', '01088'])
+	g.players[0].pool = 'wwww'
+	let a = settle(play(g, ids[0])) // Maria Hill: each player draws 1
+	assert.equal(a.players[0].hand.length, 6)
+	a = structuredClone(g)
+	a.players[0].pool = 'www'
+	a = play(a, ids[1])
+	assert.equal(a.queue.length, 0)
+	const hawk = ids[1]
+	a.insts[hawk].ctr = 4
+	const r = reveal(a, '01101')
+	const b = yes(r.g)
+	assert.deepEqual([b.insts[r.u].dmg, b.insts[hawk].ctr], [2, 3])
+})
+
+test('a cost after "After you play" is really paid, or the ability is left alone', () => {
+	const { g, ids, v } = fight('spider_man', ['04100', '01088'])
+	const go = (pool: string) => {
+		const x: Game = structuredClone(g)
+		x.players[0].pool = pool
+		return play(x, ids[0])
+	}
+	const cost = card('04100').cost ?? 0
+	assert.equal(yes(go('w'.repeat(cost))).insts[v].dmg, 3)
+	assert.equal(settle(go('w'.repeat(cost))).insts[v].dmg, 0)
+	const broke: Game = structuredClone(g)
+	broke.players[0].hand = [ids[0]]
+	broke.players[0].pool = 'w'.repeat(cost)
+	assert.equal(play(broke, ids[0]).queue.length, 0)
+})
+
+test('"After you play an event" waits for events; Counterspell cancels one', () => {
+	let { g, ids, v } = fight('spider_man', ['01005', '01067'], ['56035'])
+	g.players[0].pool = 'wwwwwwwww'
+	let a = yes(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [], target: v }))
+	assert.equal(a.insts[v].dmg, 8)
+	assert.equal(a.insts[ids[2]].ex, true)
+	a = yes(play(g, ids[1]))
+	assert.equal(a.insts[ids[2]].ex, false)
+
+	;({ g, ids, v } = fight('spider_man', ['01005']))
+	g.players[0].pool = 'www'
+	const c = put(g, '09030', 'attached', -1, g.players[0].ident)
+	a = yes(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [], target: v }))
+	assert.deepEqual([a.insts[v].dmg, a.insts[ids[0]].zone], [0, 'discard'])
+	assert.notEqual(a.insts[c].zone, 'attached')
+})
+
+test('engaging: Thor draws once a phase, Batroc costs a card', () => {
+	let { g } = fight('thor')
+	let a = settle(reveal(g, '01101').g)
+	assert.equal(a.players[0].hand.length, 2)
+	a = settle(reveal(a, '01101').g)
+	assert.equal(a.players[0].hand.length, 2)
+	;({ g } = fight('spider_man', ['01088', '01088']))
+	assert.equal(settle(reveal(g, '50161').g).players[0].hand.length, 1)
+})
+
+test('revealing: Spycraft cancels and discards a minion and another card is revealed; Cosmic Ward does treacheries by itself', () => {
+	let { g, ids } = fight('spider_man', [], ['08018'])
+	let r = reveal(g, '01101')
+	assert.equal(r.g.queue[0]?.kind, 'window')
+	let a = yes(r.g)
+	assert.deepEqual([a.insts[r.u].zone, a.insts[ids[0]].zone], ['encDiscard', 'discard'])
+	assert.ok(a.log.some((l) => /reveals Advance/.test(l.t)))
+	assert.equal(settle(r.g).insts[r.u].zone, 'engaged')
+
+	;({ g, ids } = fight('spider_man', [], ['21036']))
+	assert.equal(reveal(g, '01101').g.insts[ids[0]].zone, 'play')
+	a = settle(reveal(g, '01186').g)
+	assert.equal(a.insts[ids[0]].zone, 'discard')
+})
+
+test('spending: resource cards react, and the ones for an event strengthen that event', () => {
+	let { g, ids, v } = fight('spider_man', ['01067', '21046', '01088'])
+	let a = settle(play(g, ids[0], [ids[1], ids[2]]))
+	assert.equal(a.insts[ids[0]].zone, 'play')
+	assert.equal(a.insts[v].dmg, 1)
+	;({ g, ids, v } = fight('spider_man', ['01005', '32047', '01088']))
+	a = settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [ids[1], ids[2]], target: v }))
+	assert.equal(a.insts[v].dmg, 9)
+})
+
+test('decks: Digging Deep comes to your hand, Misled adds threat when drawn, Aerial Recon stops a dealt card', () => {
+	const { g, main } = fight('spider_man')
+	const dig = put(g, '40060', 'hand')
+	g.players[0].hand = []
+	g.insts[dig].zone = 'deck'
+	g.players[0].deck.unshift(dig)
+	assert.ok(yes(cause(g, [{ k: 'mill', n: 1 }], g.players[0].ident)).players[0].hand.includes(dig))
+	g.insts[dig].code = '38027'
+	const thr = g.insts[main].thr
+	assert.equal(settle(cause(g, [{ k: 'draw', n: 1 }], g.players[0].ident)).insts[main].thr, thr + 2)
+
+	const recon = put(g, '53009', 'play')
+	g.insts[recon].ctr = 2
+	const dealt = (x: Game) => Object.values(x.insts).filter((i) => i.zone === 'dealt').length
+	const x = cause(g, [{ k: 'dealEncounter', each: false }])
+	assert.deepEqual([dealt(yes(x)), yes(x).insts[recon].ctr, dealt(settle(x))], [0, 1, 1])
+})
+
+test('counters: the last one goes (Fireball), enough of them arrive (Phoenix Force, Asteroid M)', () => {
+	const { g, me, main } = fight('spider_man')
+	const fire = put(g, '21076', 'env', -1)
+	g.insts[fire].ctr = 2
+	const take = (x: Game) => settle(apply(x, { t: 'tool', player: 0, uid: fire, op: 'ctr-' }))
+	let a = take(g)
+	assert.equal(a.insts[me].dmg, 0)
+	a = take(a)
+	assert.deepEqual([a.insts[me].dmg, a.insts[fire].zone], [4, 'encDiscard'])
+
+	const force = put(g, '34002b', 'play')
+	g.insts[force].ctr = 2
+	const add = (n: number) => settle(cause(g, [{ k: 'counter', n, who: 'thisCard' }], force)).insts[force].code
+	assert.deepEqual([add(1), add(2)], ['34002b', '34002a'])
+
+	g.insts[main].code = '32141b'
+	g.insts[main].mctr = 1
+	a = settle(cause(g, [{ k: 'counter', n: 1, who: 'main' }]))
+	assert.equal(a.insts[main].mctr, 2)
+	a = settle(cause(a, [{ k: 'counter', n: 1, who: 'main' }]))
+	assert.equal(a.insts[main].mctr, 0)
+})
+
+test('Frozen in Time: discarded instead of readying; named abilities set off their upgrades', () => {
+	let { g, me } = fight('spider_man')
+	g.insts[me].ex = true
+	const ice = put(g, '11016', 'attached', -1, me)
+	let a = settle(cause(g, [{ k: 'ready', who: 'hero' }]))
+	assert.equal(a.insts[me].ex, true)
+	assert.notEqual(a.insts[ice].zone, 'attached')
+	assert.equal(settle(cause(a, [{ k: 'ready', who: 'hero' }])).insts[me].ex, false)
+	const pull = parse(card('49001a')).abilities.find((x) => x.name === 'magnetic pull')
+	assert.ok(pull)
+})

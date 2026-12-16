@@ -46,7 +46,7 @@ const RULES: Rule[] = [
 ]
 
 /** Triggered abilities that already fire in the engine. Windows: those openWindow() is called with, or played directly. */
-const LIVE_WINDOWS = new Set(['villainAttacksYou', 'attackDamage', 'treachery', 'played'])
+const LIVE_WINDOWS = new Set(['villainAttacksYou', 'attackDamage', 'treachery'])
 /** Grow these as the shared rules get done (first two: the trigger / cost text; third: constant text). */
 const LIVE_TRIGGERS: RegExp[] = []
 const LIVE_COSTS: RegExp[] = [/^exhaust (?:a|an|1) /i, /^remove this card from the game$/i]
@@ -56,7 +56,7 @@ const EVENT_COSTS_LIVE = false
 const fires = (c: CardData, a: Ability) => {
 	if (momentOf(c, a)) return true // emit() in engine.ts announces it
 	if (ARMOUR.test(a.text)) return true // armour: damage() in engine.ts
-	if (a.window) return LIVE_WINDOWS.has(a.window) && !(a.window === 'played' && /^after you play /i.test(a.trigger ?? '') && !/this (card|event)/i.test(a.trigger ?? '') && !(a.trigger ?? '').toLowerCase().includes(c.n.toLowerCase()))
+	if (a.window) return LIVE_WINDOWS.has(a.window)
 	return LIVE_TRIGGERS.some((r) => r.test(a.trigger ?? ''))
 }
 /** Text that needs no code: deck-building rules, set lists, and things the engine already follows. */
@@ -85,8 +85,8 @@ function problems(c: CardData): Problem[] {
 			out.push({ card: c, text: `never triggers: ${t}`, rule: ruleFor('trigger', t) })
 		}
 		// two triggers in one: the enemy's activation works, the other half waits for its own rule
-		const half = momentOf(c, a)?.foe && a.trigger?.match(/ (engages you) or activates| activates or (is defeated)/i)
-		if (half) out.push({ card: c, text: `never triggers: when it ${half[1] ?? half[2]} (the other half works)`, rule: half[1] ? 'R9' : undefined })
+		const half = momentOf(c, a)?.foe && a.trigger?.match(/ activates or (is defeated)/i)
+		if (half) out.push({ card: c, text: `never triggers: when it ${half[1]} (the other half works)` })
 		for (const k of a.cost) if (k.k !== 'other' && c.t === 'event' && !EVENT_COSTS_LIVE) out.push({ card: c, text: `cost not charged: ${k.k === 'res' ? `spend ${k.n}` : k.k === 'counter' ? `remove ${k.n} counter(s)` : 'exhaust'} (event)`, rule: 'R10' })
 			else if (k.k === 'other' && !LIVE_COSTS.some((r) => r.test(k.text))) out.push({ card: c, text: `cost not charged: ${k.text}`, rule: ruleFor('cost', k.text) })
 	}

@@ -57,7 +57,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   **Moments** (`momentOf()` in text.ts ↔ `emit()` / `stepEvent()` in engine.ts): phases, rounds, turns, changing form,
   recovering, defending, damage, threat. `momentOf` reads a trigger into a `Moment`; `emit(g, { on, … })` pushes an `event` job: forced
   abilities first, then each player's (free ones from play just happen, the rest are offered, cards in hand too). New
-  triggers (R9): add the moment to both; the to-do checker follows `momentOf` by itself.
+  triggers: add the moment to both; the to-do checker follows `momentOf` by itself.
   **Your attacks and thwarts** (`powerMoment()` / `powerBody()` in text.ts ↔ `stepPower()` / `resolve()` in engine.ts): every basic
   attack / thwart and every "(attack)" / "(thwart)" event or ability is one `power` job: stun / confuse → `using` ("when you attack") →
   damage (`hitFoe`: piercing, overkill) → retaliate → `used` ("after you attack") → `powerEnd` steps → consequential damage. Defending
@@ -76,6 +76,11 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   takes it), `ifHere` (N threat / damage here), `allBut`, `lose`. "Place it here instead … discard at N" is `ARMOUR` (in `damage()`), not a moment.
   `setStatus()` announces `statusing` (instead) / `statusOn`; remove tough with `dropTough()` (`toughOff`). `placeThreat()` queues a `place` job when a card
   cares (`threatening`, `lessThreat`), then `threatened`; `removeThreat()` → `lifted`; `checkState()` → `completing` before the main scheme is completed.
+  **Cards** (`cardMoment()` / `cardBody()` in text.ts ↔ `cardFits()` / `isWhat()` in engine.ts): `enters`, `played`, `playingAny` (`cancelPlay`), `engages`,
+  `revealing` (`cancel`, with `discard` the card is thrown away) / `revealed`, `surging`, `dealing` (`cancelDeal`) / `dealtTo`, `inHand`, `milled`, `spent`,
+  `countUp` / `countOut`, `accel`, `attachedTo`, `readying` / `readied`, `encReset` / `deckReset`, `abUsed` (by name: `Ability.name`, "Magnetic Pull").
+  `Moment.what` is the kind of card ("aerial event"). Announce with `tell()` (silent during setup). Always use the helpers: `entered()` after putting
+  anything into play, `bump()` for counters, `readyCard()` to ready, `dealTo()`, `spend(…, paidFor)`; spent cards react from `run()`, before what they paid for.
   **Defeats** (`defeatMoment()` / `defeatSteps()` in text.ts ↔ `falls()` / `defeated()` in engine.ts): `checkState()` finds a card
   with no hit points (or a side scheme marked `doomed`), announces `falling` ("would be defeated"; `cleared` for schemes), then
   `defeat` ("when … is defeated", still in play), then removes it and announces `fell` ("after …") and `leaves`. The last two are

@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**9 of 209 jobs done. 1253 of 4187 cards (30%) need nothing more.**
+**10 of 209 jobs done. 1337 of 4187 cards (32%) need nothing more.**
 
 For Claude, each time:
 
@@ -20,7 +20,7 @@ For Claude, each time:
 - A shared rule too big for one go: do the most common wordings first (they are listed first), update the checker and leave it open with the smaller number.
 - The checker sees text the game skips. It can't see text that is read wrongly, so the tests matter.
 
-## 1. Shared rules (8/17)
+## 1. Shared rules (9/17)
 
 One engine change each, and every card that uses the rule starts working. The number is how many card lines it covers.
 
@@ -32,19 +32,18 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R6** ~~An enemy attacks, schemes or activates~~
 - [x] **R7** ~~Damage, healing and status cards~~
 - [x] **R8** ~~Threat placed on or removed from a scheme~~
-- [ ] **R9** Cards played, spent, drawn, discarded, revealed, engaged, counters… · 198
-  - also fix: "After you play <another kind of card>" currently fires when this card itself is played
-- [ ] **R10** Costs before the "→" that are not charged · 388
+- [x] **R9** ~~Cards played, spent, drawn, discarded, revealed, engaged, counters…~~
+- [ ] **R10** Costs before the "→" that are not charged · 394
   - deal / take damage, discard, "spend N", exhaust another card: payAbility() and canPayCost() skip Cost k:"other", so these are free today. Playing an event never calls payAbility() at all, so even its "exhaust your hero" is free
-- [ ] **R11** Abilities the reader misses because of how they are printed · 80
+- [ ] **R11** Abilities the reader misses because of how they are printed · 59
   - named abilities ("Healing Factor - Response:"), "When Revealed (Name):", a missing colon, abilities given to another card
-- [ ] **R12** Who may play it, and how many · 258
+- [ ] **R12** Who may play it, and how many · 257
   - Play only if…, Max 1 per player / enemy / ally, Requirement (…): playProblem()
 - [ ] **R13** Cheaper cards and doubled resources · 58
   - The Power of Justice etc.: resourcesOf / affordable / autoPay / spend need to know the card being paid for
 - [ ] **R14** Stat bonuses that depend on something · 197
   - "+1 ATK for each…", "while you have…", "each enemy gets…", "-1 ATK": stat(), handSize(), ally limit
-- [ ] **R15** Keywords and traits gained · 418
+- [ ] **R15** Keywords and traits gained · 417
   - "attacks gain piercing / overkill", "gains the Aerial trait", "while … gains guard", Teamwork: kw() and hasTrait()
 - [ ] **R16** "Cannot", "can only" and "must" rules · 194
   - cannot take damage / be defeated / ready / leave play, must defend…
@@ -60,34 +59,34 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-captain_america** Captain America (Steve Rogers) · 4
 - [ ] **H-hulk** Hulk (Bruce Banner) · 1
 - [ ] **H-thor** Thor (Odinson) · 4
-- [ ] **H-wolverine** Wolverine (Logan) · 7
-- [ ] **H-black_widow** Black Widow (Natasha Romanoff) · 7
+- [ ] **H-wolverine** Wolverine (Logan) · 8
+- [ ] **H-black_widow** Black Widow (Natasha Romanoff) · 5
 - [ ] **H-black_panther** Black Panther (T'Challa) · 4
-- [ ] **H-deadpool** Deadpool (Wade Wilson) · 10
-- [ ] **H-doctor_strange** Doctor Strange (Stephen Strange) · 14
+- [ ] **H-deadpool** Deadpool (Wade Wilson) · 9
+- [ ] **H-doctor_strange** Doctor Strange (Stephen Strange) · 13
 - [ ] **H-captain_marvel** Captain Marvel (Carol Danvers) · 4
 - [ ] **H-spider_man_morales** Spider-Man (Miles Morales) · 5
 - [ ] **H-hawkeye** Hawkeye (Clint Barton) · 6
-- [ ] **H-scw** Scarlet Witch (Wanda Maximoff) · 15
+- [ ] **H-scw** Scarlet Witch (Wanda Maximoff) · 17
 - [ ] **H-vnm** Venom (Flash Thompson) · 11
 - [ ] **H-groot** Groot (Groot) · 3
 - [ ] **H-rocket** Rocket Raccoon (Rocket Raccoon) · 8
-- [ ] **H-stld** Star-Lord (Peter Quill) · 7
+- [ ] **H-stld** Star-Lord (Peter Quill) · 8
 - [ ] **H-gam** Gamora (Gamora) · 6
 - [ ] **H-drax** Drax (Drax) · 2
-- [ ] **H-storm** Storm (Ororo Munroe) · 12
+- [ ] **H-storm** Storm (Ororo Munroe) · 13
 - [ ] **H-cyclops** Cyclops (Scott Summers) · 10
-- [ ] **H-phoenix** Phoenix (Jean Grey) · 7
+- [ ] **H-phoenix** Phoenix (Jean Grey) · 6
 - [ ] **H-ant** Ant-Man (Scott Lang) · 8
 - [ ] **H-daredevil** Daredevil (Matt Murdock) · 15
-- [ ] **H-vision** Vision (Vision) · 9
+- [ ] **H-vision** Vision (Vision) · 10
 - [ ] **H-falcon** Falcon (Sam Wilson) · 19
 - [ ] **H-winter_soldier** Winter Soldier (Bucky Barnes) · 4
 - [ ] **H-ms_marvel** Ms. Marvel (Kamala Khan) · 10
 - [ ] **H-she_hulk** She-Hulk (Jennifer Walters) · 4
 - [ ] **H-nick_fury** Nick Fury (Nick Fury) · 21
 - [ ] **H-gambit** Gambit (Remy LeBeau) · 7
-- [ ] **H-rogue** Rogue (Anna Marie) · 9
+- [ ] **H-rogue** Rogue (Anna Marie) · 10
 - [ ] **H-magneto** Magneto (Erik Lehnsherr) · 9
 - [ ] **H-nightcrawler** Nightcrawler (Kurt Wagner) · 14
 - [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 10
@@ -98,44 +97,44 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-warm** War Machine (James Rhodes) · 4
 - [ ] **H-iceman** Iceman (Bobby Drake) · 14
 - [ ] **H-colossus** Colossus (Piotr Rasputin) · 9
-- [ ] **H-cable** Cable (Nathan Summers) · 11
+- [ ] **H-cable** Cable (Nathan Summers) · 10
 - [ ] **H-psylocke** Psylocke (Betsy Braddock) · 17
 - [ ] **H-jubilee** Jubilee (Jubilation Lee) · 8
-- [ ] **H-x23** X-23 (Laura Kinney) · 12
-- [ ] **H-shadowcat** Shadowcat (Kitty Pryde) · 13
-- [ ] **H-angel** Angel (Warren Worthington III) · 11
-- [ ] **H-elektra** Elektra (Elektra Natchios) · 21
+- [ ] **H-x23** X-23 (Laura Kinney) · 13
+- [ ] **H-shadowcat** Shadowcat (Kitty Pryde) · 14
+- [ ] **H-angel** Angel (Warren Worthington III) · 10
+- [ ] **H-elektra** Elektra (Elektra Natchios) · 22
 - [ ] **H-luke_cage** Luke Cage (Luke Cage) · 13
 - [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 17
-- [ ] **H-iron_fist** Iron Fist (Danny Rand) · 14
-- [ ] **H-warlock** Adam Warlock (Adam Warlock) · 12
-- [ ] **H-nova** Nova (Sam Alexander) · 9
-- [ ] **H-spider_woman** Spider-Woman (Jessica Drew) · 7
+- [ ] **H-iron_fist** Iron Fist (Danny Rand) · 15
+- [ ] **H-warlock** Adam Warlock (Adam Warlock) · 9
+- [ ] **H-nova** Nova (Sam Alexander) · 8
+- [ ] **H-spider_woman** Spider-Woman (Jessica Drew) · 5
 - [ ] **H-black_panther_shuri** Black Panther (Shuri) · 13
-- [ ] **H-silk** Silk (Cindy Moon) · 21
+- [ ] **H-silk** Silk (Cindy Moon) · 24
 - [ ] **H-ironheart** Ironheart (Riri Williams) · 13
 - [ ] **H-hercules** Hercules (Hercules) · 18
-- [ ] **H-bishop** Bishop (Lucas Bishop) · 8
-- [ ] **H-domino** Domino (Neena Thurman) · 17
+- [ ] **H-bishop** Bishop (Lucas Bishop) · 7
+- [ ] **H-domino** Domino (Neena Thurman) · 16
 - [ ] **H-magik** Magik (Illyana Rasputin) · 11
-- [ ] **H-spectrum** Spectrum (Monica Rambeau) · 19
-- [ ] **H-maria_hill** Maria Hill (Maria Hill) · 27
-- [ ] **H-tigra** Tigra (Greer Nelson) · 11
-- [ ] **H-hulkling** Hulkling (Teddy Altman) · 7
-- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 16
+- [ ] **H-spectrum** Spectrum (Monica Rambeau) · 21
+- [ ] **H-maria_hill** Maria Hill (Maria Hill) · 26
+- [ ] **H-tigra** Tigra (Greer Nelson) · 10
+- [ ] **H-hulkling** Hulkling (Teddy Altman) · 8
+- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 17
 - [ ] **H-echo** Echo (Maya Lopez) · 11
 - [ ] **H-spiderham** Spider-Ham (Peter Porker) · 10
-- [ ] **H-spdr** SP//dr Suit (SP//dr Suit) · 14
+- [ ] **H-spdr** SP//dr Suit (SP//dr Suit) · 15
 
 ## 3. Aspect and basic cards (0/26)
 
 The cards any hero can put in a deck.
 
-- [ ] **A-aggression-a-c** Aggression A-C · 17
+- [ ] **A-aggression-a-c** Aggression A-C · 16
 - [ ] **A-aggression-d-h** Aggression D-H · 11
 - [ ] **A-aggression-i-p** Aggression I-P · 11
-- [ ] **A-aggression-q-s** Aggression Q-S · 9
-- [ ] **A-aggression-t-z** Aggression T-Z · 6
+- [ ] **A-aggression-q-s** Aggression Q-S · 8
+- [ ] **A-aggression-t-z** Aggression T-Z · 7
 - [ ] **A-justice-a-c** Justice A-C · 12
 - [ ] **A-justice-d-h** Justice D-H · 19
 - [ ] **A-justice-i-p** Justice I-P · 17
@@ -143,20 +142,20 @@ The cards any hero can put in a deck.
 - [ ] **A-justice-t-z** Justice T-Z · 8
 - [ ] **A-leadership-a-c** Leadership A-C · 20
 - [ ] **A-leadership-d-h** Leadership D-H · 14
-- [ ] **A-leadership-i-p** Leadership I-P · 22
+- [ ] **A-leadership-i-p** Leadership I-P · 23
 - [ ] **A-leadership-q-s** Leadership Q-S · 20
 - [ ] **A-leadership-t-z** Leadership T-Z · 14
 - [ ] **A-protection-a-c** Protection A-C · 6
 - [ ] **A-protection-d-h** Protection D-H · 6
-- [ ] **A-protection-i-p** Protection I-P · 27
+- [ ] **A-protection-i-p** Protection I-P · 28
 - [ ] **A-protection-q-s** Protection Q-S · 7
 - [ ] **A-protection-t-z** Protection T-Z · 6
 - [ ] **A-basic-a-c** Basic A-C · 24
 - [ ] **A-basic-d-h** Basic D-H · 33
-- [ ] **A-basic-i-p** Basic I-P · 31
-- [ ] **A-basic-q-s** Basic Q-S · 25
-- [ ] **A-basic-t-z** Basic T-Z · 13
-- [ ] **A-pool-a-z** 'Pool A-Z · 25
+- [ ] **A-basic-i-p** Basic I-P · 29
+- [ ] **A-basic-q-s** Basic Q-S · 24
+- [ ] **A-basic-t-z** Basic T-Z · 12
+- [ ] **A-pool-a-z** 'Pool A-Z · 24
 
 ## 4. Villains (1/59)
 
@@ -176,7 +175,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-red_skull** The Rise of Red Skull (The Rise of Red Skull) · 16
 - [ ] **S-kang** Kang's Arrival (The Once and Future Kang) · 55
 - [ ] **S-brotherhood_of_badoon** Terrestrial Invasion (The Galaxy's Most Wanted) · 5
-- [ ] **S-infiltrate_the_museum** The Grand Collection (The Galaxy's Most Wanted) · 17
+- [ ] **S-infiltrate_the_museum** The Grand Collection (The Galaxy's Most Wanted) · 20
 - [ ] **S-escape_the_museum** The Missing Milano (The Galaxy's Most Wanted) · 8
 - [ ] **S-nebula** The Art of Evasion (The Galaxy's Most Wanted) · 11
 - [ ] **S-ronan** Interception Imminent (The Galaxy's Most Wanted) · 4
@@ -184,19 +183,19 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-tower_defense** Under Siege (The Mad Titan's Shadow) · 18
 - [ ] **S-thanos** The Infinity Stones (The Mad Titan's Shadow) · 14
 - [ ] **S-hela** Odin's Torment (The Mad Titan's Shadow) · 16
-- [ ] **S-loki** All Hail King Loki (The Mad Titan's Shadow) · 54
+- [ ] **S-loki** All Hail King Loki (The Mad Titan's Shadow) · 56
 - [ ] **S-the_hood** Making Connections (The Hood) · 12
-- [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 18
+- [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 17
 - [ ] **S-venom** "Leave Us Alone!" (Sinister Motives) · 11
-- [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 7
-- [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 38
+- [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 9
+- [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 39
 - [ ] **S-sabretooth** Stalked by Sabretooth (Mutant Genesis) · 13
 - [ ] **S-project_wideawake** Night of the Sentinels (Mutant Genesis) · 16
 - [ ] **S-master_mold** The Sentinel Factory (Mutant Genesis) · 10
 - [ ] **S-mansion_attack** The Brotherhood Strikes! (Mutant Genesis) · 20
-- [ ] **S-magneto_villain** Asteroid M (Mutant Genesis) · 19
+- [ ] **S-magneto_villain** Asteroid M (Mutant Genesis) · 16
 - [ ] **S-magog** Melee in the Mojo-seum (Mojo Mania) · 19
-- [ ] **S-spiral** Across the Mojoverse (Mojo Mania) · 16
+- [ ] **S-spiral** Across the Mojoverse (Mojo Mania) · 17
 - [ ] **S-mojo** MojoMania (Mojo Mania) · 12
 - [ ] **S-morlock_siege** Knock, Knock (NeXt Evolution) · 12
 - [ ] **S-on_the_run** Gotta Get Away (NeXt Evolution) · 14
@@ -208,15 +207,15 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-apocalypse** The Age of Apocalypse (Age of Apocalypse) · 20
 - [ ] **S-dark_beast** Dark Beast's Bogus Journey (Age of Apocalypse) · 5
 - [ ] **S-en_sabah_nur** En Sabah Nur's Pyramid (Age of Apocalypse) · 27
-- [ ] **S-black_widow_villain** The Widow's Web (Agents of S.H.I.E.L.D.) · 11
+- [ ] **S-black_widow_villain** The Widow's Web (Agents of S.H.I.E.L.D.) · 10
 - [ ] **S-batroc** Infiltrate A.I.M. Island Embassy (Agents of S.H.I.E.L.D.) · 11
 - [ ] **S-m.o.d.o.k.** Upgrading Adaptoids (Agents of S.H.I.E.L.D.) · 48
 - [ ] **S-thunderbolts** Apprehending Rogue Agents (Agents of S.H.I.E.L.D.) · 22
 - [ ] **S-baron_zemo** Zemo's Manipulations (Agents of S.H.I.E.L.D.) · 61
 - [ ] **S-god_of_lies** Mischief and Mayhem (Trickster Takeover) · 72
-- [ ] **S-kingpin** The King's Gambit (Fear No Evil) · 24
+- [ ] **S-kingpin** The King's Gambit (Fear No Evil) · 25
 - [ ] **S-iron_man_leader** Iron Man (Registration) (Civil War) · 9
-- [ ] **S-captain_marvel_leader** Captain Marvel (Registration) (Civil War) · 6
+- [ ] **S-captain_marvel_leader** Captain Marvel (Registration) (Civil War) · 7
 - [ ] **S-captain_america_leader** Captain America (Resistance) (Civil War) · 9
 - [ ] **S-spider_woman_leader** Spider-Woman (Resistance) (Civil War) · 11
 - [ ] **S-she_hulk_leader** She-Hulk (Registration) (Synthezoid Smackdown) · 6
@@ -244,21 +243,21 @@ By the box they came in.
 - [ ] **M-storm** Storm · 6
 - [ ] **M-gambit** Gambit · 4
 - [ ] **M-rogue** Rogue · 7
-- [ ] **M-mojo** Mojo Mania · 36
+- [ ] **M-mojo** Mojo Mania · 37
 - [ ] **M-next_evol** NeXt Evolution · 37
 - [ ] **M-deadpool** Deadpool · 10
-- [ ] **M-aoa** Age of Apocalypse · 71
+- [ ] **M-aoa** Age of Apocalypse · 76
 - [ ] **M-iceman** Iceman · 3
 - [ ] **M-jubilee** Jubilee · 5
 - [ ] **M-ncrawler** Nightcrawler · 4
 - [ ] **M-magneto** Magneto · 3
-- [ ] **M-aos** Agents of S.H.I.E.L.D. · 64
+- [ ] **M-aos** Agents of S.H.I.E.L.D. · 63
 - [ ] **M-bp** Black Panther · 4
 - [ ] **M-silk** Silk · 4
-- [ ] **M-falcon** Falcon · 6
+- [ ] **M-falcon** Falcon · 7
 - [ ] **M-winter** Winter Soldier · 5
 - [ ] **M-tt** Trickster Takeover · 8
-- [ ] **M-cw** Civil War · 80
-- [ ] **M-synthezoid** Synthezoid Smackdown · 22
+- [ ] **M-cw** Civil War · 79
+- [ ] **M-synthezoid** Synthezoid Smackdown · 21
 - [ ] **M-hercules** Hercules · 1
-- [ ] **M-fne** Fear No Evil · 139
+- [ ] **M-fne** Fear No Evil · 138

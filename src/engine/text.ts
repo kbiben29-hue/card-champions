@@ -40,7 +40,7 @@ export type Step =
 	| { k: 'status'; s: 'stun' | 'conf' | 'tough'; who: Who }
 	| { k: 'ready'; who: Who }
 	| { k: 'exhaust'; who: Who }
-	| { k: 'surge' }
+	| { k: 'surge'; that?: true }
 	| { k: 'surgeIfNot' }
 	| { k: 'activate'; mode: 'attack' | 'scheme' | 'activate'; minions?: boolean }
 	| { k: 'resource'; r: string }
@@ -73,7 +73,11 @@ export type Step =
 	| { k: 'defendWith'; who: 'thisCard' | 'hero' }
 	/** once the enemy's attack / activation is over (if it defeated its target) */
 	| { k: 'atEnd'; if?: 'killed'; steps: Step[] }
-	| { k: 'cancel' }
+	/** the card being revealed has no effect (discard: and goes to the discard pile) */
+	| { k: 'cancel'; discard?: true }
+	/** the card being played has no effect and is discarded; the encounter card isn't dealt */
+	| { k: 'cancelPlay' }
+	| { k: 'cancelDeal' }
 	| { k: 'mill'; n: Num }
 	| { k: 'attackGains'; kw: 'ranged' | 'overkill' | 'piercing' | 'stunOnDamage' }
 	| { k: 'extraBoost'; n: number }
@@ -205,6 +209,10 @@ export interface Ability {
 	/** "Foul Play" in "<i>Foul Play</i> — <b>Special</b>: …" */
 	label?: string
 	limit?: 'round' | 'phase'
+	/** "limit once per round for each aspect" */
+	perAspect?: true
+	/** "Magnetic Pull" in "<i>Magnetic Pull</i> — <b>Action</b>: …" */
+	name?: string
 	/** for When Revealed (Hero) / (Alter-Ego) */
 	revealForm?: 'hero' | 'alter'
 }
@@ -213,7 +221,6 @@ export type Window =
 	| 'villainAttacksYou' // when the villain (or an enemy) initiates an attack against you
 	| 'attackDamage' // when you would take damage from an attack
 	| 'treachery' // when a treachery is revealed
-	| 'played' // after you play this card / enters play
 	| 'endRound'
 
 export interface Mod {
@@ -366,6 +373,10 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^(?:then,? )?if there (?:is|are) (?:at least (\d+)|(\d+) or more|(no))(\s*\[per_hero\])? (threat|damage) here(?: \((\d+) or more in expert mode\))?, ([\s\S]+)$/i)) && !m[3]) {
 		const n = Number(m[1] ?? m[2])
 		return [{ k: 'ifHere', what: m[5].toLowerCase() === 'threat' ? 'thr' : 'dmg', n: m[4] ? { per: n } : n, ...(m[6] ? { expert: Number(m[6]) } : {}), steps: m[7].split('; ').flatMap((x) => effect(`${x.replace(/^./, (a) => a.toUpperCase()).replace(/\.$/, '')}.`, names, villainNames)) }]
+	}
+	if ((m = s.match(/^stun and confuse (a minion|an enemy|that minion|that enemy|the villain)$/i))) {
+		const who = whoOf(m[1], names)!
+		return [{ k: 'status', s: 'stun', who }, { k: 'status', s: 'conf', who: who === 'villain' ? who : 'that' }]
 	}
 	if ((m = s.match(/^remove all but (\d+) threat from (?:this scheme|here)$/i))) return [{ k: 'allBut', n: Number(m[1]), on: 'thisCard' }]
 	if (/^the players lose the game$/i.test(s)) return [{ k: 'lose' }]
@@ -1159,14 +1170,15 @@ function windowOf(trigger: string): Window | undefined {
 	// without "from an attack" it is any damage: damageMoment()
 	if (/when (your hero|you) would take (any amount of )?damage from an (enemy )?attack/.test(t)) return 'attackDamage'
 	if (/when a treachery( card)? is revealed/.test(t)) return 'treachery'
-	if (/^after you play /.test(t) || /enters play/.test(t)) return 'played'
 	if (/at the end of the round/.test(t)) return 'endRound'
 	return undefined
 }
 
+/** what happens to a card: played, entering play, engaging, revealed, spent, dealt, discarded from a deck, counters, attached, readied… */
+export type CardMoment = 'enters' | 'played' | 'playingAny' | 'engages' | 'revealing' | 'revealed' | 'inHand' | 'spent' | 'dealing' | 'dealtTo' | 'milled' | 'countUp' | 'countOut' | 'accel' | 'attachedTo' | 'readying' | 'readied' | 'encReset' | 'deckReset' | 'abUsed' | 'surging'
 /** A moment in the game that triggers an ability; the engine's emit() announces the same ones. */
 export interface Moment {
-	on: 'villainPhaseBegins' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'boosting' | 'boosted' | 'hurting' | 'hurt' | 'statusing' | 'statusOn' | 'toughOff' | 'threatening' | 'threatened' | 'lifted' | 'completing'
+	on: 'villainPhaseBegins' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'boosting' | 'boosted' | 'hurting' | 'hurt' | 'statusing' | 'statusOn' | 'toughOff' | 'threatening' | 'threatened' | 'lifted' | 'completing' | CardMoment
 	/** whose moment: yours, this card's own, or any player's (default) */
 	who?: 'you' | 'self' | 'hero' | 'ally'
 	/** changing form: to which one ("this" = the side with the text) */
@@ -1190,6 +1202,17 @@ export interface Moment {
 	guarding?: true
 	excess?: true
 	lethal?: true
+	/** CardMoments: which card ("aerial event", "minion"), this card itself, any but this one, the card it is attached to… */
+	what?: string
+	self?: true
+	other?: true
+	host?: Noun
+	label?: string
+	fromDeck?: true
+	resolved?: true
+	kit?: true
+	/** "after X engages you or activates against you": both */
+	orEngages?: true
 }
 export interface FoeMoment {
 	modes: ('attack' | 'scheme')[]
@@ -1326,7 +1349,7 @@ function foeMoment(c: CardData, ab: Ability, t0: string): Moment | null {
 		if (/^the .+ player$|^a player$/.test(m[8])) foe.at = undefined
 		if (!foe.at) delete foe.at
 	}
-	return { on: m[1] === 'after' ? 'foeActed' : m[3] ? 'foeWould' : 'foeActs', foe }
+	return { on: m[1] === 'after' ? 'foeActed' : m[3] ? 'foeWould' : 'foeActs', foe, ...(/ engages you or activates/.test(t) ? { orEngages: true as const } : {}) }
 }
 
 /** What such a card does to the activation, as steps the engine knows; anything else is read the usual way. */
@@ -1708,7 +1731,102 @@ function readMoment(c: CardData, ab: Ability): Moment | null {
 		if (m[3]) out.result = 'exact'
 		return out
 	}
-	return powerMoment(c, t) ?? foeMoment(c, ab, t) ?? damageMoment(c, ab, t) ?? threatMoment(c, t)
+	return powerMoment(c, t) ?? foeMoment(c, ab, t) ?? damageMoment(c, ab, t) ?? threatMoment(c, t) ?? cardMoment(c, ab, t)
+}
+
+/** "a", "another"… off; null when it isn't a kind of card cardFits() knows */
+function whatOf(s: string): { what: string; other?: true } | null {
+	const other = /^another /.test(s)
+	const w = s.replace(/^(an?|another|the|any) /, '').replace(/ from your hand$/, '').replace(/^(treachery|event) card$/, '$1').trim()
+	if (w === 'character') return { what: 'ally or minion', ...(other ? { other } : {}) }
+	if (!/(^|\b)(card|event|ally|upgrade|support|minion|treachery|attachment|environment|side scheme|obligation)$|^event with a printed /.test(w) || /same encounter set|would|effect/.test(w)) return null
+	return { what: w, ...(other ? { other } : {}) }
+}
+function cardMoment(c: CardData, ab: Ability, t0: string): Moment | null {
+	const t = t0.replace(/[“”]/g, '"').replace(/ ,/g, ',')
+	const me = c.n.toLowerCase()
+	const mine = (s: string) => s === me || /^(this (card|minion|resource|scheme)|here)$/.test(s)
+	const player = c.f !== 'encounter'
+	const you = { who: 'you' as const }
+	let m: RegExpMatchArray | null
+	const kind = (on: CardMoment, s: string, more: Partial<Moment> = {}): Moment | null => {
+		const w = whatOf(s)
+		return w && { on, ...w, ...more }
+	}
+	if (/^when this minion would enter play$/.test(t)) return { on: 'enters', self: true }
+	if ((m = t.match(/^(?:after|when) (.+?) enters? play( under your control)?(?: in this play area)?$/))) return mine(m[1]) ? { on: 'enters', self: true } : kind('enters', m[1], m[2] ? you : {})
+	if ((m = t.match(/^after (you play|a player plays) (.+?)(?: from your hand)?$/))) return mine(m[2]) ? { on: 'played', self: true } : kind('played', m[2], m[1] === 'you play' ? you : {})
+	if ((m = t.match(/^when (you play|a player plays) (.+)$/)) && !/from your hand/.test(m[2])) return kind('playingAny', m[2], m[1] === 'you play' ? you : {})
+	if (/^after you resolve an "interrupt" or "response" ability on an event$/.test(t)) return { on: 'played', what: 'event', label: 'react', ...you }
+	// engaging
+	if ((m = t.match(/^(?:after|when) (.+?) engages (you|your hero|a player)$/))) return mine(m[1]) ? { on: 'engages', self: true } : kind('engages', m[1], m[2] === 'a player' ? {} : you)
+	if (/^(?:after|when) you engage a minion$/.test(t)) return { on: 'engages', what: 'minion', ...you }
+	// encounter cards being revealed
+	if (ab.window !== 'treachery' || !player) {
+		const deck = / from the encounter deck$/.test(t) ? { fromDeck: true as const } : {}
+		const u = t.replace(/ from the encounter deck$/, '').replace(/ card$/, ' card')
+		// Spider-Tingle only does something to treacheries, so it is only offered for those
+		const only = /→ if that card is a treachery, cancel/i.test(ab.text)
+		if ((m = u.match(/^when (you|a player) (?:would )?reveals? (.+)$/))) return kind('revealing', only ? 'a treachery' : m[2], { ...deck, ...(m[1] === 'you' ? you : {}) })
+		if ((m = u.match(/^when (.+?) is revealed$/))) return kind('revealing', m[1], deck)
+		if ((m = u.match(/^after (you|a player) reveals? (.+)$/))) return kind('revealed', m[2], { ...deck, ...(m[1] === 'you' ? you : {}) })
+		if (/^after you resolve (a treachery|the "when revealed" effects of a treachery card)$/.test(t)) return { on: 'revealed', what: 'treachery', resolved: true, ...you }
+	}
+	if (/^when the surge keyword on an encounter card would be resolved$/.test(t)) return { on: 'surging', ...you }
+	if (/^after a player is dealt an? (facedown )?encounter card$/.test(t)) return { on: 'dealtTo' }
+	if (/^when a player would be dealt an encounter card$/.test(t)) return { on: 'dealing' }
+	// your hand and deck
+	if ((m = t.match(/^after (.+) enters your hand$/)) && mine(m[1])) return { on: 'inHand', self: true }
+	if ((m = t.match(/^(?:after|when) you spend this (?:card|resource)(?: to (?:pay for|play) an? (.+))?$/)) && !/\bgenerates?\b/i.test(ab.text)) return m[1] ? kind('spent', m[1], { self: true }) : { on: 'spent', self: true }
+	if ((m = t.match(/^after (.+) is discarded from the top of your deck$/)) && mine(m[1])) return { on: 'milled', self: true }
+	if (/^after you discard a card from the top of the deck$/.test(t)) return { on: 'milled', ...you }
+	if (/^after (your deck runs out of cards|a player resets their deck)$/.test(t)) return { on: 'deckReset', ...(/your/.test(t) ? you : {}) }
+	if (/^after the encounter deck resets$/.test(t)) return { on: 'encReset' }
+	// counters
+	if ((m = t.match(/^(?:after|when) the last \w+ counter is removed from (.+)$/)) && mine(m[1])) return { on: 'countOut', self: true }
+	if ((m = t.match(/^after (?:you place an? [\w-]+ counter|an? [\w-]+ counter is placed) (?:on )?(.+)$/))) {
+		if (mine(m[1])) return { on: 'countUp', self: true }
+		const about = nounOf(c, m[1])
+		return about && { on: 'countUp', about }
+	}
+	if (/^after an acceleration token is placed on this scheme$/.test(t)) return { on: 'accel', self: true }
+	// attaching and readying
+	if (/^after this card attaches to a character$/.test(t)) return { on: 'attachedTo', self: true }
+	if ((m = t.match(/^after you attach (.+?) to an enemy$/))) return mine(m[1]) ? { on: 'attachedTo', self: true } : kind('attachedTo', m[1], { host: { kinds: ['enemy'] }, ...you })
+	if ((m = t.match(/^after (.+) is attached to (.+)$/)) && mine(m[2]) && NAMES.cards.has(m[1])) return { on: 'attachedTo', about: { name: m[1] }, host: { is: 'self' } }
+	if (/^when attached character would ready$/.test(t)) return { on: 'readying', about: { is: 'host' } }
+	if ((m = t.match(/^after you ready (.+)$/))) {
+		const about = nounOf(c, m[1])
+		return about && { on: 'readied', about }
+	}
+	// abilities
+	if ((m = t.match(/^after you (?:resolve|trigger|use) (?:your |[\w .-]+'s? )?"(.+?)" ability$/))) return { on: 'abUsed', label: m[1], ...you }
+	if (/^after you (?:resolve|trigger) the ability of a preparation card you control$/.test(t)) return { on: 'abUsed', what: 'preparation card', ...you }
+	if (/^after you resolve an ability on your identity or an identity-specific card$/.test(t)) return { on: 'abUsed', kit: true, ...you }
+	return null
+}
+const CARD_MOMENTS = new Set(['enters', 'played', 'playingAny', 'engages', 'revealing', 'revealed', 'inHand', 'spent', 'dealing', 'dealtTo', 'milled', 'countUp', 'countOut', 'accel', 'attachedTo', 'readying', 'readied', 'encReset', 'deckReset', 'abUsed', 'surging'])
+export const isCardMoment = (on: string): on is CardMoment => CARD_MOMENTS.has(on)
+function cardBody(c: CardData, m: Moment, body: string): string {
+	const D = (...s: Step[]) => s.map((x) => `⟪do ${JSON.stringify(x)}⟫`).join('. ')
+	let b = body.replace(/\[\[|\]\]/g, '').replace(/ \./g, '.')
+	const it = m.on === 'attachedTo' ? (m.self ? 'that character' : '') : !m.self && ['enters', 'engages'].includes(m.on) ? (/\bally\b/.test(m.what ?? '') && !/minion/.test(m.what ?? '') ? 'that ally' : 'that minion') : ''
+	if (it) b = b.replace(/\b(stun|confuse|exhaust|ready|damage to|damage from) it\b/gi, `$1 ${it}`).replace(/\bgive it\b/gi, `give ${it}`).replace(/attach .+? to it(?=\.|$)/i, D({ k: 'attachSelf', who: 'that' }))
+	if (c.t === 'ally' && m.self) b = b.replace(/(counters?) on (?:him|her)\b/gi, '$1 on this card')
+	if (m.on === 'revealing')
+		b = b
+			.replace(/cancel (?:all of its effects|(?:all of )?the effects of that (?:card|treachery|minion)|its "When Revealed" effects) and discard it/i, D({ k: 'cancel', discard: true }))
+			.replace(/\bit gains surge/i, D({ k: 'surge', that: true }))
+			.replace(/that player reveals another encounter card/i, D({ k: 'revealTop' }))
+	b = b
+		.replace(/take 1 damage for each icon \([^)]*\) in that card's boost area/i, D({ k: 'dmg', n: { expr: "the number of icons in that card's boost area" }, to: 'hero' }))
+		.replace(/^take 1 damage for each card discarded by it/i, (w) => D({ k: 'manual', text: `${w}.` }))
+	if (m.on === 'playingAny') b = b.replace(/cancel (?:its effects|the effects of that event)(?: and discard it)?/i, D({ k: 'cancelPlay' })).replace(/⟫ and d/i, '⟫. D')
+	if (m.on === 'milled' && m.self) b = b.replace(/shuffle it back into your deck/i, D({ k: 'thatTo', to: 'deckShuffle' })).replace(/put (?:him|her|it) into play under your control/i, D({ k: 'putThat' })).replace(/add it to your hand/i, D({ k: 'thatTo', to: 'hand' }))
+	if (m.on === 'played' || m.on === 'spent') b = b.replace(/return that event to your hand(?: from your discard pile| after resolving its effects)?/i, D({ k: 'thatTo', to: 'hand' }))
+	if (m.on === 'spent') b = b.replace(/that event (?:deals|removes) (\d+) additional (?:damage|threat)/i, (_w, n) => D({ k: 'powerPlus', n: Number(n) })).replace(/place (\d+) all-purpose counters? on that support after it enters play/i, (_w, n) => D({ k: 'counter', n: Number(n), who: 'that' }))
+	if (m.on === 'dealing') b = b.replace(/remove 1 [\w ]*counter from here instead/i, D({ k: 'counter', n: -1, who: 'thisCard' }, { k: 'cancelDeal' }))
+	return b
 }
 
 /** "When … would take damage, place it here instead. Then, if there is at least N damage here, discard": handled in damage(). [1] or [2] = N, [3] = N in expert mode */
@@ -1869,7 +1987,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			line = line.replace(/^\[star\]\s*/, '')
 		}
 		// "Spider-Sense — Interrupt: ..." (identity ability names)
-		line = line.replace(/^[^—:]{1,40}—\s*(?=(Hero |Alter-Ego |Forced )?(Action|Interrupt|Response|Resource))/i, '')
+		let abName = ''
+		line = line.replace(/^([^—–−:•]{1,40}?)\s*[—–−-]\s*(?=(Hero |Alter-Ego |Forced )?(Action|Interrupt|Response|Resource)\b)/i, (_w, x) => {
+			abName = x.replace(/["“”]/g, '').trim().toLowerCase()
+			return ''
+		})
 		// "Hero Action: (attack): …" → "Hero Action (attack): …"
 		line = line.replace(/^([A-Za-z-]+(?: [A-Za-z-]+){0,2})\s*:\s*\(([a-z ,]+)\)\s*:/, '$1 ($2):')
 		const head = line.match(/^([A-Za-z-]+(?: [A-Za-z-]+){0,2}(?: \((?:Hero|Alter-Ego)\))?)\s*(?:\(([a-z ,]+)\))?\s*:\s*([\s\S]*)$/)
@@ -1879,6 +2001,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			let body = rest.trim()
 			const timing = tm[1]
 			const ab: Ability = { timing, form: tm[2], tag: tag?.trim(), cost: [], steps: [], text: (star ? '★ ' : '') + line.replace(/⟦(.+?)⟧\s*/, '') }
+			if (abName) ab.name = abName
 			const lb = body.match(/^⟦(.+?)⟧\s*/)
 			if (lb) {
 				ab.label = lb[1]
@@ -1886,13 +2009,19 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			}
 			const rf = label.match(/\((hero|alter-ego)\)/i)
 			if (rf) ab.revealForm = rf[1].toLowerCase() === 'hero' ? 'hero' : 'alter'
-			const lim = body.match(/\(limit once per (round|phase)\.?\)/i)
+			const lim = body.match(/\(limit once per (round|phase)(?: per player)?\.?\)/i)
 			if (lim) {
 				ab.limit = lim[1].toLowerCase() as 'round'
 				body = body.replace(lim[0], '').trim()
 			}
 			body = body.replace(/\(max \d+ per [^)]*\)/i, '').trim()
+			if (/\(limit once per round for each aspect\.?\)/i.test(body)) {
+				ab.perAspect = true
+				body = body.replace(/\(limit once per round for each aspect\.?\)/i, '').trim()
+			}
 			if (/^(response|interrupt|forcedResponse|forcedInterrupt)$/.test(timing)) {
+				// "After Bob, Agent of Hydra enters play, …"
+				if (c.n.includes(',')) body = body.split(c.n).join('this card')
 				// commas inside the trigger would cut it short
 				body = body
 					.replace(/^([^→]*?basic powers?)\s*\((?:THW|ATK|DEF)[^)]*\)/, '$1')
@@ -1924,15 +2053,18 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			const mo = ab.trigger ? momentOf(c, ab) : null
 			if (mo?.power) body = powerBody(mo, body)
 			const hurts = !!mo && ABOUT_DAMAGE.includes(mo.on)
-			if (mo && (mo.foe || hurts)) {
+			if (mo && isCardMoment(mo.on)) body = cardBody(c, mo, (plain = body))
+			else if (mo && (mo.foe || hurts)) {
 				plain = body
 				if (hurts) body = damageBody(c, mo, body)
 				if (mo.foe || mo.on === 'hurting' || mo.on === 'hurt') body = foeBody(c, mo, body)
 				// "if there is 10 or more threat here, … . Remove all but 3": everything after it is part of it
 				if (mo.on === 'threatened' || (mo.on === 'hurt' && mo.about?.is === 'self' && c.t === 'environment')) body = body.replace(/ must discard /g, ' discards ').replace(/\s+(?=\S)/g, ' ').replace(/^(if there is [^,]+ here, )([\s\S]+)$/i, (_w, q, rest) => q + rest.replace(/\.\s+(?:Then,? )?(\w)/g, '; $1'))
 			}
-			const dm = mo?.about && !hurts ? mo : null
+			const dm = mo?.about && !hurts && !isCardMoment(mo.on) ? mo : null
 			ab.steps = (dm && defeatSteps(c, dm, body, names, villainNames)) || effect(body, names, villainNames)
+			// "if there are at least 3 magnet counters here, … . …": all of it
+			if (mo?.on === 'countUp' && ab.steps[0]?.k === 'ifCounters') ab.steps = [{ ...ab.steps[0], steps: [...ab.steps[0].steps, ...ab.steps.slice(1)] }]
 			// "discard Sand Form instead → …": the damage doesn't happen
 			if (mo?.on === 'hurting' && arrow.length > 1 && / instead$/i.test(arrow[0].trim())) ab.steps.unshift({ k: 'prevent', n: 'all' })
 			// a half-understood rewrite is never shown: the printed words are
