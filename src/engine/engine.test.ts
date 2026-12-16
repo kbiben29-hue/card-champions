@@ -490,3 +490,120 @@ test('an obligation with lasting text stays in front of you; Medical Emergency h
 	g = apply(g, { t: 'endTurn', player: 0 })
 	assert.equal(g.log.filter((l) => /^Medical Emergency: 1 damage/.test(l.t)).length, 1)
 })
+
+// ───────── moments: something is defeated or leaves play ─────────
+/** deal this much damage to a card, as if this card attacked */
+const hitFor = (g: Game, uid: number, n: number, src = g.players[0].ident, how?: 'attack' | 'thwart' | 'cons') => {
+	g.insts[uid].dmg = stat(g, uid, 'hp') - n
+	return resolveSteps(g, [{ k: 'dmg', n, to: 'that' }], { area: 0, player: 0, src, that: uid, how })
+}
+const steps = (g: Game, uid: number, n: number, src = g.players[0].ident, how?: 'thwart') => resolveSteps(g, [{ k: 'thwart', n, from: 'that' }], { area: 0, player: 0, src, that: uid, how })
+
+test('defeated: "you" are your hero and events, an ally defeats for itself', () => {
+	const { g } = attacked('spider_man', [], ['06017', '01051'])
+	const [hall, tigra] = ['06017', '01051'].map((c) => Object.values(g.insts).find((x) => x.code === c && x.zone === 'play')!.uid)
+	g.insts[tigra].dmg = 1
+	const m = put(g, '37026', 'engaged', -1)
+	const a = settle(hitFor(structuredClone(g), m, 1))
+	assert.equal(a.insts[m].zone, 'encDiscard')
+	assert.equal(a.insts[hall].ctr, 1)
+	assert.equal(a.insts[tigra].dmg, 1)
+	const b = settle(hitFor(structuredClone(g), m, 1, tigra, 'attack'))
+	assert.equal(b.insts[hall].ctr, 0)
+	assert.equal(b.insts[tigra].dmg, 0) // Tigra heals herself, not the villain
+})
+
+test('Spider-Tracer: when attached minion is defeated, 3 threat is removed; then both are discarded', () => {
+	const { g } = attacked()
+	const m = put(g, '37026', 'engaged', -1)
+	const t = put(g, '01007', 'play', 0, m)
+	const main = g.areas[0].main
+	g.insts[main].thr = 5
+	const a = settle(hitFor(g, m, 1))
+	assert.equal(a.insts[main].thr, 2)
+	assert.equal(a.insts[t].zone, 'discard')
+	assert.equal(a.insts[m].zone, 'encDiscard')
+})
+
+test('would be defeated: Biomechanical Upgrades and Captain America\'s Helmet save the day once', () => {
+	const { g } = attacked('captain_america')
+	const m = put(g, '37026', 'engaged', -1)
+	const up = put(g, '01185', 'attached', -1, m)
+	let a = settle(hitFor(g, m, 1))
+	assert.equal(a.insts[m].zone, 'engaged')
+	assert.equal(a.insts[m].dmg, 0)
+	assert.equal(a.insts[up].zone, 'encDiscard')
+	a = settle(hitFor(a, m, 1))
+	assert.equal(a.insts[m].zone, 'encDiscard')
+	const helmet = put(a, '03008', 'play')
+	const me = a.players[0].ident
+	let b = hitFor(a, me, 1, a.areas[0].villain, 'attack')
+	assert.equal(b.queue[0]?.kind, 'window')
+	assert.match(b.queue[0].text, /would be defeated/)
+	const no = apply(b, { t: 'answer', player: 0, value: null })
+	assert.equal(no.phase, 'over')
+	b = settle(apply(b, { t: 'answer', player: 0, value: 0 }))
+	assert.equal(stat(b, me, 'hp') - b.insts[me].dmg, 1)
+	assert.equal(b.insts[helmet].zone, 'discard')
+	assert.notEqual(b.phase, 'over')
+})
+
+test('Deadpool comes back at 1 hit point as Wade Wilson', () => {
+	const { g } = attacked('deadpool')
+	const me = g.players[0].ident
+	const a = settle(hitFor(g, me, 3, g.areas[0].villain, 'attack'))
+	assert.notEqual(a.phase, 'over')
+	assert.equal(a.players[0].form, 'alter')
+	assert.equal(stat(a, me, 'hp') - a.insts[me].dmg, 1)
+})
+
+test('side schemes: defeated at 0 threat, Skilled Investigator draws, Time Portal goes back into the encounter deck', () => {
+	const { g } = attacked('spider_man', [], ['04047'])
+	const s = put(g, '11033', 'side', -1)
+	g.insts[s].thr = 2
+	let a = steps(g, s, 1)
+	assert.equal(a.insts[s].zone, 'side')
+	a = steps(a, s, 1)
+	assert.equal(a.queue[0]?.kind, 'window')
+	const n = a.players[0].hand.length
+	a = settle(apply(a, { t: 'answer', player: 0, value: 0 }))
+	assert.equal(a.players[0].hand.length, n + 1)
+	assert.equal(a.insts[s].zone, 'encDeck')
+})
+
+test('leaving play: Odin is removed from the game; excess damage heals with Moment of Triumph', () => {
+	const { g } = attacked('spider_man', ['12030'])
+	const odin = put(g, '21139b', 'play')
+	const a = settle(hitFor(g, odin, 1))
+	assert.equal(a.insts[odin].zone, 'removed')
+	const m = put(a, '37026', 'engaged', -1)
+	const me = a.players[0].ident
+	a.insts[me].dmg = 6
+	a.insts[m].dmg = stat(a, m, 'hp') - 1
+	let b = resolveSteps(a, [{ k: 'dmg', n: 4, to: 'that' }], { area: 0, player: 0, src: me, that: m, how: 'attack' })
+	assert.equal(b.queue[0]?.kind, 'window')
+	b = settle(apply(b, { t: 'answer', player: 0, value: 0 }))
+	assert.equal(b.insts[me].dmg, 3)
+})
+
+test('villains: Batroc resets and the main scheme drops; emptying it moves the story on; Collector flips', () => {
+	let g = ready(game('batroc'))
+	const v = g.areas[0].villain
+	g.insts[g.areas[0].main].thr = 4
+	g = settle(hitFor(g, v, 1))
+	assert.notEqual(g.phase, 'over')
+	assert.equal(g.insts[v].dmg, 0)
+	assert.equal(g.areas[0].mStage, 1)
+	let c = ready(game('escape_the_museum'))
+	c.insts[c.areas[0].main].thr = 9
+	c = settle(hitFor(c, c.areas[0].villain, 1))
+	assert.equal(c.insts[c.areas[0].villain].code, '16080b')
+	assert.equal(c.insts[c.areas[0].main].thr, 6)
+	assert.notEqual(c.phase, 'over')
+})
+
+test('MaGog: the players win when The Challengers have wowed the crowd', () => {
+	let g = ready(game('magog'))
+	for (let k = 0; k < 4 && g.phase !== 'over'; k++) g = settle(hitFor(g, g.areas[0].villain, 1))
+	assert.equal(g.winner, 'heroes')
+})

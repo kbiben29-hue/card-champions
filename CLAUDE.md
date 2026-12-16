@@ -57,7 +57,13 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   **Moments** (`momentOf()` in text.ts ↔ `emit()` / `stepEvent()` in engine.ts): phases, rounds, turns, changing form,
   recovering, defending. `momentOf` reads a trigger into a `Moment`; `emit(g, { on, … })` pushes an `event` job: forced
   abilities first, then each player's (free ones from play just happen, the rest are offered, cards in hand too). New
-  triggers (R4–R9): add the moment to both; the to-do checker follows `momentOf` by itself. Ends of turns are a
+  triggers (R5–R9): add the moment to both; the to-do checker follows `momentOf` by itself.
+  **Defeats** (`defeatMoment()` / `defeatSteps()` in text.ts ↔ `falls()` / `defeated()` in engine.ts): `checkState()` finds a card
+  with no hit points (or a side scheme marked `doomed`), announces `falling` ("would be defeated"; `cleared` for schemes), then
+  `defeat` ("when … is defeated", still in play), then removes it and announces `fell` ("after …") and `leaves`. The last two are
+  collected *before* the card goes (`witnesses()` → `announce()`). `Inst.hit` says who did it and how; pass `how` / `basic` in the
+  `Ctx` of damage() / removeThreat() ("attack", "thwart", "cons"equential). `Noun` describes "you", "an ally you control",
+  "attached minion"…. Villains whose "would be defeated" needs scenario rules that don't exist yet are in `LATER` (text.ts). Ends of turns are a
   `turnEnd` job. "+N DEF for that attack" is undone after the attack; `noDamage` steps wait for its result.
   Armour attachments ("place it here instead … at least N damage") are handled in `damage()`.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).

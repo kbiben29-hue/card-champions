@@ -49,8 +49,26 @@ export interface Inst {
 	used?: number[]
 	/** for the main scheme: which side shows */
 	flipped?: boolean
+	/** being defeated: 1 = "would be defeated" was announced, 2 = "when … is defeated" was */
+	fall?: 1 | 2
+	/** defeated by an effect, or a side scheme that lost its last threat */
+	doomed?: boolean
+	/** names of the cards attached when it was defeated */
+	had?: string[]
+	/** what last hurt it (or removed its last threat) */
+	hit?: Hit
 	/** a player card put into play facedown as a Drone minion */
 	facedown?: boolean
+}
+
+export interface Hit {
+	/** the card that did it, and the player it was done for */
+	src: number
+	player: number
+	how?: Ctx['how']
+	basic?: boolean
+	excess: number
+	exact: boolean
 }
 
 export interface Player {
@@ -134,6 +152,9 @@ export interface Ctx {
 	/** for the encounter card being revealed */
 	surge?: boolean
 	cancelled?: boolean
+	/** this damage comes from an attack / this threat is removed by a thwart / an ally's consequential damage */
+	how?: 'attack' | 'thwart' | 'cons'
+	basic?: boolean
 	/** current attack (for prevent / attack riders) */
 	attack?: number
 }
@@ -152,10 +173,12 @@ export interface Ev {
 	attacker?: number
 	dealt?: number
 	exact?: boolean
+	/** defeats: how it happened */
+	hit?: Hit
 }
 
 export type Job =
-	| { k: 'event'; ev: Ev; step: number; left: number[]; used: string[] }
+	| { k: 'event'; ev: Ev; step: number; left: number[]; used: string[]; fixed?: { uid: number; k: number; p: number }[] }
 	| { k: 'turnEnd'; player: number; step: number }
 	| { k: 'steps'; steps: Step[]; ctx: Ctx; i: number; pick?: number; picks?: number[] }
 	| { k: 'villainPhase'; area: number; step: number; who?: number; told?: string[] }

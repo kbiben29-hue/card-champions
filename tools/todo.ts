@@ -14,7 +14,12 @@ import { POPULARITY } from './popular'
 const FILE = new URL('../CARD-TODO.md', import.meta.url)
 
 /** Cards that are finished although the checker can't tell (special code in the engine, or truly a by-hand card): code → why. */
-const HANDLED: Record<string, string> = {}
+const HANDLED: Record<string, string> = {
+	'01140': 'defeated() puts a Drone back in its owner\'s discard pile',
+	'26031': 'same',
+	'40081a': 'checkState(): the villain deck of Morlock Siege',
+	'40081b': 'same',
+}
 
 // ───────── shared rules: one engine change covers many cards ─────────
 // `on`: the kind of problem; `re`: which texts belong to the job (first match wins, in this order).
@@ -44,7 +49,7 @@ const RULES: Rule[] = [
 const LIVE_WINDOWS = new Set(['villainAttacksYou', 'attackDamage', 'treachery', 'played'])
 /** Grow these as the shared rules get done (first two: the trigger / cost text; third: constant text). */
 const LIVE_TRIGGERS: RegExp[] = []
-const LIVE_COSTS: RegExp[] = [/^exhaust (?:a|an|1) /i]
+const LIVE_COSTS: RegExp[] = [/^exhaust (?:a|an|1) /i, /^remove this card from the game$/i]
 const LIVE_TEXT: RegExp[] = []
 /** true once playing an event charges its costs before the "→" */
 const EVENT_COSTS_LIVE = false

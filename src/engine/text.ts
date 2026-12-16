@@ -46,7 +46,7 @@ export type Step =
 	| { k: 'discardRandom'; n: number; each?: boolean }
 	| { k: 'discardControl'; kinds: string[] }
 	| { k: 'nemesis' }
-	| { k: 'dealEncounter'; each: boolean }
+	| { k: 'dealEncounter'; each: boolean; first?: true }
 	| { k: 'bonus'; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number; who: Who; fight?: true }
 	| { k: 'noDamage'; steps: Step[] }
 	| { k: 'flipSelf' }
@@ -68,7 +68,7 @@ export type Step =
 	| { k: 'resolveRevealed' }
 	| { k: 'removeSelf' }
 	| { k: 'exhaustHeroCost' }
-	| { k: 'counter'; n: number; who?: Who }
+	| { k: 'counter'; n: number | { per: number }; who?: Who }
 	| { k: 'encSearch'; what: string; then: 'reveal' | 'play' | 'engage' | 'hand'; discard: boolean; host?: Who }
 	| { k: 'fdBoost'; who: Who | 'thisEnemy'; n: number; discardSelf?: boolean }
 	| { k: 'pick'; who: Who }
@@ -133,6 +133,17 @@ export type Step =
 	| { k: 'encReshuffle' }
 	| { k: 'accel'; n: number }
 	| { k: 'defeat'; who: Who }
+	/** the hit point dial is set to this ("instead of being defeated") */
+	| { k: 'setHp'; who: Who; n: Num | 'printed' }
+	| { k: 'toAlter'; who: Who }
+	/** the card the trigger is about goes somewhere else than the discard pile */
+	| { k: 'thatTo'; to: 'hand' | 'deckShuffle' | 'encShuffle' | 'victory' }
+	| { k: 'ifMilled'; t: string; steps: Step[] }
+	| { k: 'flipVillain' }
+	/** this card's "When Revealed" (after it turned over) */
+	| { k: 'revealSelf' }
+	| { k: 'ifHosting'; name: string; steps: Step[]; no: Step[] }
+	| { k: 'dropAttachments'; who: Who }
 	| { k: 'manual'; text: string }
 
 export type Timing =
@@ -177,7 +188,6 @@ export type Window =
 	| 'treachery' // when a treachery is revealed
 	| 'threatPlaced' // when threat would be placed on a scheme
 	| 'played' // after you play this card / enters play
-	| 'attachedDefeated'
 	| 'endRound'
 
 export interface Mod {
@@ -317,6 +327,10 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		.trim()
 	if (!s) return []
 	let m: RegExpMatchArray | null
+	// setup: "Put The Champion environment card and The Challengers environment card into play, each with its … side faceup"
+	if ((m = s.match(/^put the (.+?) environment(?: card)?(?: and the (.+?) environment(?: card)?)? into play(, (?:each with its )?\[?\[?[\w ]+\]?\]? side faceup)?$/i)) && (m[2] || m[3]))
+		return [m[1], m[2]].filter(Boolean).map((what): Step => ({ k: 'encSearch', what, then: 'play', discard: false }))
+	if (/^set (.+)'s hit point dial to (his|her|its) printed hit points?( value)?$/i.test(s)) return [{ k: 'setHp', who: 'villain', n: 'printed' }]
 	if ((m = s.match(/^(.+?) if you are in hero form$/i))) {
 		const st = sentence(m[1], names, villainNames)
 		if (st && st.length) return [{ k: 'ifHero', steps: st }]
@@ -1087,14 +1101,13 @@ function windowOf(trigger: string): Window | undefined {
 	if (/when a treachery( card)? is revealed/.test(t)) return 'treachery'
 	if (/when (any amount of )?threat would be placed on a scheme/.test(t)) return 'threatPlaced'
 	if (/^after you play /.test(t) || /enters play/.test(t)) return 'played'
-	if (/when attached minion is defeated/.test(t)) return 'attachedDefeated'
 	if (/at the end of the round/.test(t)) return 'endRound'
 	return undefined
 }
 
 /** A moment in the game that triggers an ability; the engine's emit() announces the same ones. */
 export interface Moment {
-	on: 'villainPhaseBegins' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended'
+	on: 'villainPhaseBegins' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared'
 	/** whose moment: yours, this card's own, or any player's (default) */
 	who?: 'you' | 'self' | 'hero' | 'ally'
 	/** changing form: to which one ("this" = the side with the text) */
@@ -1103,15 +1116,190 @@ export interface Moment {
 	/** defending: against whom, and how it went */
 	from?: string
 	result?: 'noDamage' | 'alive' | 'exact'
+	/** defeats and leaving play: what it happens to, who does it and how */
+	about?: Noun
+	by?: Noun
+	how?: 'attack' | 'thwart' | 'basic' | 'enemyAttack' | 'cons' | 'notCons'
+	exact?: true
 }
+
+/** A card described in a trigger: "you", "an ally you control", "attached minion", "a Sentinel minion", "Ronan the Accuser". */
+export interface Noun {
+	is?: 'you' | 'self' | 'host' | 'identity'
+	kinds?: ('minion' | 'enemy' | 'ally' | 'side' | 'character' | 'friendly' | 'villain' | 'support')[]
+	trait?: string
+	name?: string
+	/** it has this card attached */
+	has?: string
+	mine?: true
+	other?: true
+}
+function nounOf(c: CardData, s: string): Noun | null {
+	const t = s.trim().replace(/^the player who /, '')
+	const me = c.n.toLowerCase()
+	const ident = c.t === 'hero' || c.t === 'alter_ego'
+	let m: RegExpMatchArray | null
+	if (/^(you|your hero|your identity)$/.test(t) || (ident && t === me)) return { is: 'you' }
+	if (/^(this (card|scheme|side scheme|villain|ally|minion)|here)$/.test(t) || t === me) return { is: 'self' }
+	if (/^(the )?attached (enemy|minion|villain|scheme|side scheme|ally|character|card)$/.test(t)) return { is: 'host' }
+	if (/^(a player|an identity)$/.test(t)) return { is: 'identity' }
+	if ((m = t.match(/^(?:the|an) enemy (?:that has (.+) attached|with (.+?)(?: attached)?)$/))) return { has: m[1] ?? m[2] }
+	if (t === 'the villain') return { kinds: ['villain'] }
+	if (t === 'one of your allies') return { kinds: ['ally'], mine: true }
+	if (['hero', 'alter_ego', 'ally', 'event', 'upgrade', 'support', 'resource'].includes(c.t) && NAMES.identities.has(t)) return { is: 'you' }
+	if ((m = t.match(/^(an?|another) (.+?)( you control)?$/))) {
+		const KINDS: Record<string, NonNullable<Noun['kinds']>[number]> = { minion: 'minion', enemy: 'enemy', ally: 'ally', 'side scheme': 'side', character: 'character', support: 'support' }
+		const out: Noun = { kinds: [] }
+		const parts = m[2].split(/ or (?:an? )?/)
+		for (const [i, p] of parts.entries()) {
+			const q = p.match(/^(?:(.+) )?(side scheme|minion|enemy|ally|character|support)$/)
+			if (!q) return null
+			if (q[1] === 'friendly') out.kinds!.push('friendly')
+			else {
+				if (q[1] && (i > 0 || /facedown|play area/.test(q[1]))) return null
+				if (q[1]) out.trait = q[1]
+				out.kinds!.push(KINDS[q[2]])
+			}
+		}
+		if (m[1] === 'another') out.other = true
+		if (m[3]) out.mine = true
+		return out
+	}
+	if (NAMES.villains.has(t) || NAMES.cards.has(t)) return { name: t }
+	return null
+}
+/** Villains whose "would be defeated" only makes sense with the rest of their scenario (their own jobs on the to-do list). */
+const LATER = new Set(['21165b', '32130', '39052', '40168a', '45103b', '50165a', '50166a', '55029a', '55030a', '55031a', '55032a', '60110a', '60110b', '60111a', '60111b'])
+
+/** "When X would be defeated", "After X attacks and defeats Y", "When X leaves play", "When the last threat is removed from here" */
+function defeatMoment(c: CardData, t: string): Moment | null {
+	if (LATER.has(c.c) || /^routed$/i.test(c.n)) return null
+	let m: RegExpMatchArray | null
+	if (/^(when|after) the last threat is removed from (this scheme|here)$/.test(t)) return { on: 'cleared', about: { is: 'self' } }
+	const HOW: Record<string, Moment['how']> = { 'by an enemy attack': 'enemyAttack', 'by consequential damage': 'cons', 'by anything other than consequential damage': 'notCons', 'except by consequential damage': 'notCons' }
+	if ((m = t.match(/^when (.+?) would (?:be defeated|leave play)(?: (by .+))?$/))) {
+		const about = nounOf(c, m[1])
+		if (!about || (m[2] && !HOW[m[2]]) || /upgrade/.test(m[1])) return null
+		return { on: 'falling', about, ...(m[2] ? { how: HOW[m[2]] } : {}) }
+	}
+	if ((m = t.match(/^(when|after) (.+?) is defeated(?: ((?:by|except) .+))?$/))) {
+		const about = nounOf(c, m[2])
+		if (!about || (m[3] && !HOW[m[3]])) return null
+		return { on: m[1] === 'when' ? 'defeat' : 'fell', about, ...(m[3] ? { how: HOW[m[3]] } : {}) }
+	}
+	if ((m = t.match(/^(when|after) (.+?) leaves? play$/)) && !/ activates or$/.test(m[2])) {
+		const about = nounOf(c, m[2])
+		return about && { on: 'leaves', about }
+	}
+	if (/^when you defeat attached enemy or remove the last threat from attached scheme$/.test(t)) return { on: 'defeat', about: { is: 'host' }, by: { is: 'you' } }
+	if ((m = t.match(/^(when|after) (.+?) (?:(attack|thwart)s? and )?(?:(exactly )?defeats?|remove the last threat from) (.+?)( with a basic attack)?$/))) {
+		const by = nounOf(c, m[2])
+		// "remove the last threat from a scheme" also means the main scheme
+		const about: Noun | null = m[5] === 'a scheme' ? { kinds: ['side'] } : nounOf(c, m[5])
+		if (!by || !about) return null
+		const out: Moment = { on: m[1] === 'when' ? 'defeat' : 'fell', about, by }
+		if (m[3]) out.how = m[3] as 'attack'
+		if (m[6]) out.how = 'basic'
+		if (m[4]) out.exact = true
+		return out
+	}
+	return null
+}
+
+/** Effects of "would be defeated … instead", and of cards that are defeated or leave play; null = read it the usual way. */
+function defeatSteps(c: CardData, m: Moment, body: string, names: string[], villainNames: string[]): Step[] | null {
+	const own = c.n.toLowerCase()
+	const a = m.about!
+	const who: Who = a.is === 'you' ? 'hero' : a.is === 'self' ? 'thisCard' : a.is === 'host' ? 'attached' : 'that'
+	const text = body.replace(/\s*\([^)]*\)/g, '').trim()
+	let q: RegExpMatchArray | null
+	if (m.on === 'falling') {
+		if (/holding cell is in play/i.test(text)) {
+			const n = Number(text.match(/hit points to (\d+)/i)?.[1] ?? 10)
+			return [{ k: 'ifInPlay', name: 'holding cell', not: false, steps: [{ k: 'counter', n: -2, who: 'named:holding cell' }, { k: 'setHp', who, n }] }, { k: 'otherwise', steps: [{ k: 'win' }] }]
+		}
+		if (/if odin is attached to this scheme/i.test(text)) return [{ k: 'ifHosting', name: 'odin', steps: [{ k: 'dropAttachments', who: 'villain' }, { k: 'flipVillain' }], no: [] }]
+	}
+	if (/put 1 set-aside Rescued Captive ally into play/i.test(text))
+		return [
+			{ k: 'manual', text: "Put 1 set-aside Rescued Captive ally into play exhausted under any player's control." },
+			{ k: 'choose', options: [{ label: 'Advance to the next stage', steps: [{ k: 'advanceScheme' }] }, { label: 'Stay here: place 3 threat per player here', steps: [{ k: 'threat', n: { per: 3 }, on: 'thisCard' }] }] },
+		]
+	const one = (raw: string): Step[] | null => {
+		const s = raw.trim().replace(/^then,?\s*/i, '').replace(/\.$/, '').replace(/^instead,? |,? instead(?= of|$)/i, '').trim()
+		if (!s) return []
+		if (m.on === 'falling') {
+			if ((q = s.match(/^(?:they )?(?:re)?set .*?hit (?:point dial|points) to (?:(\d+)(\[per_hero\])?|(?:its|his|her) printed hit point value)$/i))) return [{ k: 'setHp', who, n: q[1] ? (q[2] ? { per: Number(q[1]) } : Number(q[1])) : 'printed' }]
+			if (/^restore it to its printed hit point value$/i.test(s)) return [{ k: 'setHp', who, n: 'printed' }]
+			if (/^change (?:(?:him|her|that identity's form) )?to alter-ego(?: form)?$/i.test(s)) return [{ k: 'toAlter', who }]
+			if (/^heal all damage from (it|him|her|them|that minion)$/i.test(s) || s.toLowerCase() === `heal all damage from ${own}`) return [{ k: 'heal', n: 'all', who }]
+			if ((q = s.match(/^heal (\d+) damage from (?:it|him|her)$/i))) return [{ k: 'heal', n: Number(q[1]), who }]
+			if (/^heal that ally until they have 1 hit point remaining$/i.test(s)) return [{ k: 'setHp', who, n: 1 }]
+			if (/^if that card is a treachery, heal all damage from /i.test(s)) return [{ k: 'ifMilled', t: 'treachery', steps: [{ k: 'heal', n: 'all', who }] }]
+			if (/^remove this card from the game$/i.test(s)) return [{ k: 'removeSelf' }]
+			if (/^discard this (card|attachment)$/i.test(s)) return [{ k: 'discardSelf' }]
+			if (/^add (an|1) acceleration token to the main scheme$/i.test(s)) return [{ k: 'accel', n: 1 }]
+			if (/^flip this card$/i.test(s)) return c.t === 'villain' ? [{ k: 'flipVillain' }] : [{ k: 'flipSelf' }]
+			if (/^flip this card and reveal it$/i.test(s)) return [{ k: 'flipSelf' }, { k: 'revealSelf' }]
+		}
+		if (/^return it to its owner's hand( of discarding it| instead of discarding it)?$/i.test(s)) return [{ k: 'thatTo', to: 'hand' }]
+		if (/^put that ally into play from your discard pile$/i.test(s)) return [{ k: 'putThat' }]
+		if (/^deal 1 damage to it$/i.test(s) && /that ally into play/i.test(text)) return [{ k: 'dmg', n: 1, to: 'that' }]
+		if (/^shuffle .+ into (her|his|its) owner's deck$/i.test(s) && a.is === 'self') return [{ k: 'thatTo', to: 'deckShuffle' }]
+		if (/^shuffle it into the encounter deck(?: instead)?(?: of discarding it)?$/i.test(s) && a.is === 'self') return [{ k: 'thatTo', to: 'encShuffle' }]
+		if (/^remove (him|her|it) from the game$/i.test(s) && a.is === 'self') return [{ k: 'removeSelf' }]
+		if (/^add .+ and that side scheme to the victory display$/i.test(s)) return [{ k: 'thatTo', to: 'victory' }, { k: 'removeSelf' }]
+		if (/^deal (?:the first player|each player 1) (?:an |1 |facedown )?encounter card$/i.test(s)) return [/each/i.test(s) ? { k: 'dealEncounter', each: true } : { k: 'dealEncounter', each: false, first: true }]
+		if (/^deal that ally's controller a facedown encounter card$/i.test(s)) return [{ k: 'dealEncounter', each: false }]
+		if (/^advance to stage \d+A$/i.test(s)) return [{ k: 'advanceScheme' }]
+		if (/^flip .+ to (?:her|his) (?:mystic|wounded) side$/i.test(s)) return [{ k: 'flipVillain' }]
+		if ((q = s.match(/^place (\d+) threat on the main scheme in your play area$/i))) return [{ k: 'threat', n: Number(q[1]), on: 'main' }]
+		if (/^resolve the "Special" ability on the Setting environment twice$/i.test(s)) return [1, 2].flatMap(() => effect(s.replace(/ twice$/i, '.'), names, villainNames))
+		if (/^if Portal Through Time is in play, place 2 threat on it$/i.test(s)) return [{ k: 'ifInPlay', name: 'portal through time', not: false, steps: [{ k: 'threat', n: 2, on: 'named:portal through time' }] }]
+		if (/^otherwise, find it and reveal it$/i.test(s)) return [{ k: 'otherwise', steps: [{ k: 'encSearch', what: 'Portal Through Time', then: 'reveal', discard: true }] }]
+		if (/^the players escape and win the game$/i.test(s)) return [{ k: 'win' }]
+		if ((q = s.match(/^place (\d+)(\[per_hero\])? (?!damage|threat|acceleration)\w+ (?:counters?|tokens?) (here|on ((?:(?! and ).)+))$/i)) && (q[2] || !q[4])) return [{ k: 'counter', n: q[2] ? { per: Number(q[1]) } : Number(q[1]), ...(q[4] ? { who: `named:${q[4].toLowerCase().replace(/^the /, '')}` as Who } : {}) }]
+		if ((q = s.match(/^places? (\d+)\[per_hero\] threat here$/i))) return [{ k: 'threat', n: { per: Number(q[1]) }, on: 'thisCard' }]
+		return null
+	}
+	const out: Step[] = []
+	let known = false
+	for (const sent of text.split(/(?<=\.)\s+/)) {
+		const whole = one(sent)
+		if (whole) {
+			known = true
+			out.push(...whole)
+			continue
+		}
+		const bits = sent.split(/, and |, (?!if )| and (?=(?:deal|ready|restore|change|place|places|flip|reveal|discard|remove|add|set|reset|heal)\b)/i)
+		if (bits.length > 1 && !/^(if|choose)\b/i.test(sent)) {
+			const got = bits.map((b) => one(b))
+			if (got.some((x) => x)) {
+				known = true
+				bits.forEach((b, i) => out.push(...(got[i] ?? effect(`${b.trim().replace(/\.$/, '').replace(/,? instead$/i, '')}.`, names, villainNames))))
+				continue
+			}
+		}
+		out.push(...effect(sent, names, villainNames))
+	}
+	return known ? out : null
+}
+
 
 /** Which moment a Response / Interrupt waits for, when the engine announces it (phases, changing form, recovering, defending). */
 export function momentOf(c: CardData, ab: Ability): Moment | null {
+	let m = moments.get(ab)
+	if (m === undefined) moments.set(ab, (m = readMoment(c, ab)))
+	return m
+}
+const moments = new WeakMap<Ability, Moment | null>()
+function readMoment(c: CardData, ab: Ability): Moment | null {
 	if (!/^(response|interrupt|forced)/i.test(ab.timing) || !ab.trigger) return null
 	if (/find touched and set it aside/i.test(ab.text)) return null // Rogue: waits for her own job (attaching Touched)
 	if (c.t === 'event' && /^forced/.test(ab.timing)) return null // "if this card is in your hand"
-	const t = ab.trigger.toLowerCase().replace(/\[\[|\]\]/g, '').replace(/\s*\([^)]*\)/g, '').trim()
+	const t = ab.trigger.toLowerCase().replace(/\[\[|\]\]/g, '').replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim()
 	let m: RegExpMatchArray | null
+	if (/defeat|leaves? play|last threat/.test(t) && !/is not defeated/.test(t)) return defeatMoment(c, t)
 	if (/^(when|after) the villain phase begins$/.test(t)) return { on: 'villainPhaseBegins' }
 	if (/^after (resolving )?step (one|1) of the villain phase$/.test(t)) return { on: 'stepOneDone' }
 	if (c.t === 'main_scheme' && /^after placing threat here during step one of the villain phase$/.test(t)) return { on: 'stepOneDone' }
@@ -1240,7 +1428,14 @@ export function parse(c: CardData, alterName?: string): Parsed {
 				if (['ally', 'support'].includes(c.t) && /counters? from (him|her)\b/i.test(arrow[0])) for (const q of ab.cost) if (q.k === 'counter') delete q.hero
 				body = arrow.slice(1).join('→')
 			}
-			ab.steps = effect(body, names, villainNames)
+			// "After Tigra attacks and defeats a minion, heal 1 damage from her": her = Tigra
+			if (ab.trigger && ['ally', 'hero', 'alter_ego', 'upgrade'].includes(c.t)) {
+				const tr = ab.trigger.toLowerCase()
+				const self = c.t === 'upgrade' ? ([...NAMES.identities].some((n) => new RegExp(`\\b${n.replace(/[^\w ]/g, '.')}\\b`).test(`${tr} ${body.toLowerCase()}`)) ? 'your hero' : '') : ident ? 'your hero' : tr.includes(c.n.toLowerCase()) ? c.n : ''
+				if (self && !/villain|minion engaged/i.test(body)) body = body.replace(/\b(ready|damage from|exhaust) (him|her)(?=[.,;]|$)/gi, `$1 ${self}`)
+			}
+			const dm = /defeat|leaves? play|last threat/i.test(ab.trigger ?? '') ? momentOf(c, ab) : null
+			ab.steps = (dm?.about && defeatSteps(c, dm, body, names, villainNames)) || effect(body, names, villainNames)
 			out.abilities.push(ab)
 			continue
 		}
