@@ -137,13 +137,18 @@ export type Step =
 	| { k: 'setHp'; who: Who; n: Num | 'printed' }
 	| { k: 'toAlter'; who: Who }
 	/** the card the trigger is about goes somewhere else than the discard pile */
-	| { k: 'thatTo'; to: 'hand' | 'deckShuffle' | 'encShuffle' | 'victory' }
+	| { k: 'thatTo'; to: 'hand' | 'deckShuffle' | 'encShuffle' | 'victory' | 'discard' }
 	| { k: 'ifMilled'; t: string; steps: Step[] }
 	| { k: 'flipVillain' }
 	/** this card's "When Revealed" (after it turned over) */
 	| { k: 'revealSelf' }
 	| { k: 'ifHosting'; name: string; steps: Step[]; no: Step[] }
 	| { k: 'dropAttachments'; who: Who }
+	/** during an attack / thwart / defense: more damage, threat or DEF for this use only */
+	| { k: 'powerPlus'; n: Num }
+	| { k: 'powerCons'; n: Num | 'none' }
+	/** once the attack / thwart is over (if it removed all threat, dealt damage or defeated its target) */
+	| { k: 'powerEnd'; if?: 'cleared' | 'hurt' | 'killed'; steps: Step[] }
 	| { k: 'manual'; text: string }
 
 export type Timing =
@@ -327,6 +332,15 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		.trim()
 	if (!s) return []
 	let m: RegExpMatchArray | null
+	// what powerBody() already understood
+	if ((m = s.match(/^⟪plus (-?\d+)(?:\|(.+))?⟫$/))) return [{ k: 'powerPlus', n: m[2] ? eachNum(m[2], Number(m[1]))! : Number(m[1]) }]
+	if ((m = s.match(/^⟪cons (none|-?\d+)(?:\|(.+))?⟫$/))) return [{ k: 'powerCons', n: m[1] === 'none' ? 'none' : m[2] ? eachNum(m[2], Number(m[1]))! : Number(m[1]) }]
+	if ((m = s.match(/^⟪hand⟫(.+)$/))) return [{ k: 'manual', text: m[1] }]
+	if ((m = s.match(/^⟪end ?(cleared|hurt|killed)?⟫(.+)$/))) {
+		const st = /^discard that ally$/i.test(m[2]) ? [{ k: 'thatTo', to: 'discard' } as Step] : sentence(m[2], names, villainNames)
+		return st && st.length ? [{ k: 'powerEnd', ...(m[1] ? { if: m[1] as 'cleared' } : {}), steps: st }] : null
+	}
+	if (/^return that event to your hand$/i.test(s)) return [{ k: 'thatTo', to: 'hand' }]
 	// setup: "Put The Champion environment card and The Challengers environment card into play, each with its … side faceup"
 	if ((m = s.match(/^put the (.+?) environment(?: card)?(?: and the (.+?) environment(?: card)?)? into play(, (?:each with its )?\[?\[?[\w ]+\]?\]? side faceup)?$/i)) && (m[2] || m[3]))
 		return [m[1], m[2]].filter(Boolean).map((what): Step => ({ k: 'encSearch', what, then: 'play', discard: false }))
@@ -1007,7 +1021,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 				if (ar.length > 1) {
 					const cost = ar[0].trim()
 					const sp = spendOf(cost)
-					const pre: Step[] = /^exhaust /i.test(cost) ? [{ k: 'exhaustHeroCost' }] : sp ? [sp] : [{ k: 'manual', text: cost }]
+					const pre: Step[] = cost.toLowerCase() === `exhaust ${names[2]?.toLowerCase()}` && names[0] === '\u0000' ? [{ k: 'exhaust', who: 'thisCard' }] : /^exhaust /i.test(cost) ? [{ k: 'exhaustHeroCost' }] : sp ? [sp] : [{ k: 'manual', text: cost }]
 					return { label: o.replace(/\.$/, ''), steps: [...pre, ...effect(ar.slice(1).join('→'), names, villainNames)] }
 				}
 				return { label: o.replace(/\.$/, ''), steps: effect(o, names, villainNames) }
@@ -1107,7 +1121,7 @@ function windowOf(trigger: string): Window | undefined {
 
 /** A moment in the game that triggers an ability; the engine's emit() announces the same ones. */
 export interface Moment {
-	on: 'villainPhaseBegins' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared'
+	on: 'villainPhaseBegins' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent'
 	/** whose moment: yours, this card's own, or any player's (default) */
 	who?: 'you' | 'self' | 'hero' | 'ally'
 	/** changing form: to which one ("this" = the side with the text) */
@@ -1121,6 +1135,25 @@ export interface Moment {
 	by?: Noun
 	how?: 'attack' | 'thwart' | 'basic' | 'enemyAttack' | 'cons' | 'notCons'
 	exact?: true
+	/** your side attacks, thwarts or defends (using / used), or plays such an event (playing / playedEvent) */
+	power?: PowerMoment
+}
+export type Act = 'attack' | 'thwart' | 'defend' | 'recover'
+export interface PowerMoment {
+	acts: Act[]
+	actor?: Noun
+	target?: Noun
+	/** only basic powers */
+	basic?: true
+	/** the target is unique, confused, not Elite, or has an upgrade */
+	cond?: 'unique' | 'confused' | 'upgrade' | 'nonelite'
+	result?: 'hurt' | 'cleared'
+	/** an attack with this keyword (any: some keyword) */
+	kw?: 'ranged' | 'any'
+	/** "when you would attack … instead": the attack doesn't happen */
+	instead?: true
+	/** events of this aspect */
+	aspect?: string
 }
 
 /** A card described in a trigger: "you", "an ally you control", "attached minion", "a Sentinel minion", "Ronan the Accuser". */
@@ -1168,6 +1201,129 @@ function nounOf(c: CardData, s: string): Noun | null {
 	if (NAMES.villains.has(t) || NAMES.cards.has(t)) return { name: t }
 	return null
 }
+const actOf = (w: string): Act => (/^attack/.test(w) ? 'attack' : /^thwart/.test(w) ? 'thwart' : 'defend')
+/** "After you attack or thwart", "When Groot makes a basic attack", "After Nova uses a basic power", "After you play an Attack event"… */
+function powerMoment(c: CardData, t0: string): Moment | null {
+	const t = t0.replace('sp/dr', 'sp//dr').replace(/ in (solid|phased) mass form$/, '').replace(/ (?:to make|performs?) /, ' makes ').replace(/ makes a basic (thwart|attack) or (?:a )?basic (thwart|attack)(?: action)?$/, ' makes a basic $1 or $2')
+	let m: RegExpMatchArray | null
+	const when = /^when/.test(t) || /^after you exhaust your hero to /.test(t0)
+	if ((m = t.match(/^(?:when|after) you play an? (?:(aggression|justice|leadership|protection) )?((?:attack|thwart|defense)(?: or (?:attack|thwart|defense))*) event$/)))
+		return { on: when ? 'playing' : 'playedEvent', power: { acts: m[2].split(' or ').map(actOf), actor: { is: 'you' }, ...(m[1] ? { aspect: m[1] } : {}) } }
+	const on = when ? 'using' : 'used'
+	const out: PowerMoment = { acts: [] }
+	let who: string
+	let target = ''
+	if ((m = t.match(/^(?:when|after) you use one of (.+?)['’]s? basic powers$/)) || (m = t.match(/^(?:when|after) (.+?) uses? a basic (?:hero )?power$/))) {
+		who = m[1]
+		out.acts = ['attack', 'thwart', 'defend', 'recover']
+		out.basic = true
+	} else if ((m = t.match(/^(?:when|after) (.+?) (?:exhausts? your hero )?makes? an? basic ((?:attack|thwart|defense)(?: or (?:attack|thwart|defense))*)(?: against (.+?))?(?: and damages (.+))?$/))) {
+		who = m[1].replace(/ exhausts? your hero$/, '')
+		out.acts = m[2].split(' or ').map(actOf)
+		out.basic = true
+		target = m[4] ?? m[3] ?? ''
+		if (m[4]) out.result = 'hurt'
+	} else if ((m = t.match(/^(?:when|after) (.+?) makes? an? (ranged )?attack(?: that has a (keyword))?$/))) {
+		who = m[1]
+		out.acts = ['attack']
+		if (m[2] || m[3]) out.kw = m[2] ? 'ranged' : 'any'
+	} else if ((m = t.match(/^(?:when|after) (.+?) (would )?((?:attack|thwart|defend)s?(?: or (?:attack|thwart|defend)s?)*)(?: and (damages?|removes all threat from|removes threat from))?(?: (.+))?$/))) {
+		who = m[1]
+		out.acts = m[3].split(' or ').map(actOf)
+		if (m[2]) out.instead = true
+		if (m[4]) out.result = m[4] === 'removes all threat from' ? 'cleared' : 'hurt'
+		target = m[5] ?? ''
+	} else return null
+	// who does it: always somebody on the players' side
+	if (/attached (enemy|minion|villain)/.test(who) || (c.f === 'encounter' && /attached character/.test(who))) return null
+	if (who === 'a hero') out.actor = { is: 'identity' }
+	else if (who === 'you or an ally you control') out.actor = { kinds: ['friendly'], mine: true }
+	else if (who === 'attached hero') out.actor = { is: 'host' }
+	else out.actor = nounOf(c, who.replace(/^an? friendly (.+) character$/, 'a $1 character')) ?? undefined
+	const a = out.actor
+	if (!a || a.has || a.kinds?.some((k) => ['enemy', 'minion', 'villain', 'side', 'support'].includes(k)) || (a.is === 'self' && c.t !== 'ally') || (a.name && (c.f === 'encounter' || NAMES.villains.has(a.name)))) return null
+	if (target) {
+		let w = target
+		const cut = (re: RegExp, k: PowerMoment['cond'], by = ' ') => {
+			if (re.test(w)) {
+				w = w.replace(re, by).trim()
+				out.cond = k
+			}
+		}
+		cut(/ unique (?=enemy)/, 'unique')
+		cut(/ confused (?=enemy)/, 'confused')
+		cut(/ non-elite (?=minion)/, 'nonelite')
+		cut(/ with an upgrade attached$/, 'upgrade', '')
+		w = w.replace(/^a enemy$/, 'an enemy').replace(/ engaged with a player$/, '')
+		if (w !== 'a scheme') {
+			const n = nounOf(c, w)
+			if (!n || n.is === 'you') return null
+			out.target = n
+		}
+	}
+	return { on, power: out }
+}
+
+/** "for each boost icon discarded this way", "for each Gift card you control": only counts the engine really knows */
+function eachNum(what: string, mul: number): Num | null {
+	const w = what.toLowerCase().replace(/\s*\(?\[boost\]\)?/g, '').replace(/\s+/g, ' ').trim()
+	const m = w.match(/^(boost|resource) icons? discarded this way$/) ?? w.match(/^(card)s? discarded this way$/)
+	if (m) return { expr: `milled:${m[1]}`, mul }
+	if (w === "that card's printed cost" || w === 'your atk') return { expr: w, mul }
+	if (/^[\w.-]+ (card|upgrade|support|ally)s? you control$/.test(w)) return { mul, count: w }
+	return null
+}
+
+/** Rewrites what a card does to the attack / thwart that triggered it ("+2 ATK for that attack", "that attack deals 1 additional damage"). */
+function powerBody(m: Moment, body: string): string {
+	let b = body
+		// Rapid Growth, Havok, Leading Blow, Rictor: the same things, said another way
+		.replace(/ and get (\+\d+) to that power for this use/gi, '. You get $1 to that power for this use')
+		.replace(/(For each [^,.]+, )(\S[^,.]*? gets \+\d+ ATK for this attack) and takes (\+\d+ consequential damage)(?: \(\[cost\]\))?/gi, '$1$2. $1it takes $3 from this attack')
+		.replace(/reduce your hero's ATK for that attack by the number of printed boost icons on that card/gi, '⟪plus -1|boost icon discarded this way⟫')
+		.replace(/(Deal \d+ damage to each minion engaged with you) for each resource on the discarded card/g, (_w, x) => `For each resource icon discarded this way, ${x.toLowerCase()}`)
+	if (m.power!.actor?.is === 'self') b = b.replace(/(counters?) (on|from) (?:him|her)\b/gi, '$1 $2 this card')
+	if (m.power!.acts.includes('attack') && !m.power!.acts.includes('defend')) b = b.replace(/\b(stun|confuse) it\b/gi, '$1 that enemy').replace(/(\d+ damage) to it\b/gi, '$1 to that enemy').replace(/(counters?) on it\b/gi, '$1 on that enemy')
+	// one sentence at a time, keeping the line breaks of lists
+	return b
+		.split(/((?<=\.)\s+|\n+)/)
+		.map((x, i) => (i % 2 ? x : powerSentence(x)))
+		.join('')
+}
+function powerSentence(s: string): string {
+	const A = String.raw`(?:(?! and )[^\s.,•→⟫—\]])(?:(?! and )[^.,•→⟫—\]\n]){0,44}?`
+	const USE = '(?:that|this) (?:attack|thwart|defense|use|action)'
+	const N = String.raw`([+–−-]\d+)`
+	const COST = String.raw`consequential damage(?: \(\[cost\]\))? (?:after|for|from) (?:this|that) (?:attack|thwart|use)`
+	const num = (n: string) => Number(n.replace(/[–−]/, '-'))
+	const tok = (whole: string, n: string, each?: string, k = 'plus') => (each && !eachNum(each, 1) ? whole : `⟪${k} ${num(n)}${each ? `|${each.trim()}` : ''}⟫`)
+	const re = (x: string) => new RegExp(x, 'gi')
+	const byHand = (x: string) => `⟪hand⟫${x.trim()}`
+	if (/^for each /i.test(s)) {
+		const t = s
+			.replace(re(`^For each ([^,.]+), ${A} gets? ${N} (?:(?:ATK|THW) for ${USE}|to that power for this use)`), (w, e, n) => tok(w, n, e))
+			.replace(re(`^For each ([^,.]+), ${A} takes ${N} ${COST}`), (w, e, n) => tok(w, n, e, 'cons'))
+		return t !== s || !/\bgets? [+–−-]/i.test(s) ? t : byHand(s)
+	}
+	const t = s
+		.replace(re(String.raw`(?:this|that) (?:attack|thwart) (?:deals|removes) (\d+) additional (?:damage|threat)(?: to that enemy)?(?: for each ([^.,]+))?`), (w, n, e) => tok(w, n, e))
+		.replace(/increase the amount of (?:damage|threat) (?:that|this) (?:event|attack|thwart) (?:deals|removes)(?: to that enemy)? by (\d+)(?= and|[.,]|$)/gi, '⟪plus $1⟫')
+		.replace(/increase the amount of damage that event deals by its printed cost/gi, "⟪plus 1|that card's printed cost⟫")
+		.replace(re(String.raw`${A} gets? \+X (?:THW|ATK) for (?:that|this) (?:attack|thwart), where X is equal to (?:her|his|your) ATK`), '⟪plus 1|your ATK⟫')
+		.replace(re(String.raw`${A} gets? ${N} (?:THW and \+\d+ ATK|ATK|THW|DEF) for ${USE}(?: for each ([^.,(]+))?(?=[.,]| and|$)`), (w, n, e) => tok(w, n, e))
+		.replace(re(`${A} gets? ${N} to that (?:basic )?power for this use(?: for each ([^.,(]+))?(?=[.,]| and|$)`), (w, n, e) => tok(w, n, e))
+		.replace(/you get \+(\d+) DEF(?=[.,]|$)/gi, '⟪plus $1⟫')
+		.replace(/that ally does not take consequential damage for (?:this|that) (?:use|attack|thwart)/gi, '⟪cons none⟫')
+		.replace(re(`${A} takes? ${N} ${COST}`), (w, n) => tok(w, n, undefined, 'cons'))
+		.replace(/^After (?:that|this) (?:attack|thwart|use) resolves, /i, '⟪end⟫')
+		.replace(/^After that thwart ends, if your hero removed all threat from a scheme that way, /i, '⟪end cleared⟫')
+		.replace(/^If (?:this|that) (?:attack|thwart) (?:defeats|defeated) (?:that enemy|attached scheme), /i, '⟪end killed⟫')
+		.replace(/^If that attack still deals damage, /i, '⟪end hurt⟫')
+		.replace(/(⟪(?:plus|cons)[^⟫]*⟫) and (?:this attack |that attack )?gains? /g, '$1. This attack gains ')
+	// whatever else it does to this attack is done by hand, never guessed
+	return /\bgets? [+–−-](?:\d|X)/.test(t) && /(?:that|this) (?:attack|thwart|use|action)/i.test(t) ? byHand(s) : t
+}
+
 /** Villains whose "would be defeated" only makes sense with the rest of their scenario (their own jobs on the to-do list). */
 const LATER = new Set(['21165b', '32130', '39052', '40168a', '45103b', '50165a', '50166a', '55029a', '55030a', '55031a', '55032a', '60110a', '60110b', '60111a', '60111b'])
 
@@ -1326,7 +1482,7 @@ function readMoment(c: CardData, ab: Ability): Moment | null {
 		const own = c.t === 'ally' && m[2] === me
 		const who = own ? ('self' as const) : /^(you|your hero)$/.test(m[2]) || NAMES.identities.has(m[2]) ? ('you' as const) : m[2] === 'a hero' ? ('hero' as const) : m[2] === 'an ally' ? ('ally' as const) : undefined
 		const tr = m[2].match(/^an? ([\w.-]+) character$/)
-		if (!who && !tr) return null
+		if (!who && !tr) return powerMoment(c, t)
 		const out: Moment = { on: m[1] === 'when' ? 'defending' : 'defended' }
 		if (who) out.who = who
 		if (tr && tr[1] !== 'friendly') out.trait = tr[1]
@@ -1335,7 +1491,7 @@ function readMoment(c: CardData, ab: Ability): Moment | null {
 		if (m[3]) out.result = 'exact'
 		return out
 	}
-	return null
+	return powerMoment(c, t)
 }
 
 function costs(s: string, names: string[]): Cost[] {
@@ -1413,6 +1569,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			}
 			body = body.replace(/\(max \d+ per [^)]*\)/i, '').trim()
 			if (/^(response|interrupt|forcedResponse|forcedInterrupt)$/.test(timing)) {
+				// commas inside the trigger would cut it short
+				body = body
+					.replace(/^([^→]*?basic powers?)\s*\((?:THW|ATK|DEF)[^)]*\)/, '$1')
+					.replace(/^((?:when|after) you )thwart, attack, or defend,/i, '$1thwart or attack or defend,')
+					.replace(/^(after you play an )attack, thwart, or defense event,/i, '$1attack or thwart or defense event,')
 				const tr = (body.match(/^((?:when|after|at the (?:start|end) of)[^,]+),\s*([\s\S]*)$/i) ?? body.match(/^((?:when|after)[^,→]+and takes? no damage)\s*(→[\s\S]*)$/i))
 				if (tr) {
 					ab.trigger = tr[1]
@@ -1434,8 +1595,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 				const self = c.t === 'upgrade' ? ([...NAMES.identities].some((n) => new RegExp(`\\b${n.replace(/[^\w ]/g, '.')}\\b`).test(`${tr} ${body.toLowerCase()}`)) ? 'your hero' : '') : ident ? 'your hero' : tr.includes(c.n.toLowerCase()) ? c.n : ''
 				if (self && !/villain|minion engaged/i.test(body)) body = body.replace(/\b(ready|damage from|exhaust) (him|her)(?=[.,;]|$)/gi, `$1 ${self}`)
 			}
-			const dm = /defeat|leaves? play|last threat/i.test(ab.trigger ?? '') ? momentOf(c, ab) : null
-			ab.steps = (dm?.about && defeatSteps(c, dm, body, names, villainNames)) || effect(body, names, villainNames)
+			const mo = ab.trigger ? momentOf(c, ab) : null
+			if (mo?.power) body = powerBody(mo, body)
+			const dm = mo?.about ? mo : null
+			ab.steps = (dm && defeatSteps(c, dm, body, names, villainNames)) || effect(body, names, villainNames)
+			for (const st of ab.steps) if (st.k === 'choose') for (const o of st.options) o.label = o.label.replace(/⟪plus (-?\d+)[^⟫]*⟫/g, (_w, n) => `${Number(n) > 0 ? '+' : ''}${n} for this use`).replace(/⟪[^⟫]*⟫/g, '')
 			out.abilities.push(ab)
 			continue
 		}

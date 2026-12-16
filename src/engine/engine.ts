@@ -3,8 +3,8 @@
 // Effects run as jobs in g.jobs (a stack); a job that needs a decision pushes a Prompt to g.queue
 // and stops. Answering the prompt (intent 'answer') resumes the job.
 import { card, CARDS, has, heroes, scenarioById, setCards, type CardData } from '../data/data'
-import { effect, momentOf, NAMES, parse, type Ability, type Moment, type Noun, type Step, type Who, type Window } from './text'
-import type { Area, Ctx, Ev, Game, Inst, Intent, Job, Player, Prompt, Zone } from './types'
+import { effect, momentOf, NAMES, parse, type Ability, type Moment, type Noun, type PowerMoment, type Step, type Who, type Window } from './text'
+import type { Area, Ctx, Ev, Game, Inst, Intent, Job, Player, PowerJob, Prompt, Zone } from './types'
 
 export * from './types'
 
@@ -125,6 +125,7 @@ export function countOf(g: Game, area: number, p: number, what: string, src = -1
 		return host.reduce((a, u) => a + (g.insts[u]?.ctr ?? 0), 0)
 	}
 	if (/^boost icons? on (?:the discarded card|that card)$/.test(w)) return 0
+	if (/^different resource types? used to pay for that event$/.test(w)) return new Set(g.paid ?? '').size
 	const mine = /engaged with you|you control|in your/i.test(w)
 	const m = w.match(/^(?:(.+?) )?(minion|enemy|enemies|villain|ally|allies|upgrade|support|character|side scheme|scheme|player|hero|card)s?\b/)
 	if (!m) return 0
@@ -665,6 +666,11 @@ function step(g: Game, j: Job): boolean {
 			return stepTurnEnd(g, j)
 		case 'event':
 			return stepEvent(g, j)
+		case 'power':
+			return stepPower(g, j)
+		case 'say':
+			emit(g, j.ev)
+			return true
 		case 'discardDown':
 			return true
 		default:
@@ -739,6 +745,8 @@ function stepVillainPhase(g: Game, j: Extract<Job, { k: 'villainPhase' }>): bool
 function activation(g: Game, area: number, enemy: number, target: number, mode: 'attack' | 'scheme'): Job {
 	return { k: 'activate', area, enemy, target, mode, step: 0, boosts: [], extra: 0, gains: [], prevent: null }
 }
+
+const defense = (j: Extract<Job, { k: 'activate' }>, on: 'using' | 'used'): Ev => ({ on, area: j.area, player: j.target, card: j.defender, acts: ['defend'], basic: true, targets: [j.enemy] })
 
 function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 	const e = g.insts[j.enemy]
@@ -842,7 +850,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 	}
 	if (j.step === 2 && !(j as { told?: boolean }).told) {
 		;(j as { told?: boolean }).told = true
-		if (j.mode === 'attack' && j.defender !== undefined && g.insts[j.defender] && emit(g, { on: 'defending', area: j.area, player: j.target, card: j.defender, attacker: j.enemy })) return false
+		if (j.mode === 'attack' && j.defender !== undefined && g.insts[j.defender] && [emit(g, { on: 'defending', area: j.area, player: j.target, card: j.defender, attacker: j.enemy }), I(g, j.defender).zone === 'identity' && emit(g, defense(j, 'using'))].some(Boolean)) return false
 	}
 	if (j.step === 2) {
 		j.step = 3
@@ -938,6 +946,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		j.step = 6
 		if (j.mode === 'attack') {
 			const d = j.defender
+			if (d !== undefined && g.insts[d]?.zone === 'identity') emit(g, defense(j, 'used'))
 			if (d !== undefined && g.insts[d]) emit(g, { on: 'defended', area: j.area, player: j.target, card: d, attacker: j.enemy, dealt: j.dealt ?? 0, exact: j.exact })
 			if (!j.dealt) for (const a of j.after ?? []) pushSteps(g, a.steps, a.ctx)
 		}
@@ -1483,9 +1492,30 @@ function holder(g: Game, x: Inst, depth = 0): number {
 	return x.zone === 'play' || x.zone === 'engaged' ? x.ctrl : -1
 }
 
+/** The attacked enemy (or scheme) this trigger is about. */
+function targetOf(g: Game, x: Inst, w: PowerMoment, ev: Ev): number | undefined {
+	return ev.targets?.find((u) => {
+		const t = g.insts[u]
+		if (!t || (w.target && !nounFits(g, x, w.target, u))) return false
+		if (w.cond === 'unique') return !t.facedown && !!(card(t.code) as { u?: unknown }).u
+		if (w.cond === 'confused') return t.conf > 0
+		if (w.cond === 'nonelite') return !/elite/i.test(card(t.code).tr ?? '')
+		if (w.cond === 'upgrade') return attachments(g, u).some((a) => card(a.code).t === 'upgrade')
+		return true
+	})
+}
+
 function momentFits(g: Game, x: Inst, m: Moment, ev: Ev): boolean {
 	if (m.on !== ev.on) return false
 	const h = holder(g, x)
+	if (m.power) {
+		const w = m.power
+		if (!ev.acts?.some((a) => w.acts.includes(a)) || (w.basic && !ev.basic) || (w.actor && !nounFits(g, x, w.actor, ev.card))) return false
+		if (w.aspect && C(g, ev.card!).f !== w.aspect) return false
+		if ((w.result === 'hurt' && !ev.hurt) || (w.result === 'cleared' && !ev.cleared)) return false
+		if (w.kw && !(w.kw === 'any' ? ev.gains?.length : ev.gains?.includes(w.kw))) return false
+		return (!w.target && !w.cond) || targetOf(g, x, w, ev) !== undefined
+	}
 	const about = ev.card !== undefined ? g.insts[ev.card] : undefined
 	if (m.about) {
 		if (!nounFits(g, x, m.about, ev.card)) return false
@@ -1566,19 +1596,161 @@ function useOnEvent(g: Game, p: number, ev: Ev, uid: number, k: number) {
 	}
 	// "that enemy" is the attacker, "ready that ally" the defender
 	const about = ev.attacker === undefined || /\bthat (ally|character|hero|identity)\b/i.test(ab.text.replace(/\bthat (ally|character|hero|identity) took\b/gi, '')) ? ev.card : ev.attacker
+	const m = momentOf(c, ab)
+	const foe = m?.power && ev.acts && ev.on !== 'playing' && ev.on !== 'playedEvent' ? (targetOf(g, x, m.power, ev) ?? ev.targets?.[0] ?? ev.card) : undefined
+	const that = foe === undefined || /\bthat (ally|character)\b/i.test(ab.text) ? about : foe
+	if (m?.power?.instead) {
+		const pj = powerJob(g)
+		if (pj) pj.cancelled = true
+	}
+	// costs that are steps of their own
+	const paid = ab.cost.flatMap((q): Step[] => {
+		if (q.k !== 'other' || !m?.power) return []
+		if (/^discard the top card of your deck$/i.test(q.text)) return [{ k: 'mill', n: 1 }]
+		if (/^discard the top card of the encounter deck$/i.test(q.text)) return [{ k: 'encMill', n: 1 }]
+		const pick = q.text.match(/^choose an? (enemy|scheme)$/i)
+		return pick ? [{ k: 'pick', who: pick[1].toLowerCase() as Who }] : []
+	})
 	// costs the game can't take by itself are asked for, never skipped
-	const owed = ab.cost.filter((q): q is { k: 'other'; text: string } => q.k === 'other' && !/^exhaust (?:a|an|1) |^choose a player$|^remove this card from the game$|^choose a friendly \w+ character$/i.test(q.text))
-	const steps: Step[] = [...owed.map((q): Step => ({ k: 'manual', text: `First: ${q.text}.` })), ...(ab.cost.some((q) => q.k === 'other' && /^choose a friendly \w+ character$/i.test(q.text)) ? [{ k: 'pick', who: 'character' } as Step] : []), ...(ab.cost.some((q) => q.k === 'other' && /^choose a player$/i.test(q.text)) ? [{ k: 'choosePlayer' } as Step] : []), ...howItWent(g, x, ev, ab.steps)]
-	const job: Job & { attack?: boolean } = { k: 'steps', steps, ctx: { area: ev.area, player: p, src: uid, that: about, attack: ev.attacker, how: howOf(ab) }, i: 0 }
-	if (ab.tag === 'attack') job.attack = true
-	g.jobs.push(job)
+	const owed = ab.cost.filter((q): q is { k: 'other'; text: string } => q.k === 'other' && !(m?.power && /^(discard the top card of (your|the encounter) deck|choose an? (enemy|scheme))$/i.test(q.text)) && !/^exhaust (?:a|an|1) |^choose a player$|^remove this card from the game$|^choose a friendly \w+ character$/i.test(q.text))
+	const steps: Step[] = [...owed.map((q): Step => ({ k: 'manual', text: `First: ${q.text}.` })), ...(ab.cost.some((q) => q.k === 'other' && /^choose a friendly \w+ character$/i.test(q.text)) ? [{ k: 'pick', who: 'character' } as Step] : []), ...(ab.cost.some((q) => q.k === 'other' && /^choose a player$/i.test(q.text)) ? [{ k: 'choosePlayer' } as Step] : []), ...paid, ...howItWent(g, x, ev, foe !== undefined && owed.some((q) => /^choose /i.test(q.text)) ? [{ k: 'manual', text: ab.text.split('→').pop()!.trim() }] : ab.steps)]
+	resolve(g, ab, steps, { area: ev.area, player: p, src: uid, that, attack: ev.attacker, ...(foe !== undefined ? { foe: that } : {}) }, undefined, c.t === 'event')
 }
 
 const howOf = (ab: Ability): Ctx['how'] => (/attack/.test(ab.tag ?? '') ? 'attack' : /thwart/.test(ab.tag ?? '') ? 'thwart' : undefined)
 
+// ───────── your side attacks and thwarts ─────────
+
+const powerJob = (g: Game, id?: number) => [...g.jobs].reverse().find((x): x is PowerJob => x.k === 'power' && (id === undefined || x.id === id))
+/** the attack, thwart or activation going on right now: the innermost one */
+const current = (g: Game) => [...g.jobs].reverse().find((x): x is PowerJob | Extract<Job, { k: 'activate' }> => x.k === 'power' || x.k === 'activate')
+
+function power(g: Game, j: Pick<PowerJob, 'area' | 'player' | 'uid' | 'mode' | 'ctx'> & Partial<PowerJob>): PowerJob {
+	const steps = j.steps ?? []
+	const gains = [...steps.flatMap((s) => (s.k === 'attackGains' ? [s.kw as string] : [])), ...(j.mode === 'attack' ? ['overkill', 'piercing', 'ranged'].filter((k) => kw(g, j.uid, k)) : [])]
+	const job: PowerJob = { k: 'power', id: g.next++, step: 0, targets: [], plus: 0, gains, alive: [], dealt: 0, cons: 0, after: [], ...j }
+	g.jobs.push(job)
+	return job
+}
+
+/** Resolve an ability or event. "(attack)" and "(thwart)" ones are your hero's (or that ally's) attack or thwart. */
+function resolve(g: Game, ab: Ability, steps: Step[], ctx: Ctx, pick?: number, event = false) {
+	const how = howOf(ab)
+	const p = ctx.player
+	const x = I(g, ctx.src)
+	const acts = (['attack', 'thwart', 'defend'] as const).filter((a) => (ab.tag ?? '').includes(a === 'defend' ? 'defense' : a))
+	const ev = { area: ctx.area, player: p, card: ctx.src, acts }
+	if (event && acts.length) g.jobs.push({ k: 'say', ev: { on: 'playedEvent', ...ev } })
+	if (how === 'attack' || how === 'thwart') power(g, { area: ctx.area, player: p, uid: x.zone === 'play' && card(x.code).t === 'ally' ? x.uid : g.players[p].ident, mode: how, steps, ctx: { ...ctx, how }, pick, label: ab.tag === 'attack' })
+	else g.jobs.push({ k: 'steps', steps, ctx, i: 0, pick })
+	if (event && acts.length) emit(g, { on: 'playing', ...ev })
+}
+
+/** One enemy takes the damage of an attack: piercing, overkill, and what responses will want to know. */
+function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
+	const x = I(g, t)
+	if (pj.gains.includes('piercing')) x.tough = 0
+	const left = Math.max(0, stat(g, t, 'hp') - x.dmg)
+	const minion = x.zone === 'engaged'
+	const dealt = damage(g, t, n, ctx)
+	const dead = !!g.insts[t] && x.dmg >= stat(g, t, 'hp')
+	if (!pj.targets.includes(t)) pj.targets.push(t)
+	pj.dealt += dealt
+	pj.alive = pj.alive.filter((u) => u !== t)
+	if (dead) pj.killed = true
+	else pj.alive.push(t)
+	if (minion && dead && dealt > left && pj.gains.includes('overkill')) {
+		damage(g, g.areas[pj.area].villain, dealt - left, ctx)
+		log(g, `Overkill: ${dealt - left} damage to ${nameOf(g, g.areas[pj.area].villain)}.`, pj.player)
+	}
+	return dealt
+}
+function liftThreat(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
+	const k = removeThreat(g, t, n, ctx)
+	if (!pj.targets.includes(t)) pj.targets.push(t)
+	pj.dealt += k
+	if (k && g.insts[t] && g.insts[t].thr <= 0) pj.cleared = pj.killed = true
+	return k
+}
+
+/** "When … attacks" → the attack → retaliate → "After … attacks" → consequential damage. */
+function stepPower(g: Game, j: PowerJob): boolean {
+	const a = g.insts[j.uid]
+	const p = j.player
+	if (g.players[p].out) return true
+	const who = a?.zone === 'identity' ? heroName(g, p) : a ? nameOf(g, j.uid) : ''
+	const ev = { area: j.area, player: p, card: j.uid, acts: [j.mode], basic: j.basic, gains: j.gains }
+	if (j.step === 0) {
+		if (!a) return true
+		const s = j.mode === 'attack' ? 'stun' : 'conf'
+		if (a[s]) {
+			a[s]--
+			log(g, j.mode === 'attack' ? `${who} is stunned: the stun is removed instead of attacking.` : `${who} is confused: the confusion is removed instead of thwarting.`, p)
+			return true
+		}
+		j.step = 1
+		emit(g, { on: 'using', ...ev, targets: j.pick !== undefined ? [j.pick] : [] })
+		return false
+	}
+	if (j.step === 1) {
+		if (j.cancelled) {
+			log(g, `${who}'s ${j.mode} doesn't happen.`, p)
+			return true
+		}
+		j.step = 2
+		if (j.steps) {
+			const job: Job & { attack?: boolean } = { k: 'steps', steps: j.steps, ctx: { ...j.ctx, own: j.id }, i: 0, pick: j.pick }
+			if (j.label) job.attack = true
+			g.jobs.push(job)
+			return false
+		}
+		const t = j.pick!
+		if (!a || !IN_PLAY.includes(a.zone) || !IN_PLAY.includes(g.insts[t]?.zone)) return false
+		if (j.mode === 'attack') {
+			const n = Math.max(0, stat(g, j.uid, 'atk') + j.plus)
+			log(g, `${who} attacks ${nameOf(g, t)} for ${n}.`, p)
+			hitFoe(g, j, t, n, j.ctx)
+			if (!j.targets.includes(t)) j.targets.push(t)
+		} else {
+			const n = Math.max(0, stat(g, j.uid, a.zone === 'identity' && kw(g, t, 'assault') ? 'atk' : 'thw') + j.plus)
+			log(g, `${who} thwarts ${liftThreat(g, j, t, n, j.ctx)} threat.`, p)
+		}
+		return false
+	}
+	if (j.step === 2) {
+		j.step = 3
+		if (j.mode === 'attack' && !j.gains.includes('ranged'))
+			for (const t of j.alive) {
+				const r = ['villain', 'engaged'].includes(g.insts[t]?.zone) ? kw(g, t, 'retaliate') : 0
+				if (r && a && IN_PLAY.includes(a.zone)) {
+					damage(g, j.uid, r, { area: j.area, player: p, src: t })
+					log(g, `${nameOf(g, t)} retaliates for ${r}.`, p)
+				}
+			}
+		return false
+	}
+	if (j.step === 3) {
+		j.step = 4
+		emit(g, { on: 'used', ...ev, targets: j.targets, hurt: j.dealt > 0, cleared: j.cleared })
+		return false
+	}
+	if (j.step === 4) {
+		j.step = 5
+		for (const x of j.after) if (!x.if || (x.if === 'hurt' ? j.dealt > 0 : x.if === 'killed' ? j.killed : j.cleared)) pushSteps(g, x.steps, x.ctx)
+		return false
+	}
+	if (j.basic && a?.zone === 'play' && j.cons !== 'none') {
+		const c = card(a.code)
+		const n = ((j.mode === 'attack' ? c.ac : c.tc) ?? 0) + j.cons
+		if (n > 0) damage(g, j.uid, n, { area: j.area, player: p, src: j.uid, how: 'cons' })
+	}
+	return true
+}
+
 /** Fill in what the defeat already tells: excess damage, and "if Valkyrie defeated that enemy". */
 function howItWent(g: Game, x: Inst, ev: Ev, steps: Step[]): Step[] {
 	const hit = ev.hit
+	if (ev.on === 'used') return steps.flatMap((s) => (s.k === 'choose' && /that thwart removed the last threat/.test(s.options[0]?.label ?? '') ? (s.options[ev.cleared ? 0 : 1]?.steps ?? []) : [s]))
 	if (!hit) return steps
 	return steps.flatMap((s): Step[] => {
 		if (s.k === 'heal' && typeof s.n === 'object' && 'count' in s.n && /excess damage/.test(s.n.count)) return [{ ...s, n: hit.excess * s.n.mul }]
@@ -1603,6 +1775,12 @@ const MOMENT_TEXT: Partial<Record<Ev['on'], string>> = {
 }
 function momentText(g: Game, ev: Ev): string {
 	const n = ev.card !== undefined && g.insts[ev.card] ? (g.insts[ev.card].zone === 'identity' ? heroName(g, g.insts[ev.card].owner) : nameOf(g, ev.card)) : ''
+	if (ev.on === 'playing' || ev.on === 'playedEvent') return `You ${ev.on === 'playing' ? 'are playing' : 'played'} ${n}.`
+	if (ev.on === 'using' || ev.on === 'used') {
+		const t = ev.targets?.[0] !== undefined && g.insts[ev.targets[0]] ? ` ${ev.acts?.[0] === 'defend' ? 'against ' : ''}${nameOf(g, ev.targets[0])}` : ''
+		const W = { attack: ['is attacking', 'attacked'], thwart: ['is thwarting', 'thwarted'], defend: ['is defending', 'defended'], recover: ['is recovering', 'recovered'] }[ev.acts?.[0] ?? 'attack']
+		return `${n} ${W[ev.on === 'using' ? 0 : 1]}${t}.`
+	}
 	if (ev.on === 'falling') return `${n} would be defeated!`
 	if (ev.on === 'defeat' || ev.on === 'fell') return `${n} is defeated.`
 	if (ev.on === 'leaves') return `${n} leaves play.`
@@ -1610,7 +1788,7 @@ function momentText(g: Game, ev: Ev): string {
 	return MOMENT_TEXT[ev.on] ?? ''
 }
 /** Optional abilities that could hurt you, or that you do by hand, are always asked about. */
-const ASK_FIRST = new Set(['manual', 'flip', 'flipSelf', 'discardSelf', 'removeSelf', 'otherwise', 'shuffleOwnDeck', 'discardHand', 'mill', 'search', 'removeSelf', 'setHp'])
+const ASK_FIRST = new Set(['manual', 'thatTo', 'flip', 'flipSelf', 'discardSelf', 'removeSelf', 'otherwise', 'shuffleOwnDeck', 'discardHand', 'mill', 'search', 'removeSelf', 'setHp'])
 
 /** Forced abilities first, then each player may use theirs, one at a time. */
 function stepEvent(g: Game, j: Extract<Job, { k: 'event' }>): boolean {
@@ -1730,7 +1908,8 @@ function spend(g: Game, p: number, cost: number, pay: number[]): boolean {
 	let have = pl.pool.length
 	for (const u of pay) if (pl.hand.includes(u)) have += resourcesOf(g, u).length
 	if (have < cost) return false
-	let fromPool = Math.min(cost, pl.pool.length)
+	const fromPool = Math.min(cost, pl.pool.length)
+	g.paid = pl.pool.slice(0, fromPool) + pay.filter((u) => pl.hand.includes(u)).map((u) => resourcesOf(g, u)).join('')
 	pl.pool = pl.pool.slice(fromPool)
 	for (const u of pay) if (pl.hand.includes(u)) moveTo(g, u, 'discard')
 	return true
@@ -1816,6 +1995,8 @@ function fixedTargets(g: Game, who: Who, ctx: Ctx): number[] | null {
 			return h ? [h] : []
 		}
 		case 'that':
+			// a response to an attack: the enemy, unless a step has named another card in play since
+			if (ctx.foe !== undefined) return [ctx.that, ctx.foe].filter((u): u is number => u !== undefined && IN_PLAY.includes(g.insts[u]?.zone)).slice(0, 1)
 			return ctx.that ? [ctx.that] : ctx.attack ? [ctx.attack] : []
 		default:
 			return null
@@ -1862,11 +2043,15 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (!t) return false
 			const n = nval(g, s.n, area, stat(g, g.players[p].ident, 'atk'), p, src, ctx.that, ctx.milled)
 			let any = 0
+			const pj = ctx.own !== undefined ? powerJob(g, ctx.own) : undefined
+			const foes = pj?.mode === 'attack' ? t.filter((u) => ['villain', 'engaged'].includes(I(g, u).zone)) : []
+			const more = foes.length ? pj!.plus : 0
+			if (foes.length) pj!.plus = 0
 			for (const u of t) {
-				any += damage(g, u, n, ctx)
+				any += foes.includes(u) ? hitFoe(g, pj!, u, Math.max(0, n + more), ctx) : damage(g, u, n, ctx)
 				if (s.stun) setStatus(g, u, 'stun')
 			}
-			if (t.length) log(g, `${srcName}: ${n} damage to ${t.map((u) => nameOf(g, u)).join(', ')}.`, p)
+			if (t.length) log(g, `${srcName}: ${n + more} damage to ${t.map((u) => nameOf(g, u)).join(', ')}.`, p)
 			if (t.length === 1 && ['enemy', 'minion', 'character', 'ally'].includes(s.to)) ctx.that = t[0] // "…that enemy" later on
 			ctx.did = any > 0
 			return next()
@@ -1876,8 +2061,12 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (!t) return false
 			const n = nval(g, s.n, area, stat(g, g.players[p].ident, 'thw'), p, src, ctx.that, ctx.milled)
 			let any = 0
-			for (const u of t) any += removeThreat(g, u, n, ctx)
-			if (t.length) log(g, `${srcName}: removes ${n} threat from ${t.map((u) => (g.insts[u] ? nameOf(g, u) : 'a scheme')).join(', ')}.`, p)
+			const pj = ctx.own !== undefined ? powerJob(g, ctx.own) : undefined
+			const lift = pj?.mode === 'thwart' ? pj : undefined
+			const more = lift && t.length ? lift.plus : 0
+			if (lift && t.length) lift.plus = 0
+			for (const u of t) any += lift ? liftThreat(g, lift, u, n + more, ctx) : removeThreat(g, u, n, ctx)
+			if (t.length) log(g, `${srcName}: removes ${n + more} threat from ${t.map((u) => (g.insts[u] ? nameOf(g, u) : 'a scheme')).join(', ')}.`, p)
 			if (t.length === 1 && ['scheme', 'side'].includes(s.from)) ctx.that = t[0]
 			ctx.did = any > 0
 			return next()
@@ -2095,12 +2284,35 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'noop':
 			return next()
 		case 'attackPlus': {
-			const aj = [...g.jobs].reverse().find((x) => x.k === 'activate') as Extract<Job, { k: 'activate' }> | undefined
+			const aj = current(g)
 			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled)
-			if (aj) {
+			if (aj?.k === 'power') aj.plus += n
+			else if (aj) {
 				aj.plus = (aj.plus ?? 0) + n
 				if (n) log(g, `${srcName}: ${nameOf(g, aj.enemy)} gets +${n} ${s.stat.toUpperCase()} for this ${s.stat === 'atk' ? 'attack' : 'scheme'}.`, p)
 			}
+			return next()
+		}
+		case 'powerPlus': {
+			const aj = current(g)
+			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled)
+			if (aj?.k === 'power') aj.plus += n
+			else if (aj?.defender !== undefined) {
+				const x = I(g, aj.defender)
+				x.bonus = { ...(x.bonus ?? {}), def: (x.bonus?.def ?? 0) + n }
+				aj.undo = [...(aj.undo ?? []), { uid: x.uid, stat: 'def', n }]
+			}
+			if (aj && n) log(g, `${srcName}: ${n > 0 ? '+' : ''}${n} for this ${aj.k === 'power' ? aj.mode : 'defense'}.`, p)
+			return next()
+		}
+		case 'powerCons': {
+			const pj = powerJob(g)
+			if (pj) pj.cons = s.n === 'none' || pj.cons === 'none' ? 'none' : pj.cons + nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled)
+			return next()
+		}
+		case 'powerEnd': {
+			const pj = powerJob(g)
+			if (pj) pj.after.push({ if: s.if, steps: s.steps, ctx: { area, player: p, src, that: pj.uid } })
 			return next()
 		}
 		case 'ifCounters': {
@@ -2532,6 +2744,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			for (const a of attachments(g, u)) discard(g, a.uid)
 			if (s.to === 'hand' && x.owner >= 0) moveTo(g, u, 'hand')
 			else if (s.to === 'victory') moveTo(g, u, 'victory')
+			else if (s.to === 'discard') discard(g, u)
 			else if (s.to === 'deckShuffle' && x.owner >= 0) {
 				moveTo(g, u, 'deck')
 				shuffle(g, g.players[x.owner].deck)
@@ -2880,9 +3093,9 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'attackGains':
 		case 'extraBoost': {
-			const aj = [...g.jobs].reverse().find((x) => x.k === 'activate') as Extract<Job, { k: 'activate' }> | undefined
+			const aj = s.k === 'extraBoost' ? attackJob(g) : current(g)
 			if (aj && s.k === 'attackGains') aj.gains.push(s.kw)
-			if (aj && s.k === 'extraBoost') aj.extra += s.n
+			if (aj?.k === 'activate' && s.k === 'extraBoost') aj.extra += s.n
 			return next()
 		}
 		case 'revealThis':
@@ -3039,11 +3252,11 @@ export function apply(g0: Game, it: Intent): Game {
 						moveTo(g, o.uid, 'discard')
 						log(g, `${pl.name} plays ${c.n}.`, p)
 						const ab = parse(c, card(pl.alter).n).abilities[o.ab]
-						pushSteps(g, ab.steps, { ...wctx, player: p, src: o.uid, how: howOf(ab) })
+						resolve(g, ab, ab.steps, { ...wctx, player: p, src: o.uid }, undefined, true)
 					} else {
 						const ab = abilitiesOf(g, o.uid)[o.ab]
 						payAbility(g, p, o.uid, o.ab, ab, [])
-						pushSteps(g, ab.steps, { ...wctx, player: p, src: o.uid, how: howOf(ab) })
+						resolve(g, ab, ab.steps, { ...wctx, player: p, src: o.uid })
 					}
 				}
 			} else if (head.kind === 'manual') {
@@ -3076,42 +3289,13 @@ export function apply(g0: Game, it: Intent): Game {
 				h.ex = true
 				const n = heal(g, h.uid, stat(g, h.uid, 'rec'))
 				log(g, `${pl.name} recovers ${n} damage.`, p)
+				emit(g, { on: 'used', area: pl.area, player: p, card: h.uid, acts: ['recover'], basic: true })
 				emit(g, { on: 'recovered', area: pl.area, player: p, card: h.uid })
 				break
 			}
 			if (pl.form !== 'hero') throw new Error(`${it.power} is a hero power`)
 			h.ex = true
-			if (it.power === 'attack') {
-				if (h.stun) {
-					h.stun--
-					log(g, `${heroName(g, p)} is stunned: the stun is removed instead of attacking.`, p)
-					break
-				}
-				const t = it.target ?? null
-				const opts = targetsFor(g, 'enemy', ctx(h.uid), true)
-				if (t === null || !opts.includes(t)) throw new Error('choose an enemy you can attack')
-				const n = stat(g, h.uid, 'atk')
-				damage(g, t, n, { ...ctx(h.uid), how: 'attack', basic: true })
-				log(g, `${heroName(g, p)} attacks ${nameOf(g, t)} for ${n}.`, p)
-				const r = kw(g, t, 'retaliate')
-				if (r && g.insts[t]) {
-					damage(g, h.uid, r, ctx(t))
-					log(g, `${nameOf(g, t)} retaliates for ${r}.`, p)
-				}
-				afterAttack(g, p, h.uid)
-			} else {
-				if (h.conf) {
-					h.conf--
-					log(g, `${heroName(g, p)} is confused: the confusion is removed instead of thwarting.`, p)
-					break
-				}
-				const t = it.target ?? null
-				const opts = thwartTargets(g, p)
-				if (t === null || !opts.includes(t)) throw new Error('choose a scheme you can thwart')
-				const n = kw(g, t, 'assault') ? stat(g, h.uid, 'atk') : stat(g, h.uid, 'thw')
-				const k = removeThreat(g, t, n, { ...ctx(h.uid), how: 'thwart', basic: true })
-				log(g, `${heroName(g, p)} thwarts ${k} threat.`, p)
-			}
+			startBasic(g, p, h.uid, it.power, it.target)
 			break
 		}
 		case 'ally': {
@@ -3120,32 +3304,7 @@ export function apply(g0: Game, it: Intent): Game {
 			if (a.ctrl !== p || a.zone !== 'play' || card(a.code).t !== 'ally') throw new Error('not your ally')
 			if (a.ex) throw new Error('that ally is exhausted')
 			a.ex = true
-			const c = card(a.code)
-			if (it.power === 'attack') {
-				if (a.stun) {
-					a.stun--
-					break
-				}
-				const opts = targetsFor(g, 'enemy', ctx(a.uid), true)
-				const t = it.target ?? null
-				if (t === null || !opts.includes(t)) throw new Error('choose an enemy you can attack')
-				damage(g, t, stat(g, a.uid, 'atk'), { ...ctx(a.uid), how: 'attack', basic: true })
-				log(g, `${c.n} attacks ${nameOf(g, t)} for ${stat(g, a.uid, 'atk')}.`, p)
-				const r = kw(g, t, 'retaliate')
-				if (r && g.insts[t]) damage(g, a.uid, r, ctx(t))
-				if (c.ac) damage(g, a.uid, c.ac, { ...ctx(a.uid), how: 'cons' })
-			} else {
-				if (a.conf) {
-					a.conf--
-					break
-				}
-				const opts = thwartTargets(g, p)
-				const t = it.target ?? null
-				if (t === null || !opts.includes(t)) throw new Error('choose a scheme you can thwart')
-				const k = removeThreat(g, t, stat(g, a.uid, 'thw'), { ...ctx(a.uid), how: 'thwart', basic: true })
-				log(g, `${c.n} thwarts ${k} threat.`, p)
-				if (c.tc) damage(g, a.uid, c.tc, { ...ctx(a.uid), how: 'cons' })
-			}
+			startBasic(g, p, a.uid, it.power, it.target)
 			break
 		}
 		case 'play': {
@@ -3161,10 +3320,7 @@ export function apply(g0: Game, it: Intent): Game {
 				moveTo(g, it.uid, 'discard')
 				const ab = pr.abilities.find((a) => a.timing === 'action' || a.timing === 'response' || a.timing === 'interrupt') ?? pr.abilities[0]
 				if (ab) {
-					const job: Job & { attack?: boolean } = { k: 'steps', steps: ab.steps, ctx: { ...ctx(it.uid), how: howOf(ab) }, i: 0, pick: it.target }
-					if (ab.tag === 'attack') job.attack = true
-					g.jobs.push(job)
-					if (ab.tag === 'attack') afterAttack(g, p, pl.ident)
+					resolve(g, ab, ab.steps, ctx(it.uid), it.target, true)
 				}
 			} else {
 				const i = I(g, it.uid)
@@ -3178,7 +3334,7 @@ export function apply(g0: Game, it: Intent): Game {
 					else if (opts.length) ask(g, { who: p, kind: 'target', options: opts, text: `Attach ${c.n} to…`, why: 'attach', card: it.uid })
 				}
 				if (c.t === 'ally' && allies(g, p).length > 3) ask(g, { who: p, kind: 'allyLimit', text: 'You can have 3 allies: choose one to discard.' })
-				for (const ab of pr.abilities) if (ab.window === 'played') pushSteps(g, ab.steps, ctx(it.uid))
+				for (const ab of pr.abilities) if (ab.window === 'played' && !momentOf(c, ab)) pushSteps(g, ab.steps, ctx(it.uid))
 				if (kw(g, it.uid, 'toughness')) i.tough = 1
 			}
 			break
@@ -3196,9 +3352,7 @@ export function apply(g0: Game, it: Intent): Game {
 			if (!canPayCost(g, p, it.uid, ab)) throw new Error("you can't pay that cost")
 			payAbility(g, p, it.uid, it.ab, ab, it.pay ?? [])
 			log(g, `${pl.name} uses ${nameOf(g, it.uid)}.`, p)
-			const job: Job & { attack?: boolean } = { k: 'steps', steps: ab.steps, ctx: { ...ctx(it.uid), how: howOf(ab) }, i: 0, pick: it.target }
-			if (ab.tag === 'attack') job.attack = true
-			g.jobs.push(job)
+			resolve(g, ab, ab.steps, ctx(it.uid), it.target)
 			void x
 			break
 		}
@@ -3230,10 +3384,16 @@ export function apply(g0: Game, it: Intent): Game {
 	return g
 }
 
-function afterAttack(g: Game, p: number, attacker: number) {
-	void g
-	void p
-	void attacker
+/** Your hero or an ally uses its basic attack or thwart (already exhausted). */
+function startBasic(g: Game, p: number, uid: number, mode: 'attack' | 'thwart', target?: number) {
+	const x = I(g, uid)
+	const ctx: Ctx = { area: g.players[p].area, player: p, src: uid, how: mode, basic: true }
+	// a stunned attacker (or confused thwarter) only loses the status card, so it needs no target
+	if (!(mode === 'attack' ? x.stun : x.conf)) {
+		const opts = mode === 'attack' ? targetsFor(g, 'enemy', ctx, true) : thwartTargets(g, p)
+		if (target === undefined || !opts.includes(target)) throw new Error(mode === 'attack' ? 'choose an enemy you can attack' : 'choose a scheme you can thwart')
+	}
+	power(g, { area: ctx.area, player: p, uid, mode, basic: true, ctx, pick: target })
 }
 
 function payAbility(g: Game, p: number, uid: number, k: number, ab: Ability, pay: number[]) {

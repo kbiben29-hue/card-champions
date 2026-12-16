@@ -607,3 +607,112 @@ test('MaGog: the players win when The Challengers have wowed the crowd', () => {
 	for (let k = 0; k < 4 && g.phase !== 'over'; k++) g = settle(hitFor(g, g.areas[0].villain, 1))
 	assert.equal(g.winner, 'heroes')
 })
+
+// ───────── your side attacks and thwarts ─────────
+/** a hero-form table, with an enemy minion (Hydra Mercenary-sized) engaged */
+function fight(hero = 'spider_man', hand: string[] = [], play: string[] = []) {
+	const { g, ids } = attacked(hero, hand, play)
+	g.insts[g.players[0].ident].ex = false
+	return { g, ids, me: g.players[0].ident, v: g.areas[0].villain, main: g.areas[0].main }
+}
+const hit = (g: Game, target: number) => apply(g, { t: 'basic', player: 0, power: 'attack', target })
+const answer = (g: Game, value: number | null = 0) => apply(g, { t: 'answer', player: g.queue[0].who, value })
+
+test('basic attacks: Skilled Strike adds 2 for that attack only, then One-Two Punch readies the hero', () => {
+	const { g, me, v } = fight('spider_man', ['09037', '01024', '01088', '01088', '01088'])
+	const atk = stat(g, me, 'atk')
+	let a = hit(g, v)
+	assert.equal(a.queue[0]?.kind, 'window')
+	assert.equal(a.insts[v].dmg, 0)
+	a = answer(a)
+	assert.equal(a.insts[v].dmg, atk + 2)
+	assert.equal(stat(a, me, 'atk'), atk)
+	assert.equal(a.queue[0]?.kind, 'window')
+	a = settle(answer(a))
+	assert.equal(a.insts[me].ex, false)
+})
+
+test('allies: "after" abilities come before consequential damage; a stunned ally takes none', () => {
+	const { g, ids, main } = fight('captain_america', [], ['01058'])
+	g.insts[main].thr = 5
+	g.insts[ids[0]].dmg = stat(g, ids[0], 'hp') - 1
+	const a = apply(g, { t: 'ally', player: 0, uid: ids[0], power: 'thwart', target: main })
+	// Daredevil's last thwart still deals his 1 damage
+	assert.equal(a.insts[a.areas[0].villain].dmg, 1)
+	assert.equal(a.insts[ids[0]].zone, 'discard')
+	g.insts[ids[0]].conf = 1
+	const b = apply(g, { t: 'ally', player: 0, uid: ids[0], power: 'thwart', target: main })
+	assert.equal(b.insts[main].thr, 5)
+	assert.equal(b.insts[ids[0]].zone, 'play')
+	assert.equal(b.insts[ids[0]].conf, 0)
+})
+
+test('Speed readies once a round; Captain Marvel draws after a basic power', () => {
+	const { g, ids, main, v } = fight('captain_america', [], ['15010', '04032'])
+	g.insts[main].thr = 5
+	let a = apply(g, { t: 'ally', player: 0, uid: ids[0], power: 'thwart', target: main })
+	assert.equal(a.insts[ids[0]].ex, false)
+	const n = a.players[0].hand.length
+	a = apply(a, { t: 'ally', player: 0, uid: ids[1], power: 'attack', target: v })
+	assert.equal(a.players[0].hand.length, n + 1)
+})
+
+test('events: Embiggen! adds 2 to the attack event only, and Gamora\'s Sword waits for an attack event', () => {
+	const { g, ids, v } = fight('spider_man', ['01005', '01088', '01088', '01088'], ['05010', '18010'])
+	let a = apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] })
+	assert.equal(a.queue[0]?.kind, 'window')
+	a = settle(answer(a))
+	assert.equal(a.insts[v].dmg, 8 + 2 + 1)
+	// the sword itself entering play is not an attack event
+	const { g: g2, v: v2 } = fight('spider_man', ['01088', '01088'])
+	const sword = put(g2, '18010', 'hand')
+	const b = settle(apply(g2, { t: 'play', player: 0, uid: sword, pay: [] }))
+	assert.equal(b.insts[sword].zone, 'play')
+	assert.equal(b.insts[v2].dmg, 0)
+})
+
+test('attack events: a stunned hero loses the stun instead; retaliate hits back; Ms. Marvel takes the event back', () => {
+	const { g, ids, me, v } = fight('ms_marvel', ['01005', '01088', '01088', '01088'])
+	const s = structuredClone(g)
+	s.insts[me].stun = 1
+	const b = apply(s, { t: 'play', player: 0, uid: ids[0], pay: [] })
+	assert.equal(b.insts[me].stun, 0)
+	assert.equal(settle(b).insts[v].dmg, 0)
+	let a = apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] })
+	assert.equal(a.queue[0]?.kind, 'window')
+	a = settle(answer(a))
+	assert.equal(a.insts[v].dmg, 8)
+	assert.equal(a.insts[ids[0]].zone, 'hand')
+	assert.equal(a.insts[me].ex, true)
+})
+
+test('overkill: what a minion can\'t take goes to the villain; Last Stand discards the ally afterwards', () => {
+	const { g, ids, v } = fight('captain_america', ['15029', '01088', '01088'], ['16019'])
+	const m = put(g, '37026', 'engaged', -1)
+	const hp = stat(g, m, 'hp')
+	const atk = stat(g, ids[3], 'atk')
+	let a = apply(g, { t: 'ally', player: 0, uid: ids[3], power: 'attack', target: m })
+	if (a.queue[0]?.kind === 'window') a = answer(a)
+	a = settle(a)
+	assert.equal(a.insts[m].zone, 'encDiscard')
+	assert.equal(a.insts[v].dmg, atk + 3 + 3 - hp)
+	assert.equal(a.insts[ids[3]].zone, 'discard')
+})
+
+test('enemy attachments: a basic attack against the right enemy lets you pay to discard them; "would attack" is replaced', () => {
+	const { g, me, v } = fight('spider_man', ['01088', '01088'])
+	const bind = put(g, '50145', 'attached', -1, me)
+	const a = settle(hit(g, v))
+	assert.equal(a.insts[v].dmg, 0)
+	assert.equal(a.insts[me].stun, 1)
+	assert.notEqual(a.insts[bind].zone, 'attached')
+})
+
+test('"uses a basic power" includes defending', () => {
+	let { g } = fight('spider_man', [], ['43035'])
+	g = until(strike(g), 'defend')
+	const n = g.players[0].hand.length
+	g = apply(g, { t: 'answer', player: 0, value: g.players[0].ident })
+	while (g.queue.length) g = answer(g)
+	assert.equal(g.players[0].hand.length, n + 1)
+})

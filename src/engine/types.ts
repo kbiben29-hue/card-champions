@@ -1,4 +1,4 @@
-import type { Moment, Step } from './text'
+import type { Act, Moment, Step } from './text'
 
 export type Zone =
 	| 'deck'
@@ -155,6 +155,9 @@ export interface Ctx {
 	/** this damage comes from an attack / this threat is removed by a thwart / an ally's consequential damage */
 	how?: 'attack' | 'thwart' | 'cons'
 	basic?: boolean
+	/** the attack / thwart these steps are the body of (its job's id), and what triggered a response to one */
+	own?: number
+	foe?: number
 	/** current attack (for prevent / attack riders) */
 	attack?: number
 }
@@ -175,11 +178,49 @@ export interface Ev {
 	exact?: boolean
 	/** defeats: how it happened */
 	hit?: Hit
+	/** attacks, thwarts and defenses by the players' side; events played */
+	acts?: Act[]
+	basic?: boolean
+	targets?: number[]
+	hurt?: boolean
+	cleared?: boolean
+	gains?: string[]
+}
+
+/** A hero or ally attacks or thwarts: with a basic power, or through the steps of an event or ability. */
+export interface PowerJob {
+	k: 'power'
+	id: number
+	area: number
+	player: number
+	/** the character doing it */
+	uid: number
+	mode: 'attack' | 'thwart'
+	basic?: true
+	steps?: Step[]
+	ctx: Ctx
+	pick?: number
+	label?: boolean
+	step: number
+	targets: number[]
+	plus: number
+	gains: string[]
+	/** still standing after it, so it can retaliate */
+	alive: number[]
+	dealt: number
+	cleared?: boolean
+	killed?: boolean
+	cancelled?: boolean
+	cons: number | 'none'
+	after: { if?: 'cleared' | 'hurt' | 'killed'; steps: Step[]; ctx: Ctx }[]
 }
 
 export type Job =
 	| { k: 'event'; ev: Ev; step: number; left: number[]; used: string[]; fixed?: { uid: number; k: number; p: number }[] }
 	| { k: 'turnEnd'; player: number; step: number }
+	| PowerJob
+	/** announce something once everything above it is done */
+	| { k: 'say'; ev: Ev }
 	| { k: 'steps'; steps: Step[]; ctx: Ctx; i: number; pick?: number; picks?: number[] }
 	| { k: 'villainPhase'; area: number; step: number; who?: number; told?: string[] }
 	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[] }
@@ -213,6 +254,8 @@ export interface Game {
 	jobs: Job[]
 	log: LogLine[]
 	rng: number
+	/** resources spent on the last card paid for */
+	paid?: string
 	winner?: string
 	/** last visible event for the UI (banner) */
 	banner?: string
