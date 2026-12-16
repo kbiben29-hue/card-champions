@@ -47,7 +47,9 @@ export type Step =
 	| { k: 'discardControl'; kinds: string[] }
 	| { k: 'nemesis' }
 	| { k: 'dealEncounter'; each: boolean }
-	| { k: 'bonus'; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number; who: Who }
+	| { k: 'bonus'; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number; who: Who; fight?: true }
+	| { k: 'noDamage'; steps: Step[] }
+	| { k: 'flipSelf' }
 	| { k: 'choose'; options: { label: string; steps: Step[] }[] }
 	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'shuffle'; top?: number; may?: boolean }
 	| { k: 'deckUntil'; what: string; then?: 'hand' | 'play' }
@@ -146,7 +148,8 @@ export type Timing =
 	| 'special'
 	| 'boost'
 
-export type Cost = { k: 'exhaust' } | { k: 'counter'; n: number } | { k: 'res'; n: number } | { k: 'discardThis' } | { k: 'other'; text: string }
+/** `hero`: the cost is paid by your identity, not by this card ("exhaust your hero") */
+export type Cost = { k: 'exhaust'; hero?: true } | { k: 'counter'; n: number; hero?: true } | { k: 'res'; n: number } | { k: 'discardThis' } | { k: 'other'; text: string }
 
 export interface Ability {
 	timing: Timing
@@ -314,6 +317,21 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		.trim()
 	if (!s) return []
 	let m: RegExpMatchArray | null
+	if ((m = s.match(/^(.+?) if you are in hero form$/i))) {
+		const st = sentence(m[1], names, villainNames)
+		if (st && st.length) return [{ k: 'ifHero', steps: st }]
+	}
+	// "If you take no damage from that attack, …": waits until the attack is over
+	if ((m = s.match(/^if (?:you|your hero|it|he|she) takes? no damage from (?:that|this|the) attack, (.+)$/i))) {
+		const st = sentence(m[1], names, villainNames)
+		if (st && st.length) return [{ k: 'noDamage', steps: st }]
+	}
+	// a two-sided card that turns itself over (an identity's "flip" is changing form)
+	if (names[0] === '\u0000') {
+		if (/^flip this card( over)?$/i.test(s)) return [{ k: 'flipSelf' }]
+		if (/^flip this card, then set .+? hit point dial to (?:his|her|its|their) printed hit points$/i.test(s)) return [{ k: 'flipSelf' }, { k: 'heal', n: 'all', who: 'thisCard' }]
+		if (/^flip this card\b/i.test(s)) return null
+	}
 	const W = String.raw`(.+?)`
 	// "(8 damage instead if you have the Aerial trait)": ask whether the condition holds
 	if ((m = s.match(/^(.*?)\s*\((\d+)\s*([^)]*?) instead if ([^)]*)\)(.*)$/i))) {
@@ -657,7 +675,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const w = whoOf(m[1], names)
 		return w ? [{ k: 'shield' }] : null
 	}
-	if ((m = s.match(/^(?:it|your hero|that character|you) gets? \+(\d+) (ATK|THW|DEF) for (?:that|this) (?:attack|defense|thwart)$/i))) return [{ k: 'bonus', stat: m[2].toLowerCase() as 'atk', n: Number(m[1]), who: 'hero' }]
+	if ((m = s.match(/^(?:it|your hero|that character|you) gets? \+(\d+) (ATK|THW|DEF) for (?:that|this) (?:attack|defense|thwart)$/i))) return [{ k: 'bonus', stat: m[2].toLowerCase() as 'atk', n: Number(m[1]), who: 'hero', fight: true }]
 	if ((m = s.match(/^place (\d+|a|an) [\w'-]+ counters? on (.+)$/i))) {
 		const w = whoOf(m[2], names)
 		if (w) return [{ k: 'counter', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1, who: w }]
@@ -1074,15 +1092,73 @@ function windowOf(trigger: string): Window | undefined {
 	return undefined
 }
 
+/** A moment in the game that triggers an ability; the engine's emit() announces the same ones. */
+export interface Moment {
+	on: 'villainPhaseBegins' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended'
+	/** whose moment: yours, this card's own, or any player's (default) */
+	who?: 'you' | 'self' | 'hero' | 'ally'
+	/** changing form: to which one ("this" = the side with the text) */
+	to?: 'hero' | 'alter'
+	trait?: string
+	/** defending: against whom, and how it went */
+	from?: string
+	result?: 'noDamage' | 'alive' | 'exact'
+}
+
+/** Which moment a Response / Interrupt waits for, when the engine announces it (phases, changing form, recovering, defending). */
+export function momentOf(c: CardData, ab: Ability): Moment | null {
+	if (!/^(response|interrupt|forced)/i.test(ab.timing) || !ab.trigger) return null
+	if (/find touched and set it aside/i.test(ab.text)) return null // Rogue: waits for her own job (attaching Touched)
+	if (c.t === 'event' && /^forced/.test(ab.timing)) return null // "if this card is in your hand"
+	const t = ab.trigger.toLowerCase().replace(/\[\[|\]\]/g, '').replace(/\s*\([^)]*\)/g, '').trim()
+	let m: RegExpMatchArray | null
+	if (/^(when|after) the villain phase begins$/.test(t)) return { on: 'villainPhaseBegins' }
+	if (/^after (resolving )?step (one|1) of the villain phase$/.test(t)) return { on: 'stepOneDone' }
+	if (c.t === 'main_scheme' && /^after placing threat here during step one of the villain phase$/.test(t)) return { on: 'stepOneDone' }
+	if (/^at the start of step three of the villain phase$/.test(t)) return { on: 'stepThree' }
+	if (/^((when|after) the villain phase ends|at the end of the villain phase)$/.test(t)) return { on: 'villainPhaseEnds' }
+	if (/^(when|after) the player phase begins$/.test(t)) return { on: 'playerPhaseBegins' }
+	if (/^((when|after) the player phase ends|at the end of the player phase)$/.test(t)) return { on: 'playerPhaseEnds' }
+	if (/^((when|after) the round ends|at the end of the round)$/.test(t)) return { on: 'roundEnds' }
+	if (/^((when|after) your turn begins|at the start of your turn)$/.test(t)) return { on: 'turnBegins', who: 'you' }
+	if (/^((when|after) your turn ends|at the end of your turn)$/.test(t)) return { on: 'turnEnds', who: 'you' }
+	// changing form
+	const ident = c.t === 'hero' || c.t === 'alter_ego'
+	if (ident && /^after you change to this form$/.test(t)) return { on: 'changed', who: 'you', to: c.t === 'hero' ? 'hero' : 'alter' }
+	if ((m = t.match(/^(when|after) you (?:change|flip)(?: to)? (form|hero form|alter-ego form)$/)))
+		return { on: m[1] === 'when' ? 'changing' : 'changed', who: 'you', ...(m[2] === 'form' ? {} : { to: m[2] === 'hero form' ? ('hero' as const) : ('alter' as const) }) }
+	if ((m = t.match(/^after an? (?:([\w-]+) )?(player|identity|alter-ego|hero) changes (?:in)?to (hero|alter-ego) form$/))) return { on: 'changed', to: m[3] === 'hero' ? 'hero' : 'alter', ...(m[1] ? { trait: m[1] } : {}) }
+	const me = c.n.toLowerCase()
+	if (!ident && (m = t.match(/^after (?:(you) flip|(.+?) flips) to this side$/)) && (m[1] || m[2] === me)) return { on: 'flipped', who: 'self' }
+	// recovering
+	if (/^after you (recover|make a basic recovery)$/.test(t)) return { on: 'recovered', who: 'you' }
+	if (/^after an identity makes a basic recovery$/.test(t)) return { on: 'recovered' }
+	// defending
+	if ((m = t.match(/^(when|after) (.+?) (exactly )?defends?( (?:against )?(?:an|an enemy|attached minion's) attack)?(?: from (.+?))?(?: and (takes? no damage|is not defeated))?$/))) {
+		const own = c.t === 'ally' && m[2] === me
+		const who = own ? ('self' as const) : /^(you|your hero)$/.test(m[2]) || NAMES.identities.has(m[2]) ? ('you' as const) : m[2] === 'a hero' ? ('hero' as const) : m[2] === 'an ally' ? ('ally' as const) : undefined
+		const tr = m[2].match(/^an? ([\w.-]+) character$/)
+		if (!who && !tr) return null
+		const out: Moment = { on: m[1] === 'when' ? 'defending' : 'defended' }
+		if (who) out.who = who
+		if (tr && tr[1] !== 'friendly') out.trait = tr[1]
+		if (m[5] || /attached minion's/.test(m[4] ?? '')) out.from = m[5] && !/^attached/.test(m[5]) ? m[5] : 'attached'
+		if (m[6]) out.result = /damage/.test(m[6]) ? 'noDamage' : 'alive'
+		if (m[3]) out.result = 'exact'
+		return out
+	}
+	return null
+}
+
 function costs(s: string, names: string[]): Cost[] {
 	const out: Cost[] = []
 	for (const part of s.split(/,? and |, /)) {
 		const p = part.trim().replace(/\.$/, '')
 		let m: RegExpMatchArray | null
 		if ((m = p.match(/^exhaust (.+)$/i)) && (whoOf(m[1], names) === 'thisCard' || whoOf(m[1], names) === 'hero' || /^this card$/i.test(m[1])))
-			out.push({ k: 'exhaust' })
-		else if ((m = p.match(/^remove (\d+|a|an) .*counters? from (.+)$/i))) out.push({ k: 'counter', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 })
-		else if ((m = p.match(/^spend (\d+|a|an) (?:\[\w+\] )?resources?$/i))) out.push({ k: 'res', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 })
+			out.push(whoOf(m[1], names) === 'hero' && names[0] === '\u0000' ? { k: 'exhaust', hero: true } : { k: 'exhaust' })
+		else if ((m = p.match(/^remove (\d+|a|an) .*counters? from (.+)$/i))) out.push({ k: 'counter', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1, ...(names[0] === '\u0000' && (whoOf(m[2], names) === 'hero' || /^(him|her)$/i.test(m[2])) ? { hero: true as const } : {}) })
+		else if ((m = p.match(/^spend (\d+|a|an) (?:\[\w+\] )?resources?(?: of any type)?$/i))) out.push({ k: 'res', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 })
 		else if ((m = p.match(/^spend ((?:\[\w+\]\s*)+) resources?$/i))) out.push({ k: 'res', n: (m[1].match(/\[/g) ?? []).length })
 		else if (/^discard (this card|.+)$/i.test(p) && whoOf(p.replace(/^discard /i, ''), names) === 'thisCard') out.push({ k: 'discardThis' })
 		else out.push({ k: 'other', text: p })
@@ -1149,7 +1225,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			}
 			body = body.replace(/\(max \d+ per [^)]*\)/i, '').trim()
 			if (/^(response|interrupt|forcedResponse|forcedInterrupt)$/.test(timing)) {
-				const tr = body.match(/^((?:when|after)[^,]+),\s*([\s\S]*)$/i)
+				const tr = (body.match(/^((?:when|after|at the (?:start|end) of)[^,]+),\s*([\s\S]*)$/i) ?? body.match(/^((?:when|after)[^,→]+and takes? no damage)\s*(→[\s\S]*)$/i))
 				if (tr) {
 					ab.trigger = tr[1]
 					ab.window = windowOf(tr[1])
@@ -1160,6 +1236,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			// an arrow inside a bullet is that option's cost, not the ability's
 			if (arrow.length > 1 && !/•|\n\s*-\s?[A-Z]/.test(arrow[0])) {
 				ab.cost = costs(arrow[0], names)
+				// on an ally or support "from him" is that card; on your hero's upgrade it is your hero
+				if (['ally', 'support'].includes(c.t) && /counters? from (him|her)\b/i.test(arrow[0])) for (const q of ab.cost) if (q.k === 'counter') delete q.hero
 				body = arrow.slice(1).join('→')
 			}
 			ab.steps = effect(body, names, villainNames)

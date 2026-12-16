@@ -1,4 +1,4 @@
-import type { Step } from './text'
+import type { Moment, Step } from './text'
 
 export type Zone =
 	| 'deck'
@@ -138,13 +138,31 @@ export interface Ctx {
 	attack?: number
 }
 
+/** Something that just happened (or is about to): cards that trigger on it are used now. */
+export interface Ev {
+	on: Moment['on']
+	area: number
+	/** whose turn / form / defense it is */
+	player?: number
+	/** changing form: the new form, and the side that was showing before */
+	to?: 'hero' | 'alter'
+	old?: string
+	/** the card it is about (the identity, the flipped card, the defender) */
+	card?: number
+	attacker?: number
+	dealt?: number
+	exact?: boolean
+}
+
 export type Job =
+	| { k: 'event'; ev: Ev; step: number; left: number[]; used: string[] }
+	| { k: 'turnEnd'; player: number; step: number }
 	| { k: 'steps'; steps: Step[]; ctx: Ctx; i: number; pick?: number; picks?: number[] }
-	| { k: 'villainPhase'; area: number; step: number; who?: number }
-	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; plus?: number }
+	| { k: 'villainPhase'; area: number; step: number; who?: number; told?: string[] }
+	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[] }
 	| { k: 'reveal'; area: number; player: number; uid: number; step: number; fromDeck: boolean; surge?: boolean; cancelled?: boolean }
 	| { k: 'deal'; area: number }
-	| { k: 'endRound' }
+	| { k: 'endRound'; step?: number }
 	| { k: 'playerTurn'; area: number; player: number }
 	| { k: 'discardDown'; player: number }
 	| { k: 'checkState' }

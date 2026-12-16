@@ -341,3 +341,152 @@ test('Knock, Knock: knock counters each villain phase; at 3 the scheme advances 
 	assert.equal(g.insts[hide].zone, 'encDeck')
 	assert.equal(Object.values(g.insts).filter((x) => x.zone === 'play' && card(x.code).n === 'Morlock' && x.ex).length, 1)
 })
+
+// ───────── moments: phases, changing form, recovering, defending ─────────
+/** a fresh card with this code, in this zone */
+function put(g: Game, code: string, zone: 'play' | 'hand' | 'side' | 'env' | 'engaged' | 'attached', owner = 0, host?: number): number {
+	const uid = g.next++
+	g.insts[uid] = { uid, code, owner, ctrl: zone === 'side' || zone === 'env' ? -1 : 0, area: 0, zone, dmg: 0, thr: 0, ctr: 0, ex: false, stun: 0, conf: 0, tough: 0, host }
+	if (zone === 'hand') g.players[owner].hand.push(uid)
+	return uid
+}
+/** answer prompts (no cards, no defender unless told) until the player can act again */
+function settle(g: Game, defend = false): Game {
+	let n = 0
+	while (g.queue.length && g.phase !== 'over' && n++ < 200) {
+		const q = g.queue[0]
+		const value = q.kind === 'defend' ? (defend ? q.options[0] : null) : q.kind === 'window' ? null : (autoIntent(g) as { value: number }).value
+		g = apply(g, { t: 'answer', player: q.who, value })
+	}
+	return g
+}
+/** hero form, ready, nothing in hand, the villain attacks once */
+function attacked(hero = 'spider_man', hand: string[] = [], play: string[] = []): { g: Game; ids: number[] } {
+	let g = ready(game('rhino', [hero]))
+	g = settle(apply(g, { t: 'flip', player: 0 }))
+	for (const u of g.players[0].hand) g.insts[u].zone = 'deck'
+	g.players[0].deck.push(...g.players[0].hand)
+	g.players[0].hand = []
+	for (const u of g.areas[0].encDeck) g.insts[u].code = '01186' // Advance: no star boost
+	const ids = [...hand.map((c) => put(g, c, 'hand')), ...play.map((c) => put(g, c, 'play'))]
+	return { g, ids }
+}
+const strike = (g: Game) => resolveSteps(g, [{ k: 'enemyAttacks', who: 'villain' }], { area: 0, player: 0, src: g.areas[0].villain })
+const until = (g: Game, kind: string) => {
+	let n = 0
+	while (g.queue[0] && g.queue[0].kind !== kind && n++ < 20) g = apply(g, { t: 'answer', player: 0, value: null })
+	return g
+}
+
+test('changing form: She-Hulk deals 2 damage when she changes to hero form, not to alter-ego', () => {
+	let g = ready(game('rhino', ['she_hulk']))
+	const v = g.areas[0].villain
+	g = settle(apply(g, { t: 'flip', player: 0 }))
+	assert.equal(g.insts[v].dmg, 2)
+	g.players[0].flippedThisRound = false
+	g = settle(apply(g, { t: 'flip', player: 0 }))
+	assert.equal(g.insts[v].dmg, 2)
+})
+
+test('"when you change to hero form" works although it is printed on the alter-ego side', () => {
+	let g = ready(game('rhino', ['echo']))
+	const n = g.players[0].hand.length
+	g = apply(g, { t: 'flip', player: 0 })
+	assert.equal(g.queue[0]?.kind, 'window') // a deck search is offered, not forced
+	g = apply(g, { t: 'answer', player: 0, value: 0 })
+	if (g.queue[0]?.kind === 'searchPick') g = apply(g, autoIntent(g)!)
+	assert.ok(g.players[0].hand.length >= n)
+})
+
+test('recovering: Peter Porker gets a toon counter, also when there is nothing to heal', () => {
+	let g = ready(game('rhino', ['spiderham']))
+	g = settle(apply(g, { t: 'basic', player: 0, power: 'recover' }))
+	assert.equal(g.insts[g.players[0].ident].ctr, 1)
+})
+
+test('end of the turn: Hulk discards his hand before drawing back up', () => {
+	let g = ready(game('rhino', ['hulk']))
+	g = settle(apply(g, { t: 'flip', player: 0 }))
+	const old = [...g.players[0].hand]
+	assert.ok(old.length)
+	g = apply(g, { t: 'endTurn', player: 0 })
+	assert.ok(old.every((u) => g.insts[u].zone === 'discard'))
+	assert.equal(g.players[0].hand.length, 4)
+})
+
+test('villain phase, round and turn triggers fire once each round', () => {
+	let g = ready(game('rhino'))
+	const fire = put(g, '16026', 'side', -1) // Blazing Inferno: after the villain phase begins, 2 damage to each player
+	g.insts[fire].thr = 9
+	const ench = put(g, '09010', 'play') // Magical Enhancements: when the round ends, discard it
+	const jet = put(g, '03019', 'play') // Quinjet: after your turn begins, 1 counter
+	const me = g.players[0].ident
+	const before = g.insts[me].dmg
+	g = apply(g, { t: 'endTurn', player: 0 })
+	assert.ok(g.log.filter((l) => /^Blazing Inferno: After/.test(l.t)).length === 1)
+	assert.ok(g.insts[me].dmg >= before + 2)
+	g = settle(g)
+	assert.equal(g.insts[ench].zone, 'discard')
+	assert.equal(g.insts[jet].ctr, 1)
+	assert.equal(g.round, 2)
+})
+
+test('a two-sided card flips itself, not your hero', () => {
+	const g = ready(game('rhino'))
+	const c = put(g, '16080b', 'env', -1) // Collector (Wounded side)
+	const form = g.players[0].form
+	const steps = parse(card('16080b')).abilities.find((a) => /round ends/.test(a.trigger ?? ''))!.steps
+	const h = resolveSteps(g, steps, { area: 0, player: 0, src: c })
+	assert.equal(h.insts[c].code, '16080a')
+	assert.equal(h.players[0].form, form)
+})
+
+test('defending: Desperate Defense gives +2 DEF for that attack only, and readies you if nothing got through', () => {
+	let { g } = attacked('spider_man', ['09015'])
+	const me = g.players[0].ident
+	const def = stat(g, me, 'def')
+	for (const u of g.areas[0].encDeck) g.insts[u].code = '01186'
+	g.insts[g.areas[0].villain].bonus = { atk: -1 }
+	g = until(strike(g), 'defend')
+	g = apply(g, { t: 'answer', player: 0, value: me })
+	assert.equal(g.queue[0]?.kind, 'window')
+	assert.ok(g.insts[me].ex)
+	g = apply(g, { t: 'answer', player: 0, value: 0 })
+	const boost = Number(g.log.map((l) => l.t.match(/^Boost: \+(\d+)/)?.[1]).filter(Boolean).pop() ?? 0)
+	g = settle(g)
+	const through = Math.max(0, 1 + boost - def - 2)
+	assert.equal(g.insts[me].dmg, through)
+	assert.equal(g.insts[me].ex, through > 0)
+	assert.equal(stat(g, me, 'def'), def)
+})
+
+test('after defending: Electrostatic Armor hits the attacker; not when you do not defend', () => {
+	const { g } = attacked('spider_man', [], ['10031'])
+	const v = g.areas[0].villain
+	assert.equal(settle(strike(g), true).insts[v].dmg, 1)
+	assert.equal(settle(strike(g), false).insts[v].dmg, 0)
+})
+
+test('after defending: Counter-Punch is offered from hand and paid for; an ally defending does not count', () => {
+	const { g } = attacked('spider_man', ['01077', '01088', '01088'], ['01084'])
+	const me = g.players[0].ident
+	const ally = Object.values(g.insts).find((x) => x.code === '01084' && x.zone === 'play')!.uid
+	const at = until(strike(g), 'defend')
+	let a = apply(at, { t: 'answer', player: 0, value: me })
+	assert.equal(a.queue[0]?.kind, 'window')
+	a = settle(apply(a, { t: 'answer', player: 0, value: 0 }))
+	assert.equal(a.insts[a.areas[0].villain].dmg, stat(a, me, 'atk'))
+	const b = apply(at, { t: 'answer', player: 0, value: ally })
+	assert.ok(b.queue[0]?.kind !== 'window' || !/defended/.test(b.queue[0].text))
+})
+
+test('an obligation with lasting text stays in front of you; Medical Emergency hurts at the end of a turn in hero form', () => {
+	let g = ready(game('rhino'))
+	const ob = put(g, '04164', 'env', -1)
+	g.jobs.push({ k: 'reveal', area: 0, player: 0, uid: ob, step: 0, fromDeck: false })
+	g = settle(resolveSteps(g, [], { area: 0, player: 0, src: ob }))
+	assert.equal(g.insts[ob].zone, 'play')
+	g = settle(apply(g, { t: 'flip', player: 0 }))
+	g = apply(g, { t: 'endTurn', player: 0 })
+	assert.equal(g.log.filter((l) => /^Medical Emergency: 1 damage/.test(l.t)).length, 1)
+})

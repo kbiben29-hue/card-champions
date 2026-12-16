@@ -54,6 +54,11 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   Sides is revealed at setup; co-op leader games reveal the leader's side scheme.
   Trigger windows (`openWindow`): villainAttacksYou (free identity interrupts like Spider-Sense resolve by
   themselves), attackDamage (Backflip-style prevention), treachery (cancel When Revealed), threatPlaced.
+  **Moments** (`momentOf()` in text.ts ↔ `emit()` / `stepEvent()` in engine.ts): phases, rounds, turns, changing form,
+  recovering, defending. `momentOf` reads a trigger into a `Moment`; `emit(g, { on, … })` pushes an `event` job: forced
+  abilities first, then each player's (free ones from play just happen, the rest are offered, cards in hand too). New
+  triggers (R4–R9): add the moment to both; the to-do checker follows `momentOf` by itself. Ends of turns are a
+  `turnEnd` job. "+N DEF for that attack" is undone after the attack; `noDamage` steps wait for its result.
   Armour attachments ("place it here instead … at least N damage") are handled in `damage()`.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
@@ -116,7 +121,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
 ## Next steps
 
 0. **Card automation: work down `CARD-TODO.md`** (Kris's request; "go down the card to-do list"). Run `npm run todo`
-   for the next job with just its lines, fix, test, `npm run todo -- done [R…]` to cross it off, commit. Don't read
+   for the next job with just its lines, fix, test, `npm run todo -- done [R…]` to cross it off, commit. Per go, do as many jobs as is cheapest in tokens: together when they share code, one when not. Don't read
    the card data or the whole list. Order: shared rules → heroes by popularity → aspect cards → villains → modular sets.
    Being *read* isn't the same as *working*: many triggers never fire, some costs aren't charged and most constant text
    (`Parsed.notes`) is ignored, all without a manual prompt. That is what the shared rules (R1–R17) are for.

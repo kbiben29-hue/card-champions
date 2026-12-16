@@ -7,7 +7,7 @@
 // what the engine now does: LIVE_WINDOWS, LIVE_TRIGGERS, LIVE_COSTS and LIVE_TEXT below.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { CARDS, heroes, packInfo, PACKS, scenarios, setInfo, type CardData } from '../src/data/data'
-import { parse, type Ability } from '../src/engine/text'
+import { momentOf, parse, type Ability } from '../src/engine/text'
 import '../src/engine/engine'
 import { POPULARITY } from './popular'
 
@@ -49,11 +49,11 @@ const LIVE_TEXT: RegExp[] = []
 /** true once playing an event charges its costs before the "→" */
 const EVENT_COSTS_LIVE = false
 const fires = (c: CardData, a: Ability) => {
+	if (momentOf(c, a)) return true // emit() in engine.ts announces it
 	if (a.window) return LIVE_WINDOWS.has(a.window) && !(a.window === 'played' && /^after you play /i.test(a.trigger ?? '') && !/this (card|event)/i.test(a.trigger ?? '') && !(a.trigger ?? '').toLowerCase().includes(c.n.toLowerCase()))
 	const t = a.trigger ?? ''
 	if (LIVE_TRIGGERS.some((r) => r.test(t))) return true
 	if (!/^forced/.test(a.timing)) return false
-	if (/after resolving step one of the villain phase/i.test(t) && ['main_scheme', 'side_scheme', 'environment'].includes(c.t)) return true
 	return ['villain', 'leader', 'minion', 'attachment', 'upgrade'].includes(c.t) && /when .*(attacks|schemes|activates)/i.test(t)
 }
 /** Text that needs no code: deck-building rules, set lists, and things the engine already follows. */
@@ -154,7 +154,7 @@ function render() {
 	const o = [
 		'# Card automation to-do list',
 		'',
-		'Tell Claude: **"go down the card to-do list"**. It does the next open job, crosses it off and stops after one or two.',
+		'Tell Claude: **"go down the card to-do list"**. It does the next open job, crosses it off and stops. How many jobs at a time is whatever uses the fewest tokens.',
 		'',
 		'The numbers are how many lines of card text are left in that job.',
 		'',
@@ -166,7 +166,8 @@ function render() {
 		'2. Fix them in `src/engine/text.ts` / `engine.ts`, preferring a general pattern over one card\'s wording. Add a test.',
 		'3. `npm test`, then `npm run sim -- 60` (must finish without errors).',
 		'4. `npm run todo -- done` (add the number for a shared rule: `-- done R3`). It recounts and crosses off. Never tick by hand.',
-		'5. Commit this file with the code and push. Stop after one big job or two small ones.',
+		'5. Commit this file with the code and push.',
+		'6. How many per go (Kris\'s request): whatever is cheapest in tokens. Do jobs together when they touch the same code or text (say which and why); do a single one when the next needs different code to be read.',
 		'',
 		'- A card that works through special code, or can only be done by hand, goes in `HANDLED` in `tools/todo.ts` with the reason.',
 		'- When a shared rule works, teach the checker in the same commit (`LIVE_…` lists in `tools/todo.ts`), then cross it off. Odd cards it doesn\'t cover move to their own card\'s job.',
