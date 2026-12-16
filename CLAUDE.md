@@ -15,6 +15,7 @@ other team's area across the top).
 npm run dev     # Vite app on :5173
 npm test        # tsx --test src/**/*.test.ts (node:test)
 npm run sim -- 50  # autoplayer games over every scenario; prints results and manual-prompt count
+npm run todo    # next card-automation job from CARD-TODO.md (see Next steps)
 npm run build   # vite build (base './')
 npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + meta.json
 ```
@@ -114,12 +115,12 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
 
 ## Next steps
 
-0. Card text automation in progress (goal agreed with Kris: 75%), **worked through in order of hero
-   popularity** (Kris's request): `tsx tools/popular.ts` lists heroes most-famous-first with their unread kit
-   text; `tsx tools/popular.ts <set>` shows one hero's. Done so far: roughly the top 30 (Spider-Man … She-Hulk);
-   next: nick_fury, gambit, rogue, magneto, nightcrawler, ghost_spider, wsp, qsv, nebu, valk… Read so far ~61% of
-   player abilities, ~53% of encounter abilities; measure with a coverage script over `CARDS` × `parse()` counting
-   abilities with no `manual` step; `npm run sim -- 120 --why` lists the unread text players actually hit, most first.
+0. **Card automation: work down `CARD-TODO.md`** (Kris's request; "go down the card to-do list"). Run `npm run todo`
+   for the next job with just its lines, fix, test, `npm run todo -- done [R…]` to cross it off, commit. Don't read
+   the card data or the whole list. Order: shared rules → heroes by popularity → aspect cards → villains → modular sets.
+   Being *read* isn't the same as *working*: many triggers never fire, some costs aren't charged and most constant text
+   (`Parsed.notes`) is ignored, all without a manual prompt. That is what the shared rules (R1–R17) are for.
+   `npm run sim -- 120 --why` lists the unread text players actually hit, most first. Already there:
    "When X attacks" abilities now run as steps during the activation (`attackPlus`, choices, discard after
    attack); "Special" abilities (with their italic labels, e.g. The Hood's Foul Play) resolve via `special`;
    coloured costs inside choices via `spendRes`. Also: `fallback()` in text.ts (tidy qualifiers, split "A and

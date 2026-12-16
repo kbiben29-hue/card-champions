@@ -27,10 +27,13 @@ const unread = (set: string) => {
 		}
 	return { out, total }
 }
-const want = process.argv[2]
-if (want) for (const l of unread(want).out) console.log(l.slice(0, 160))
-else
-	order.forEach((s, i) => {
-		const u = unread(s)
-		console.log(`${String(i + 1).padStart(2)} ${s.padEnd(20)} ${u.out.length} unread / ${u.total}`)
-	})
+// only when run directly (tools/todo.ts imports the order)
+if (process.argv[1]?.endsWith('popular.ts')) {
+	const want = process.argv[2]
+	if (want) for (const l of unread(want).out) console.log(l.slice(0, 160))
+	else
+		order.forEach((s, i) => {
+			const u = unread(s)
+			console.log(`${String(i + 1).padStart(2)} ${s.padEnd(20)} ${u.out.length} unread / ${u.total}`)
+		})
+}

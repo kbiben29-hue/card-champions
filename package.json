@@ -10,6 +10,7 @@
 		"preview": "vite preview",
 		"test": "tsx --test src/**/*.test.ts",
 		"sim": "tsx tools/sim.ts",
+		"todo": "tsx tools/todo.ts",
 		"data": "node scripts/build-data.mjs",
 		"desktop:dev": "npx --yes @tauri-apps/cli@^2 dev",
 		"desktop:build": "npx --yes @tauri-apps/cli@^2 build"
