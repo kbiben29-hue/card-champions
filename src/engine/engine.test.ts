@@ -1277,3 +1277,173 @@ test('every cost in the game can be charged without trouble', () => {
 	}
 	assert.ok(used > 500, String(used))
 })
+
+// ───────── R11: abilities printed in unusual ways ─────────
+
+/** Black Widow (the villain) with this card on top of the encounter deck */
+function widow(top: string, hero = 'spider_man', play: string[] = []) {
+	const f = fight(hero, [], play)
+	const { g, v, main } = f
+	g.insts[v].code = '50064'
+	g.insts[main].thr = 3
+	const uid = put(g, top, 'side', -1)
+	g.insts[uid].zone = 'encDeck'
+	g.areas[0].encDeck.unshift(uid)
+	return { ...f, top: uid }
+}
+
+test('Preparation: attacking Black Widow removes 1 threat and resolves the discarded card', () => {
+	let f = widow('50079') // Widow's Bite: after this attack, stun the attacking character
+	const atk = stat(f.g, f.me, 'atk')
+	let a = settle(hit(f.g, f.v))
+	assert.deepEqual([a.insts[f.main].thr, a.insts[f.v].dmg, a.insts[f.me].stun, a.insts[f.top].zone], [2, atk, 1, 'encDiscard'])
+
+	f = widow('50076') // Attacrobatics
+	a = settle(hit(f.g, f.v))
+	assert.deepEqual([a.insts[f.v].dmg, a.insts[f.me].dmg], [0, f.g.insts[f.me].dmg])
+	f.g.areas[0].expert = true
+	a = settle(hit(f.g, f.v))
+	assert.deepEqual([a.insts[f.v].dmg, a.insts[f.me].dmg], [0, f.g.insts[f.me].dmg + atk])
+
+	f = widow('50073') // A.I.M. Grunt takes the attack
+	a = settle(hit(f.g, f.v))
+	assert.deepEqual([a.insts[f.v].dmg, a.insts[f.top].dmg >= 1 || a.insts[f.top].zone === 'encDiscard'], [0, true])
+
+	f = widow('50071') // Stun Net
+	a = settle(hit(f.g, f.v))
+	assert.deepEqual([a.insts[f.top].zone, a.insts[f.top].host, a.areas[0].encDiscard.includes(f.top)], ['attached', f.me, false])
+
+	f = widow('50068') // her Gauntlet attaches to the villain, not to a hero called Black Widow
+	a = settle(hit(f.g, f.v))
+	assert.equal(a.insts[f.top].host, f.v)
+
+	// nothing left to remove: no Preparation
+	f = widow('50079')
+	f.g.insts[f.main].thr = 0
+	a = settle(hit(f.g, f.v))
+	assert.equal(a.insts[f.me].stun, 0)
+})
+
+test('Preparation given to cards without one, and the Gauntlet goes when none was resolved', () => {
+	let f = widow('01101')
+	const gog = put(f.g, '50070', 'attached', -1, f.v)
+	let a = settle(hit(f.g, f.v))
+	assert.deepEqual([a.insts[f.v].dmg, a.insts[gog].zone], [0, 'encDiscard'])
+	for (const [top, zone] of [['01101', 'encDiscard'], ['50079', 'attached']] as const) {
+		f = widow(top)
+		const gl = put(f.g, '50068', 'attached', -1, f.v)
+		a = hit(f.g, f.v)
+		while (a.queue.length) a = answer(a, a.queue[0].kind === 'window' ? 0 : (autoIntent(a) as { value: number }).value)
+		assert.equal(a.insts[gl].zone, zone, top)
+	}
+})
+
+test('Forced Actions can be used at any time, and happen by themselves before the player phase ends', () => {
+	const { g, main, me } = fight()
+	const serve = put(g, '60107', 'play', -1)
+	g.insts[serve].ctr = 3
+	const act = actionsFor(g, 0, serve)
+	assert.equal(act.length, 1)
+	assert.equal(act[0].why, undefined)
+	const t = g.insts[main].thr
+	const a = settle(useIt(g, serve))
+	assert.deepEqual([a.insts[main].thr, a.insts[serve].ctr, a.insts[serve].ex], [t + 2, 2, true])
+	const end = (x: Game) => apply(x, { t: 'endTurn', player: 0 })
+	const said = (x: Game) => x.log.filter((l) => /Forced Action/.test(l.t)).length
+	assert.deepEqual([said(end(g)), said(end(a))], [1, 0])
+	assert.equal(end(g).insts[serve].ctr, 2)
+	// Conditioned by the Hand: "Forced Response (Hero)" only in hero form
+	assert.equal(parse(card('63028')).abilities[0].form, 'hero')
+	void me
+})
+
+test('gained abilities: only while their condition is true', () => {
+	const { g, ids } = fight('spider_man', [], ['29004', '22033'])
+	const [brawn, guard] = ids
+	const has = (x: Game, u: number) => actionsFor(x, 0, u).some((a) => a.intent.t === 'ability')
+	assert.equal(has(g, brawn), false)
+	g.insts[brawn].ex = true
+	assert.equal(has(g, brawn), true)
+	// Everyday Hero heals 1 when spent by a Civilian identity
+	const civ = heroes().find((h) => /civilian/i.test(card(h.alter).tr ?? ''))
+	assert.ok(civ)
+	const { g: e, ids: ei, me } = fight(civ.set, ['01088', '28019', '01084'])
+	e.players[0].form = 'alter'
+	e.insts[me].code = e.players[0].alter
+	e.insts[me].dmg = 3
+	const after = (x: Game) => settle(resolveSteps(x, [{ k: 'cost', c: { k: 'res', n: 1 } }], { area: 0, player: 0, src: me })).insts
+	e.players[0].hand = [ei[1]]
+	const r = after(e)
+	assert.deepEqual([r[ei[1]].zone, r[me].dmg], ['discard', 2])
+	// Guardians of the Galaxy: every character needs the trait
+	const { g: s, ids: si } = fight('stld', ['01088'], ['22033'])
+	s.players[0].hand = []
+	const n = () => {
+		const up = put(s, CARDS.find((c) => c.t === 'upgrade' && /^Attach to an ally/i.test(c.x ?? '') && !c.cost)?.c ?? CARDS.find((c) => c.t === 'upgrade' && /Attach to an ally/i.test(c.x ?? '') && (c.cost ?? 9) <= 1)!.c, 'hand')
+		const pal = put(s, CARDS.find((c) => c.t === 'ally' && /guardian/i.test(c.tr ?? ''))!.c, 'play')
+		put(s, '01088', 'hand')
+		const a = settle(apply(s, { t: 'play', player: 0, uid: up, pay: [], target: pal }))
+		assert.equal(a.insts[up].host, pal)
+		return a.log.filter((l) => /^Guardians of the Galaxy: After/.test(l.t)).length
+	}
+	const alone = n()
+	// choosing the ally after tapping the card counts too
+	const t = structuredClone(s)
+	put(t, CARDS.find((c) => c.t === 'ally' && /guardian/i.test(c.tr ?? ''))!.c, 'play')
+	const up = put(t, CARDS.find((c) => c.t === 'upgrade' && /^Attach to an ally/i.test(c.x ?? '') && !c.cost)?.c ?? CARDS.find((c) => c.t === 'upgrade' && /Attach to an ally/i.test(c.x ?? '') && (c.cost ?? 9) <= 1)!.c, 'hand')
+	let b = apply(t, { t: 'play', player: 0, uid: up, pay: [] })
+	assert.equal(b.queue[0]?.kind, 'target')
+	b = settle(b)
+	assert.ok(b.log.some((l) => /^Guardians of the Galaxy: After/.test(l.t)))
+	put(s, '01084', 'play') // Mockingbird is no Guardian
+	s.players[0].hand = []
+	assert.deepEqual([alone, n()], [1, 0])
+	void si
+	void guard
+})
+
+test('Hellcat and Pip the Troll act from the hand', () => {
+	const { g, ids } = fight('daredevil', ['61025'])
+	const x = structuredClone(g)
+	const cat = ids[0]
+	const can = actionsFor(g, 0, cat).some((a) => a.intent.t === 'ability')
+	assert.equal(can, /defender/i.test(card(g.players[0].hero).tr ?? ''))
+	assert.ok(can)
+	let a = settle(useIt(g, cat))
+	assert.equal(a.insts[cat].zone, 'play')
+	a = settle(apply(a, { t: 'endTurn', player: 0 }))
+	assert.notEqual(a.insts[cat].zone, 'play')
+	const other = fight('spider_man', ['61025'])
+	assert.equal(actionsFor(other.g, 0, other.ids[0]).length, 0)
+	void x
+
+	const { g: p, ids: pi } = attacked('spider_man', ['21032', '01088', '01089'], [])
+	let b = p.queue.length ? p : apply(p, { t: 'endTurn', player: 0 })
+	let n = 0
+	let seen = false
+	while (b.queue.length && n++ < 60 && !seen) {
+		const q = b.queue[0]
+		const k = q.kind === 'window' ? q.options.findIndex((o) => o.uid === pi[0]) : -1
+		if (k >= 0) {
+			seen = true
+			b = answer(b, k)
+		} else b = answer(b, q.kind === 'defend' || q.kind === 'window' ? null : (autoIntent(b) as { value: number }).value)
+	}
+	assert.ok(seen)
+	assert.equal(b.insts[pi[0]].zone, 'play')
+	assert.equal(b.insts[pi[0]].tough, 1)
+})
+
+test('When Revealed (Norman Osborn) and "each minion gains: When Defeated"', () => {
+	const one = parse(card('02013')).abilities
+	assert.deepEqual(one.map((a) => a.villain), ['Green Goblin', 'Norman Osborn'])
+	const { g, main } = fight()
+	g.insts[main].code = '60142b'
+	for (const [code, n] of [['01101', 1], [CARDS.find((c) => c.t === 'minion' && /\bElite\b/i.test(c.tr ?? '') && !/defeat/i.test(c.x ?? ''))!.c, 2]] as const) {
+		const x = structuredClone(g)
+		x.insts[main].thr = 5
+		const m = put(x, code, 'engaged', -1)
+		const a = settle(apply(x, { t: 'tool', player: 0, uid: m, op: 'defeat' }))
+		assert.equal(a.insts[main].thr, 5 - n, code)
+	}
+})

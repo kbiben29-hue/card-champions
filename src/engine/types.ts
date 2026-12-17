@@ -228,6 +228,10 @@ export interface PowerJob {
 	cleared?: boolean
 	killed?: boolean
 	cancelled?: boolean
+	/** "Prevent all damage from this attack" (back: in expert mode the attacker takes it) */
+	shut?: true | 'back'
+	/** a Preparation ability was resolved during it */
+	prepared?: true
 	/** the enemy about to take damage, those already announced, less damage for them, and what they took */
 	facing?: number
 	told?: string[]
@@ -241,7 +245,7 @@ export interface PowerJob {
 
 export type Job =
 	| { k: 'event'; ev: Ev; step: number; left: number[]; used: string[]; fixed?: { uid: number; k: number; p: number }[] }
-	| { k: 'turnEnd'; player: number; step: number }
+	| { k: 'turnEnd'; player: number; step: number; discard?: number[]; forced?: string[] }
 	| PowerJob
 	/** announce something once everything above it is done */
 	| { k: 'say'; ev: Ev }

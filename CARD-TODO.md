@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**11 of 209 jobs done. 1469 of 4187 cards (35%) need nothing more.**
+**12 of 209 jobs done. 1496 of 4187 cards (36%) need nothing more.**
 
 For Claude, each time:
 
@@ -20,7 +20,7 @@ For Claude, each time:
 - A shared rule too big for one go: do the most common wordings first (they are listed first), update the checker and leave it open with the smaller number.
 - The checker sees text the game skips. It can't see text that is read wrongly, so the tests matter.
 
-## 1. Shared rules (10/17)
+## 1. Shared rules (11/17)
 
 One engine change each, and every card that uses the rule starts working. The number is how many card lines it covers.
 
@@ -34,19 +34,18 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R8** ~~Threat placed on or removed from a scheme~~
 - [x] **R9** ~~Cards played, spent, drawn, discarded, revealed, engaged, counters…~~
 - [x] **R10** ~~Costs before the "→" that are not charged~~
-- [ ] **R11** Abilities the reader misses because of how they are printed · 59
-  - named abilities ("Healing Factor - Response:"), "When Revealed (Name):", a missing colon, abilities given to another card
+- [x] **R11** ~~Abilities the reader misses because of how they are printed~~
 - [ ] **R12** Who may play it, and how many · 257
   - Play only if…, Max 1 per player / enemy / ally, Requirement (…): playProblem()
 - [ ] **R13** Cheaper cards and doubled resources · 58
   - The Power of Justice etc.: resourcesOf / affordable / autoPay / spend need to know the card being paid for
 - [ ] **R14** Stat bonuses that depend on something · 197
   - "+1 ATK for each…", "while you have…", "each enemy gets…", "-1 ATK": stat(), handSize(), ally limit
-- [ ] **R15** Keywords and traits gained · 417
+- [ ] **R15** Keywords and traits gained · 416
   - "attacks gain piercing / overkill", "gains the Aerial trait", "while … gains guard", Teamwork: kw() and hasTrait()
-- [ ] **R16** "Cannot", "can only" and "must" rules · 194
+- [ ] **R16** "Cannot", "can only" and "must" rules · 193
   - cannot take damage / be defeated / ready / leave play, must defend…
-- [ ] **R17** Damage reduction, ignoring guard or crisis, "treat as" · 67
+- [ ] **R17** Damage reduction, ignoring guard or crisis, "treat as" · 66
   - damage(), thwartTargets(), attackTargets()
 
 ## 2. Heroes (0/71)
@@ -104,7 +103,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-angel** Angel (Warren Worthington III) · 10
 - [ ] **H-elektra** Elektra (Elektra Natchios) · 22
 - [ ] **H-luke_cage** Luke Cage (Luke Cage) · 13
-- [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 18
+- [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 21
 - [ ] **H-iron_fist** Iron Fist (Danny Rand) · 16
 - [ ] **H-warlock** Adam Warlock (Adam Warlock) · 8
 - [ ] **H-nova** Nova (Sam Alexander) · 8
@@ -139,7 +138,7 @@ The cards any hero can put in a deck.
 - [ ] **A-justice-i-p** Justice I-P · 18
 - [ ] **A-justice-q-s** Justice Q-S · 17
 - [ ] **A-justice-t-z** Justice T-Z · 7
-- [ ] **A-leadership-a-c** Leadership A-C · 20
+- [ ] **A-leadership-a-c** Leadership A-C · 19
 - [ ] **A-leadership-d-h** Leadership D-H · 15
 - [ ] **A-leadership-i-p** Leadership I-P · 27
 - [ ] **A-leadership-q-s** Leadership Q-S · 20
@@ -164,7 +163,7 @@ In release order, with the sets each scenario always uses.
 - [x] **S-rhino** ~~The Break-In! (Core Set)~~
 - [ ] **S-klaw** Underground Distribution (Core Set) · only needs the shared rules
 - [ ] **S-ultron** The Crimson Cowl (Core Set) · 3
-- [ ] **S-risky_business** Hostile Takeover (The Green Goblin) · 7
+- [ ] **S-risky_business** Hostile Takeover (The Green Goblin) · 9
 - [ ] **S-mutagen_formula** Unleashing the Mutagen (The Green Goblin) · 14
 - [ ] **S-wrecking_crew** Breakout (The Wrecking Crew) · 80
 - [ ] **S-crossbones** Attack on Mount Athena (The Rise of Red Skull) · 11
@@ -180,14 +179,14 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-ronan** Interception Imminent (The Galaxy's Most Wanted) · 4
 - [ ] **S-ebony_maw** Attack on Knowhere (The Mad Titan's Shadow) · 16
 - [ ] **S-tower_defense** Under Siege (The Mad Titan's Shadow) · 18
-- [ ] **S-thanos** The Infinity Stones (The Mad Titan's Shadow) · 14
+- [ ] **S-thanos** The Infinity Stones (The Mad Titan's Shadow) · 15
 - [ ] **S-hela** Odin's Torment (The Mad Titan's Shadow) · 16
-- [ ] **S-loki** All Hail King Loki (The Mad Titan's Shadow) · 56
+- [ ] **S-loki** All Hail King Loki (The Mad Titan's Shadow) · 55
 - [ ] **S-the_hood** Making Connections (The Hood) · 12
-- [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 17
+- [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 19
 - [ ] **S-venom** "Leave Us Alone!" (Sinister Motives) · 11
-- [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 12
-- [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 39
+- [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 18
+- [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 41
 - [ ] **S-sabretooth** Stalked by Sabretooth (Mutant Genesis) · 13
 - [ ] **S-project_wideawake** Night of the Sentinels (Mutant Genesis) · 16
 - [ ] **S-master_mold** The Sentinel Factory (Mutant Genesis) · 10
@@ -206,7 +205,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-apocalypse** The Age of Apocalypse (Age of Apocalypse) · 20
 - [ ] **S-dark_beast** Dark Beast's Bogus Journey (Age of Apocalypse) · 5
 - [ ] **S-en_sabah_nur** En Sabah Nur's Pyramid (Age of Apocalypse) · 27
-- [ ] **S-black_widow_villain** The Widow's Web (Agents of S.H.I.E.L.D.) · 10
+- [ ] **S-black_widow_villain** The Widow's Web (Agents of S.H.I.E.L.D.) · 1
 - [ ] **S-batroc** Infiltrate A.I.M. Island Embassy (Agents of S.H.I.E.L.D.) · 11
 - [ ] **S-m.o.d.o.k.** Upgrading Adaptoids (Agents of S.H.I.E.L.D.) · 48
 - [ ] **S-thunderbolts** Apprehending Rogue Agents (Agents of S.H.I.E.L.D.) · 22
@@ -245,7 +244,7 @@ By the box they came in.
 - [ ] **M-mojo** Mojo Mania · 37
 - [ ] **M-next_evol** NeXt Evolution · 37
 - [ ] **M-deadpool** Deadpool · 10
-- [ ] **M-aoa** Age of Apocalypse · 76
+- [ ] **M-aoa** Age of Apocalypse · 80
 - [ ] **M-iceman** Iceman · 3
 - [ ] **M-jubilee** Jubilee · 5
 - [ ] **M-ncrawler** Nightcrawler · 4
@@ -256,7 +255,7 @@ By the box they came in.
 - [ ] **M-falcon** Falcon · 8
 - [ ] **M-winter** Winter Soldier · 5
 - [ ] **M-tt** Trickster Takeover · 8
-- [ ] **M-cw** Civil War · 78
+- [ ] **M-cw** Civil War · 77
 - [ ] **M-synthezoid** Synthezoid Smackdown · 21
 - [ ] **M-hercules** Hercules · 1
 - [ ] **M-fne** Fear No Evil · 139

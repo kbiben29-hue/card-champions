@@ -94,6 +94,11 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   `shareBill()` hands what was paid to the effect's ctx by `Ctx.bill`: `paid` {n, cards} (= "X", "for each … this way" → "thing paid" in `paidBody()`),
   `that`, `picks`, `milled`. `payFor()` picks cards for an event's printed cost and keeps what its "→" cost needs; resource types are checked by
   `pays()`. "Take N damage" can't be paid with a tough status card, "deal N damage to" can (FFG). Unread costs are a "First: …" manual prompt.
+  **Printed oddly** (R11): `Ability.when` (`Gain[]`: "If / While …, this card gains: "…"", checked by `holds()`; `inHand` abilities act from the hand),
+  `Parsed.gives` (abilities given to each minion / each encounter card without a Preparation; read with `given()`), `must` = Forced Action
+  (`forcedLeft()`: whatever is still payable is used by `stepTurnEnd()` before the player phase ends, FFG rule), `first` = first player only,
+  `villain` = "When Revealed (Norman Osborn)". "Preparation" abilities run from the `prepare` step during your attack (`prepBody()`, `PowerJob.shut` / `prepared`).
+  Cards played from hand are announced by `arrived()`, after the player chose what they attach to.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).

@@ -75,7 +75,7 @@ function problems(c: CardData): Problem[] {
 	if (HANDLED[c.c]) return []
 	const out: Problem[] = []
 	const p = parse(c)
-	for (const a of p.abilities) {
+	for (const a of [...p.abilities, ...(p.gives ?? []).map((q) => q.ability)]) {
 		for (const t of deepManual(a.steps)) out.push({ card: c, text: `by hand: ${t}` })
 		if (/response|interrupt/i.test(a.timing) && !fires(c, a)) {
 			const t = a.trigger ?? a.text

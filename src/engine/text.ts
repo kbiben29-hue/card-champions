@@ -175,6 +175,10 @@ export type Step =
 	| { k: 'powerPlus'; n: Num }
 	| { k: 'powerCons'; n: Num | 'none' }
 	/** once the attack / thwart is over (if it removed all threat, dealt damage or defeated its target) */
+	| { k: 'enterSelf' }
+	| { k: 'prepare' }
+	| { k: 'shut'; back?: true }
+	| { k: 'attackMe' }
 	| { k: 'powerEnd'; if?: 'cleared' | 'hurt' | 'killed'; steps: Step[] }
 	/** paying for the ability, before its effect */
 	| { k: 'cost'; c: Cost }
@@ -192,6 +196,7 @@ export type Timing =
 	| 'setup'
 	| 'special'
 	| 'boost'
+	| 'preparation'
 
 /** Which cards a cost may use; `traits` without dots ("shield") */
 export interface Match {
@@ -229,6 +234,8 @@ export type Cost =
 	| { k: 'do'; text: string; steps: Step[] }
 	| { k: 'other'; text: string }
 
+/** what has to be true for a gained ability */
+export type Gain = { k: 'all'; allies?: true; trait: string } | { k: 'trait'; trait: string } | { k: 'exhausted' } | { k: 'inHand' }
 export interface Ability {
 	timing: Timing
 	/** Hero / Alter-Ego restriction */
@@ -251,6 +258,14 @@ export interface Ability {
 	name?: string
 	/** for When Revealed (Hero) / (Alter-Ego) */
 	revealForm?: 'hero' | 'alter'
+	/** "When Revealed (Norman Osborn)": only while the villain shows that name */
+	villain?: string
+	/** "Forced Action": the player phase can't end while it can still be used */
+	must?: true
+	/** "First Player Action / Interrupt" */
+	first?: true
+	/** "If / While …, this card gains: "…"": only then */
+	when?: Gain[]
 }
 
 export type Window =
@@ -276,6 +291,8 @@ export interface Parsed {
 	/** lines we kept as plain notes (rules that just apply, e.g. Hero form only) */
 	notes: string[]
 	formOnly?: 'hero' | 'alter'
+	/** abilities it gives to each minion, or to each encounter card without a Preparation ability of its own */
+	gives?: { to: 'minion' | 'unprepared'; ability: Ability }[]
 }
 
 const strip = (s: string) =>
@@ -1184,7 +1201,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 const TIMING: [RegExp, Timing, ('hero' | 'alter')?][] = [
 	[/^hero action$/i, 'action', 'hero'],
 	[/^alter-ego action$/i, 'action', 'alter'],
-	[/^(first player )?action$/i, 'action'],
+	[/^((first player|forced) )?action$/i, 'action'],
 	[/^hero resource$/i, 'resource', 'hero'],
 	[/^alter-ego resource$/i, 'resource', 'alter'],
 	[/^resource$/i, 'resource'],
@@ -1193,10 +1210,11 @@ const TIMING: [RegExp, Timing, ('hero' | 'alter')?][] = [
 	[/^response$/i, 'response'],
 	[/^hero interrupt$/i, 'interrupt', 'hero'],
 	[/^alter-ego interrupt$/i, 'interrupt', 'alter'],
-	[/^interrupt$/i, 'interrupt'],
-	[/^forced response$/i, 'forcedResponse'],
-	[/^forced interrupt( \(hero\))?$/i, 'forcedInterrupt'],
-	[/^when revealed( \((hero|alter-ego)\))?$/i, 'whenRevealed'],
+	[/^(first player )?interrupt$/i, 'interrupt'],
+	[/^forced response( \((hero|alter-ego)\))?$/i, 'forcedResponse'],
+	[/^forced interrupt( \((hero|alter-ego)\))?$/i, 'forcedInterrupt'],
+	[/^when revealed( \([^)]+\))?$/i, 'whenRevealed'],
+	[/^preparation$/i, 'preparation'],
 	[/^when defeated$/i, 'whenDefeated'],
 	[/^setup$/i, 'setup'],
 	[/^special$/i, 'special'],
@@ -1985,6 +2003,20 @@ function paidBody(b: string): string {
 		.replace(/\s+\./g, '.')
 }
 
+/** "Preparation" abilities answer an attack on Black Widow, the villain: they change that attack, or wait for its end. */
+function prepBody(b: string): string {
+	const D = (s: Step) => `⟪do ${JSON.stringify(s)}⟫`
+	return b
+		.replace(/attach this card to Black Widow/i, 'attach this card to the villain')
+		.replace(/Prevent all damage from this attack\. In expert mode, deal that much damage to the attacking character/i, D({ k: 'shut', back: true }))
+		.replace(/Prevent all damage from this attack/i, D({ k: 'shut' }))
+		.replace(/Then, resolve this attack against .+ instead/i, D({ k: 'attackMe' }))
+		.replace(/Discard 1 event card from your hand/i, D({ k: 'cost', c: { k: 'cards', act: 'discard', from: 'hand', what: [{ kind: 'event' }], n: 1, text: 'Discard 1 event card from your hand' } }))
+		.replace(/After this attack, attach this card to the attacking character/i, D({ k: 'powerEnd', steps: [{ k: 'attachSelf', who: 'that' }] }))
+		.replace(/After this attack, put this minion into play engaged with you/i, D({ k: 'powerEnd', steps: [{ k: 'engageSelf' }] }))
+		.replace(/After this attack, stun the attacking character/i, D({ k: 'powerEnd', steps: [{ k: 'status', s: 'stun', who: 'that' }] }))
+}
+
 const cache = new Map<string, Parsed>()
 
 export function parse(c: CardData, alterName?: string): Parsed {
@@ -1998,7 +2030,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	const lines: string[] = []
 	// "Surge.<b>When Revealed</b>: …" — a new ability starts at a bold timing word, even on the same line
 	const raw = (c.x ?? '')
-		.replace(/<i>([^<]{2,40})<\/i>\s*[—–-]\s*(<b>Special<\/b>)\s*:/g, '$2: ⟦$1⟧ ').replace(/([.)])\s*(?=<b>[^<]*?(?:When Revealed|When Defeated|When Completed|Forced|Response|Interrupt|Action|Resource|Setup|Special|Boost)[^<]*<\/b>)/g, '$1\n')
+		.replace(/^([^<\n—]{2,40}?)\s*—\s*(<b>Special<\/b>)\s*:/gm, '<i>$1</i> — $2:')
+		.replace(/Alter_Ego/g, 'Alter-Ego')
+		.replace(/^Attack to (?=[A-Z])/gm, 'Attach to ') // typos in the card data
+		.replace(/\bspend\[/g, 'spend [')
+		.replace(/<i>([^<]{2,40})<\/i>\s*[—–-]\s*(<b>Special<\/b>)\s*:/g, '$2: ⟦$1⟧ ').replace(/([.)])\s*(?=(?:\[star\]\s*)?<b>[^<]*?(?:When Revealed|When Defeated|When Completed|Forced|Response|Interrupt|Action|Resource|Setup|Special|Boost)[^<]*<\/b>)/g, '$1\n')
 	for (const l of strip(raw)
 		.split('\n')
 		.map((l) => l.trim())
@@ -2021,13 +2057,42 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		}
 		// "Spider-Sense — Interrupt: ..." (identity ability names)
 		let abName = ''
-		line = line.replace(/^([^—–−:•]{1,40}?)\s*[—–−-]\s*(?=(Hero |Alter-Ego |Forced )?(Action|Interrupt|Response|Resource)\b)/i, (_w, x) => {
+		line = line.replace(/^([^—–−:•]{1,40}?)\s*[—–−-]\s*(\[star\]\s*)?(?=(Hero |Alter-Ego |Forced |First Player )?(Action|Interrupt|Response|Resource)\b)/i, (_w, x, st) => {
 			abName = x.replace(/["“”]/g, '').trim().toLowerCase()
+			if (st) star = true
 			return ''
 		})
+		// "If / While …, this card gains: "Response: …"", "Each minion gains: "When Defeated: …""
+		let when: Gain[] | undefined
+		let gives: 'minion' | 'unprepared' | undefined
+		const gq = line.match(/^(.+?) gains?(?: the text)?:?\s*["“]((?:(?:Hero |Alter-Ego )?(?:Action|Interrupt|Response|Resource)|When Defeated|Preparation)\b[\s\S]+?)["”]?\s*$/)
+		if (gq) {
+			const t = gq[1].replace(/\[\[|\]\]/g, '')
+			if (/^each minion$/i.test(t)) gives = 'minion'
+			else if (/^each encounter card without a printed "Preparation" ability$/i.test(t)) gives = 'unprepared'
+			else {
+				const q = t.match(/^(?:if|while) (.+?), (?:(.+?) and )?(?:this card(?: (can [^"]+?) and)?|he|she|it)$/i)
+				const tr = q?.[1].match(/^each of your (characters|allies) has the (.+) trait$/i)
+				const id = q?.[1].match(/^your (?:identity|hero) has the (.+) trait$/i)
+				if (tr) when = [{ k: 'all', trait: tr[2].toLowerCase(), ...(/allies/i.test(tr[1]) ? { allies: true as const } : {}) }]
+				else if (id) when = [{ k: 'trait', trait: id[1].toLowerCase() }]
+				else if (q && q[1] === `${c.n} is exhausted`) when = [{ k: 'exhausted' }]
+				else if (q && q[1] === `${c.n} is in your hand`) when = [{ k: 'inHand' }]
+				// "Action: Put Hellcat into play from your hand"
+				if (when && /^Action: Put .+ into play from your hand\b/.test(gq[2])) when.push({ k: 'inHand' })
+				// the rest of the sentence is a constant ability of its own
+				const rest = q && (q[2] ?? (q[3] && `this card ${q[3]}`))
+				if (when && q && rest) out.notes.push(`${/^if/i.test(t) ? 'If' : 'While'} ${q[1]}, ${rest}.`)
+			}
+			if (when || gives)
+				line = gq[2]
+					.replace(/\bput (.+?) into play (?:from your hand|under that player's control)/i, (w, x) => (x === c.n ? '⟪do {"k":"enterSelf"}⟫' : w))
+					.replace(/\bdiscard (?:her|him)(?=\.)/i, 'discard this card')
+					.replace(/ for a player(?=,)/, '').replace(/that player's identity/, 'your identity')
+		}
 		// "Hero Action: (attack): …" → "Hero Action (attack): …"
 		line = line.replace(/^([A-Za-z-]+(?: [A-Za-z-]+){0,2})\s*:\s*\(([a-z ,]+)\)\s*:/, '$1 ($2):')
-		const head = line.match(/^([A-Za-z-]+(?: [A-Za-z-]+){0,2}(?: \((?:Hero|Alter-Ego)\))?)\s*(?:\(([a-z ,]+)\))?\s*:\s*([\s\S]*)$/)
+		const head = line.match(/^([A-Za-z-]+(?: [A-Za-z-]+){0,2}(?: \((?:Hero|Alter-Ego|(?<=When Revealed \()[A-Z][^)]*)\))?)\s*(?:\(([a-z ,]+)\))?\s*:\s*([\s\S]*)$/)
 		const tm = head && TIMING.find(([re]) => re.test(head[1].trim()))
 		if (head && tm) {
 			const [, label, tag, rest] = head
@@ -2041,7 +2106,13 @@ export function parse(c: CardData, alterName?: string): Parsed {
 				body = body.slice(lb[0].length)
 			}
 			const rf = label.match(/\((hero|alter-ego)\)/i)
-			if (rf) ab.revealForm = rf[1].toLowerCase() === 'hero' ? 'hero' : 'alter'
+			const rform = rf && (rf[1].toLowerCase() === 'hero' ? ('hero' as const) : ('alter' as const))
+			if (rform && timing === 'whenRevealed') ab.revealForm = rform
+			else if (rform) ab.form = rform // "Forced Response (Hero)"
+			else if (timing === 'whenRevealed' && /\(/.test(label)) ab.villain = label.match(/\(([^)]+)\)/)![1]
+			if (/^forced action$/i.test(label)) ab.must = true
+			if (/^first player /i.test(label)) ab.first = true
+			if (when) ab.when = when
 			const lim = body.match(/\(limit once per (round|phase)(?: per player)?\.?\)/i)
 			if (lim) {
 				ab.limit = lim[1].toLowerCase() as 'round'
@@ -2068,6 +2139,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 					body = tr[2]
 				}
 			}
+			if (timing === 'preparation') body = prepBody(body)
+			body = body.replace(/discard the top card of the encounter deck and resolve each "Preparation" ability on that card/i, '⟪do {"k":"prepare"}⟫')
 			let printed = ''
 			const arrow = body.split('→')
 			// an arrow inside a bullet is that option's cost, not the ability's
@@ -2107,7 +2180,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			if (plain && JSON.stringify(ab.steps).includes('⟪')) ab.steps = effect(plain, names, villainNames)
 			if (printed && /"text":"[^"]*(?:thing paid|place X|return that card)/.test(JSON.stringify(ab.steps))) ab.steps = effect(printed, names, villainNames)
 			for (const st of ab.steps) if (st.k === 'choose') for (const o of st.options) o.label = o.label.replace(/⟪plus (-?\d+)[^⟫]*⟫/g, (_w, n) => `${Number(n) > 0 ? '+' : ''}${n} for this use`).replace(/⟪[^⟫]*⟫/g, '')
-			out.abilities.push(ab)
+			if (gives) (out.gives ??= []).push({ to: gives, ability: ab })
+			else out.abilities.push(ab)
 			continue
 		}
 		// keyword line(s): "Guard. Toughness." "Retaliate 1." "Uses (3 web counters)."

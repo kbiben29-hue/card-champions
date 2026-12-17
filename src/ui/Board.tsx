@@ -26,6 +26,7 @@ import {
 	nameOf,
 	playArea,
 	playProblem,
+	forcedLeft,
 	sides,
 	stat,
 	thwartTargets,
@@ -666,10 +667,13 @@ export function Board({
 	// a gentle warning: in hero form with little health left, the villain will attack you
 	const hp0 = g.insts[pl.ident] ? stat(g, pl.ident, 'hp') - g.insts[pl.ident].dmg : 0
 	const lowHp = myTurn && pl.form === 'hero' && !pl.flippedThisRound && hp0 <= Math.max(3, Math.ceil(stat(g, pl.ident, 'hp') * 0.4))
+	const mustDo = myTurn ? forcedLeft(g, me).map((o) => nameOf(g, o.uid)) : []
+	const forcedNote = mustDo.length > 0 && <span className="hint warn">Forced Action still to use: {mustDo.join(', ')}. Use it when it suits you, or it happens before the player phase ends.</span>
 	const actionBar = myTurn && !aim && (
 		<div className="action-bar">
 			{ending ? (
 				<>
+					{forcedNote}
 					<span>Tap any cards to discard before you draw back up ({handSize(g, me)}), then:</span>
 					<button className="primary" onClick={() => (send({ t: 'endTurn', player: me, discard: marked }), setEnding(false), setMarked([]))}>
 						End turn{marked.length ? ` (discard ${marked.length})` : ''}
@@ -887,6 +891,7 @@ export function Board({
 				)}
 				{myTurn && ending && (
 					<span className="acts">
+						{forcedNote}
 						<span className="hint">Tap cards to discard before drawing up to {handSize(g, me)}</span>
 						<button className="primary end" onClick={() => (send({ t: 'endTurn', player: me, discard: marked }), setEnding(false), setMarked([]))}>
 							End turn{marked.length ? ` (discard ${marked.length})` : ''}
