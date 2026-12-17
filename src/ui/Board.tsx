@@ -16,7 +16,9 @@ import {
 	allies,
 	attachments,
 	attackTargets,
-	autoPay,
+	costOf,
+	limited,
+	payFor,
 	canAct,
 	engaged,
 	formCard,
@@ -136,7 +138,7 @@ export function Board({
 	// cards that glow: prompt options or aim options
 	const glow = new Set<number>()
 	if (myPrompt && (myPrompt.kind === 'target' || myPrompt.kind === 'defend' || myPrompt.kind === 'searchPick')) myPrompt.options.forEach((u) => glow.add(u))
-	if (myPrompt?.kind === 'allyLimit') allies(g, me).forEach((a) => glow.add(a.uid))
+	if (myPrompt?.kind === 'allyLimit') limited(g, me).forEach((u) => glow.add(u))
 	if (aim) aim.options.forEach((u) => glow.add(u))
 
 	const tapCard = (uid: number) => {
@@ -144,7 +146,7 @@ export function Board({
 			send({ t: 'answer', player: me, value: uid })
 			return
 		}
-		if (myPrompt?.kind === 'allyLimit' && allies(g, me).some((a) => a.uid === uid)) {
+		if (myPrompt?.kind === 'allyLimit' && limited(g, me).includes(uid)) {
 			send({ t: 'answer', player: me, value: uid })
 			return
 		}
@@ -1362,7 +1364,8 @@ function Viewer({
 		.filter(Boolean)
 		.join(' · ')
 	const shown = flip && backCode ? backCode : x.code
-	const payInfo = inHand ? autoPay(g, me, c.cost ?? 0, [uid]) : null
+	const price = inHand ? costOf(g, me, uid) : 0
+	const payInfo = inHand ? payFor(g, me, uid) : null
 	return (
 		<div className="viewer">
 			<button className="close" onClick={onClose}>
@@ -1389,7 +1392,7 @@ function Viewer({
 				{inHand && canControl && (
 					<div className="acts">
 						<button className="primary" disabled={!!why} onClick={() => play({ t: 'play', player: me, uid, pay: [] })}>
-							Play {c.cost ? `(cost ${c.cost})` : ''}
+							Play {c.cost || price ? `(cost ${price}${price !== (c.cost ?? 0) ? `, printed ${c.cost ?? 0}` : ''})` : ''}
 						</button>
 						{why && <small className="why">{why}</small>}
 						{!why && payInfo && payInfo.length > 0 && <small>Pays with: {payInfo.map((u) => nameOf(g, u)).join(', ')}</small>}

@@ -305,6 +305,8 @@ export interface Game {
 	rng: number
 	/** cards just spent, waiting for "after you spend this card" */
 	spent?: { card: number; player: number; paidFor?: number }[]
+	/** cards played from hand this round; past: in an earlier phase ("Max 1 per phase", "the first ally played each round") */
+	plays?: { player: number; code: string; area: number; past?: true }[]
 	/** resources spent on the last card paid for */
 	paid?: string
 	winner?: string

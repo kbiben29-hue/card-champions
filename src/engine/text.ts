@@ -2,6 +2,7 @@
 // Anything the reader doesn't understand becomes a `manual` step showing that sentence, so the
 // player can resolve it with the table tools (the game never silently skips text).
 import type { CardData } from '../data/data'
+import { readConstant, type Mod, type Rule } from './constants'
 import { readCosts } from './costs'
 
 export type Num = number | 'X' | { per: number } | { mul: number; count: string; per?: boolean } | { expr: string; mul?: number } // per: n per player; mul: n for each <count>
@@ -274,15 +275,11 @@ export type Window =
 	| 'treachery' // when a treachery is revealed
 	| 'endRound'
 
-export interface Mod {
-	stat: 'atk' | 'thw' | 'def' | 'hp' | 'sch' | 'hand' | 'rec'
-	n: number
-	who: 'hero' | 'attached' | 'villain' | 'self'
-}
-
 export interface Parsed {
 	keywords: Record<string, number | true>
+	/** stat bonuses, and rules about playing, paying and limits (constants.ts) */
 	mods: Mod[]
+	rules: Rule[]
 	abilities: Ability[]
 	/** "Attach to ..." */
 	attach?: string
@@ -2026,7 +2023,23 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	const ident = c.t === 'hero' || c.t === 'alter_ego'
 	const names = ident ? [c.n, alterName ?? c.n, c.s ?? '\u0000'] : ['\u0000', '\u0000', c.n]
 	const villainNames = [...NAMES.villains]
-	const out: Parsed = { keywords: {}, mods: [], abilities: [], notes: [] }
+	const out: Parsed = { keywords: {}, mods: [], rules: [], abilities: [], notes: [] }
+	const known = (n: string) => NAMES.cards.has(n) || NAMES.identities.has(n) || NAMES.villains.has(n)
+	/** text that is always true: stat bonuses, who may play it, costs… (constants.ts); what isn't read stays a note */
+	const constant = (line: string) => {
+		// a roll table ("• 9 — …") isn't always true; "S.H.I.E.L.D. trait" is no end of a sentence
+		if (/(^|\n)\s*•/.test(line)) return void out.notes.push(line)
+		for (const sent of line.split(/(?<=\.)\s+(?![a-z])/)) {
+			const r = readConstant(sent, c, known)
+			if (!r) {
+				out.notes.push(sent)
+				continue
+			}
+			out.mods.push(...r.mods)
+			out.rules.push(...r.rules)
+			out.notes.push(...r.rest)
+		}
+	}
 	const lines: string[] = []
 	// "Surge.<b>When Revealed</b>: …" — a new ability starts at a bold timing word, even on the same line
 	const raw = (c.x ?? '')
@@ -2082,7 +2095,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 				if (when && /^Action: Put .+ into play from your hand\b/.test(gq[2])) when.push({ k: 'inHand' })
 				// the rest of the sentence is a constant ability of its own
 				const rest = q && (q[2] ?? (q[3] && `this card ${q[3]}`))
-				if (when && q && rest) out.notes.push(`${/^if/i.test(t) ? 'If' : 'While'} ${q[1]}, ${rest}.`)
+				if (when && q && rest) constant(`${/^if/i.test(t) ? 'If' : 'While'} ${q[1]}, ${rest}.`)
 			}
 			if (when || gives)
 				line = gq[2]
@@ -2231,20 +2244,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			out.notes.push(line)
 			continue
 		}
-		// constant modifiers
-		let any = false
-		for (const sent of line.split(/(?<=\.)\s+/)) {
-			const mm = sent.match(/^(your hero|you|attached character|attached ally|attached minion|attached villain|attached enemy|the villain|this character|this minion|.+?) gets? \+(\d+) (ATK|THW|DEF|SCH|REC|hit points?|hand size)\.?$/i)
-			if (mm) {
-				const who = /your hero|^you$/i.test(mm[1]) ? 'hero' : /attached/i.test(mm[1]) ? 'attached' : /villain/i.test(mm[1]) ? 'villain' : 'self'
-				const st = mm[3].toLowerCase().startsWith('hit') ? 'hp' : mm[3].toLowerCase().startsWith('hand') ? 'hand' : (mm[3].toLowerCase() as Mod['stat'])
-				out.mods.push({ stat: st, n: Number(mm[2]), who })
-				any = true
-			} else if (any) out.notes.push(sent)
-			else {
-				out.notes.push(sent)
-			}
-		}
+		constant(line)
 	}
 	cache.set(c.c, out)
 	return out

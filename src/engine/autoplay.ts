@@ -1,7 +1,7 @@
 // A very simple player used by the tests and `npm run sim`: plays whatever it can afford,
 // thwarts when the main scheme is getting full, otherwise attacks, and answers every question
 // with the first sensible option. It is not a good player — it's there to shake out rule bugs.
-import { allies, attackTargets, canAct, playProblem, thwartTargets, threshold, type Game, type Intent } from './engine'
+import { allies, attackTargets, canAct, limited, playProblem, thwartTargets, threshold, type Game, type Intent } from './engine'
 
 export function autoIntent(g: Game): Intent | null {
 	const q = g.queue[0]
@@ -19,8 +19,7 @@ export function autoIntent(g: Game): Intent | null {
 			case 'window':
 				return { t: 'answer', player: p, value: 0 }
 			case 'allyLimit': {
-				const a = Object.values(g.insts).find((x) => x.zone === 'play' && x.ctrl === p)
-				return { t: 'answer', player: p, value: a?.uid ?? null }
+				return { t: 'answer', player: p, value: limited(g, p)[0] ?? null }
 			}
 			default:
 				return { t: 'answer', player: p, value: 1 }

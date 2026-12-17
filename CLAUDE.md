@@ -43,6 +43,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   Conditions "(5 instead if …)", "If X, Y", "You may X" become a quick yes/no `choose`. Anything unread
   becomes a `manual` step (shown with the table tools). `manualCount()` / `/tmp`-style coverage scripts: see
   `npm run sim` output ("manual prompts").
+- `src/engine/constants.ts` — reads text that is always true (stat bonuses, who may play it, costs, resources).
 - `src/engine/engine.ts` — the rules, pure: `newGame(setup)`, `apply(game, intent)` (structuredClone, never
   mutates). Jobs stack (`g.jobs`: steps, villainPhase, activate, reveal, endRound) run by `run()` until a
   `Prompt` is queued (`g.queue`: mulligan, target, choose, defend, window, manual, searchPick, allyLimit).
@@ -99,6 +100,13 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   (`forcedLeft()`: whatever is still payable is used by `stepTurnEnd()` before the player phase ends, FFG rule), `first` = first player only,
   `villain` = "When Revealed (Norman Osborn)". "Preparation" abilities run from the `prepare` step during your attack (`prepBody()`, `PowerJob.shut` / `prepared`).
   Cards played from hand are announced by `arrived()`, after the player chose what they attach to.
+  **Always-true text** (R12–R14; `src/engine/constants.ts` `readConstant()` → `Parsed.mods` / `Parsed.rules`; unread halves stay in `notes`): conditions are
+  `Cond` (`readCond()` ↔ `standing()`), "for each …" / "X is …" are checked against `COUNTS` and counted by `tally()`: a new wording goes in both.
+  `stat()` / `handSize()` / `allyLimit()` add `bonusOf()` (every card in play; `Mod.who` = hero, attached, self, villain, a name, or `each`). Situations ("while
+  attacking …", "if undefended") come from the attack going on (`aim()`). `rulesProblem()` = Play only if / Max 1 per … (`g.plays` = cards played this round);
+  "Max 1 per ally" is in `attachTargets(…, uid)`. Always pay with `costOf()` + `payFor()` + `spend(…, paidFor)`, and use `resourcesOf(g, uid, paidFor)` for what a
+  card generates, `printedRes()` for its icons. `covers()` checks Requirement types. `tolls()` = "as an additional cost to attack / change form". The ally
+  limit is checked in `checkState()` only. `untracked()`: Giant forms and Vision's mass form don't exist in the game yet, so they never block a card.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).

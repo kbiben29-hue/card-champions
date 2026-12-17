@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios } from '../data/data'
-import { actionsFor, apply, attackTargets, named, newGame, playProblem, resolveSteps, stat, thwartTargets, type Game, type Intent } from './engine'
+import { actionsFor, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, playProblem, resolveSteps, stat, thwartTargets, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -838,6 +838,7 @@ test('schemes: Emergency, Psychic Manipulation and Quake; Subdue weakens one att
 	assert.equal(yes(act(g, v, 'scheme')).insts[main].thr, n - 1)
 
 	;({ g, v, main } = fight('spider_man', ['34017', '01088', '01088', '01088', '01088']))
+	g.players[0].gained = ['psionic'] // only PSIONIC heroes may play it
 	g.insts[main].thr = 5
 	const up = plain(g, v) - 5
 	assert.equal(yes(act(g, v, 'scheme')).insts[main].thr, 5 - up < 0 ? 0 : 5 - up)
@@ -1446,4 +1447,241 @@ test('When Revealed (Norman Osborn) and "each minion gains: When Defeated"', () 
 		const a = settle(apply(x, { t: 'tool', player: 0, uid: m, op: 'defeat' }))
 		assert.equal(a.insts[main].thr, 5 - n, code)
 	}
+})
+
+// ───────── text that is always true (R12–R14) ─────────
+
+test('who may play it: traits, cards you control, the victory display', () => {
+	const { g } = fight('spider_man', ['01088', '01088', '01088', '01088'])
+	const can = (x: Game, code: string) => {
+		const uid = put(x, code, 'hand')
+		return playProblem(x, 0, uid)
+	}
+	// Inspiring Presence: Avengers only (Spider-Man is one, Daredevil is not)
+	assert.equal(!!can(structuredClone(g), '10030')?.startsWith('play only if'), !/avenger/i.test(card(g.players[0].hero).tr ?? ''))
+	const gained = structuredClone(g)
+	gained.players[0].gained = ['Avenger']
+	assert.ok(!can(gained, '10030')?.startsWith('play only if'))
+	// S.H.I.E.L.D. Deputy: the dots are no end of a sentence
+	assert.match(can(structuredClone(g), '54033') ?? '', /shield|s\.h\.i\.e\.l\.d/i)
+	// forms the game can't show yet never block a card: Giant Stomp, Superdense Strike
+	assert.doesNotMatch(can(fight('ant').g, '12003') ?? '', /play only if/)
+	assert.match(can(structuredClone(g), '12003') ?? '', /giant/)
+	assert.doesNotMatch(can(fight('vision').g, '26009') ?? '', /play only if/)
+	// Mission Planning: a side scheme in the victory display
+	assert.match(can(structuredClone(g), '40017') ?? '', /side scheme/)
+	const won = structuredClone(g)
+	const s = put(won, '01107', 'side', -1)
+	won.insts[s].zone = 'victory'
+	assert.equal(can(won, '40017'), null)
+	// The Posse needs 3 POSSE characters, not 2
+	const posse = CARDS.filter((c) => c.t === 'ally' && /posse/i.test(c.tr ?? '')).map((c) => c.c)
+	const two = structuredClone(g)
+	for (const c of posse.slice(0, 2)) put(two, c, 'play')
+	assert.match(can(structuredClone(two), '40058') ?? '', /play only if/)
+	put(two, posse[2] ?? posse[0], 'play')
+	assert.doesNotMatch(can(two, '40058') ?? '', /play only if/)
+})
+
+test('Max 1 per player, per ally, per round and per phase', () => {
+	const { g, ids } = fight('spider_man', ['01057', '01088', '01088', '01088'])
+	assert.equal(playProblem(g, 0, ids[0]), null)
+	put(g, '01057', 'play')
+	assert.equal(playProblem(g, 0, ids[0]), 'max 1 per player')
+
+	// Inspired goes on an ally that has none yet
+	const f = fight('spider_man', ['01074', '01088', '01088']).g
+	const up = f.players[0].hand[0]
+	assert.equal(playProblem(f, 0, up), 'nothing to attach it to')
+	const a = put(f, '01084', 'play')
+	const b = put(f, '01067', 'play')
+	put(f, '01074', 'play', 0, a)
+	assert.deepEqual(attachTargets(f, 0, 'an ally', up), [b])
+
+	// Avengers Assemble! once each round; Maximum Velocity once each phase
+	let r = fight('spider_man', ['03015', '03015', '01088', '01088', '01088', '01088']).g
+	r = settle(apply(r, { t: 'play', player: 0, uid: r.players[0].hand[0], pay: r.players[0].hand.slice(2, 4) }))
+	assert.equal(playProblem(r, 0, r.players[0].hand[0]), 'max 1 per round')
+	r.plays = undefined
+	assert.equal(playProblem(r, 0, r.players[0].hand[0]), null)
+	r.plays = [{ player: 0, code: '14005', area: 0 }]
+	const v = put(r, '14005', 'hand')
+	assert.equal(playProblem(r, 0, v), 'max 1 per phase')
+	r.plays[0].past = true
+	assert.equal(playProblem(r, 0, v), null)
+})
+
+test('Requirement ([mental][mental]): the right types have to be among the resources', () => {
+	// Honed Technique (cost 3): Energy + Strength can't, Genius can
+	const { g, ids } = fight('spider_man', ['28017', '01088', '01090', '01089'])
+	const res = (u: number) => card(g.insts[u].code).res
+	assert.deepEqual(ids.slice(1).map(res), ['ee', 'pp', 'mm'])
+	const pay = payFor(g, 0, ids[0])!
+	assert.ok(pay.includes(ids[3]) && pay.length === 2)
+	const no = structuredClone(g)
+	no.players[0].hand = no.players[0].hand.filter((u) => u !== ids[3])
+	assert.match(playProblem(no, 0, ids[0]) ?? '', /with mental \+ mental/)
+	assert.throws(() => apply(g, { t: 'play', player: 0, uid: ids[0], pay: [ids[1], ids[2]] }))
+	const done = apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] })
+	assert.equal(done.insts[ids[0]].zone, 'play')
+})
+
+test('The Power of Justice pays 2 for Justice cards, 1 for others', () => {
+	const { g, ids } = fight('spider_man', ['01065', '01057', '01062'])
+	assert.deepEqual([card('01065').cost, card('01057').cost, card('01062').res], [2, 2, 'w'])
+	assert.equal(playProblem(g, 0, ids[0]), null)
+	const other = structuredClone(g)
+	other.players[0].hand = ids.slice(1)
+	assert.match(playProblem(other, 0, ids[1]) ?? '', /not enough/)
+	const a = apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] })
+	assert.equal(a.insts[ids[0]].zone, 'play')
+	assert.equal(a.insts[ids[2]].zone, 'discard')
+	assert.equal(a.paid, 'ww')
+
+	// Band Together: a wild for each ally, 3 at most; Limitless Strength only in hero form
+	const b = fight('hulk', ['01069', '21018', '10007'])
+	const only = (x: Game, u: number) => (x.players[0].hand = [b.ids[0], u])
+	const x = structuredClone(b.g)
+	only(x, b.ids[1])
+	assert.equal(payFor(x, 0, b.ids[0], undefined, 1), null)
+	for (const c of ['01083', '01084', '01067', '01068']) put(x, c, 'play')
+	assert.equal(payFor(x, 0, b.ids[0], undefined, 3)?.length, 1)
+	assert.equal(payFor(x, 0, b.ids[0], undefined, 4), null)
+	const y = structuredClone(b.g)
+	only(y, b.ids[2])
+	assert.equal(payFor(y, 0, b.ids[0], undefined, 3)?.length, 1)
+	y.players[0].form = 'alter'
+	assert.equal(payFor(y, 0, b.ids[0], undefined, 1), null)
+})
+
+test('cheaper and dearer cards', () => {
+	// Hercules: 1 less for each minion engaged with you
+	const { g, ids } = fight('thor', ['06011', '01084', '01065'])
+	const full = card('06011').cost!
+	assert.equal(costOf(g, 0, ids[0]), full)
+	put(g, '01101', 'engaged', -1)
+	put(g, '01101', 'engaged', -1)
+	assert.equal(costOf(g, 0, ids[0]), full - 2)
+
+	// Steve Rogers: the first ally each round; only while he is Steve
+	const c = fight('captain_america', ['01084', '01083', '01065', '01088', '01088', '01088'])
+	const cap = structuredClone(c.g)
+	cap.players[0].form = 'alter'
+	cap.insts[c.me].code = cap.players[0].alter
+	assert.equal(costOf(c.g, 0, c.ids[0]), card('01084').cost)
+	assert.equal(costOf(cap, 0, c.ids[0]), card('01084').cost! - 1)
+	assert.equal(costOf(cap, 0, c.ids[2]), card('01065').cost)
+	const after = settle(apply(cap, { t: 'play', player: 0, uid: c.ids[0], pay: [] }))
+	assert.equal(after.insts[c.ids[0]].zone, 'play')
+	assert.equal(costOf(after, 0, c.ids[1]), card('01083').cost)
+
+	// Disavowed: S.H.I.E.L.D. cards cost 1 more
+	const d = fight('spider_man', ['08011', '03014'])
+	const was = d.ids.map((u) => costOf(d.g, 0, u))
+	put(d.g, '50180', 'side', -1)
+	assert.deepEqual(d.ids.map((u) => costOf(d.g, 0, u)), [was[0] + 1, was[1]])
+})
+
+test('additional costs: Wonder Man discards a card to attack, Mother\'s Orders asks for a resource', () => {
+	const { g, ids, v } = fight('spider_man', ['01088'], ['03014'])
+	const a = settle(apply(g, { t: 'ally', player: 0, uid: ids[1], power: 'attack', target: v }))
+	assert.equal(a.insts[v].dmg, card('03014').atk)
+	assert.equal(a.insts[ids[0]].zone, 'discard')
+	const none = structuredClone(g)
+	none.players[0].hand = []
+	assert.throws(() => apply(none, { t: 'ally', player: 0, uid: ids[1], power: 'attack', target: v }), /additional cost/)
+
+	const m = fight('spider_man', ['01088'])
+	put(m.g, '13027', 'side', -1)
+	const b = settle(hit(m.g, m.v))
+	assert.equal(b.insts[m.ids[0]].zone, 'discard')
+	assert.ok(b.insts[m.v].dmg > 0)
+	assert.throws(() => hit(b, m.v))
+})
+
+test('bonuses by name, for everyone, and for what is in play', () => {
+	// She-Hulk gets +2 ATK (Superhuman Strength): her own name, not only "your hero"
+	const s = fight('she_hulk')
+	const atk = stat(s.g, s.me, 'atk')
+	put(s.g, '01028', 'play')
+	assert.equal(stat(s.g, s.me, 'atk'), atk + 2)
+
+	// Jessica Jones: +1 THW for each side scheme
+	const { g, ids, me, v } = fight('spider_man', [], ['01059'])
+	assert.equal(stat(g, ids[0], 'thw'), card('01059').thw)
+	put(g, '01107', 'side', -1)
+	put(g, '01108', 'side', -1)
+	assert.equal(stat(g, ids[0], 'thw'), card('01059').thw! + 2)
+
+	// Sound the Alarms: each enemy, and nobody else
+	const minion = put(g, '01101', 'engaged', -1)
+	const before = [v, minion, me, ids[0]].map((u) => stat(g, u, 'atk'))
+	put(g, '16140', 'side', -1)
+	assert.deepEqual([v, minion, me, ids[0]].map((u) => stat(g, u, 'atk')), [before[0] + 1, before[1] + 1, before[2], before[3]])
+
+	// Goblin Nation: Goblins only
+	const gob = put(g, '02024', 'engaged', -1)
+	const [x, y] = [stat(g, gob, 'atk'), stat(g, minion, 'atk')]
+	put(g, '02027', 'side', -1)
+	assert.deepEqual([stat(g, gob, 'atk'), stat(g, minion, 'atk')], [x + 1, y])
+
+	// Inspired: the ally it is on; Practiced Defense: −1 ATK, never below 0
+	put(g, '01074', 'play', 0, ids[0])
+	assert.equal(stat(g, ids[0], 'atk'), before[3] + 1)
+	for (let k = 0; k < 12; k++) put(g, '33006', 'play', 0, v)
+	assert.equal(stat(g, v, 'atk'), 0)
+})
+
+test('"if", "instead", "to a maximum": Giant-Man, Captain Marvel\'s Helmet, Iron Man', () => {
+	const { g, ids } = fight('spider_man', [], ['12012'])
+	const hp = stat(g, ids[0], 'hp')
+	assert.equal(stat(g, ids[0], 'atk'), card('12012').atk! + 2)
+	g.insts[ids[0]].dmg = hp - 2
+	assert.equal(stat(g, ids[0], 'atk'), card('12012').atk)
+
+	const c = fight('captain_marvel')
+	const def = stat(c.g, c.me, 'def')
+	put(c.g, '01016', 'play')
+	assert.equal(stat(c.g, c.me, 'def'), def + 1)
+	c.g.players[0].gained = ['aerial']
+	assert.equal(stat(c.g, c.me, 'def'), def + 2)
+
+	const i = fight('iron_man')
+	const size = handSize(i.g, 0)
+	assert.equal(size, card('01029a').hand)
+	const tech = CARDS.filter((q) => q.st === 'iron_man' && q.t === 'upgrade' && /tech/i.test(q.tr ?? '')).map((q) => q.c)
+	put(i.g, tech[0], 'play')
+	assert.equal(handSize(i.g, 0), size + 1)
+	for (let k = 0; k < 9; k++) put(i.g, tech[k % tech.length], 'play')
+	assert.equal(handSize(i.g, 0), 7)
+})
+
+test('the ally limit: The Triskelion adds one, some allies don\'t count', () => {
+	const { g } = fight('spider_man', [], ['01083', '01084', '01067'])
+	assert.equal(allyLimit(g, 0), 3)
+	const q = (x: Game) => apply(x, { t: 'tool', player: 0, uid: x.players[0].ident, op: 'ready' }).queue[0]?.kind
+	assert.equal(q(g), undefined)
+	const four = structuredClone(g)
+	put(four, '01068', 'play')
+	assert.equal(q(four), 'allyLimit')
+	const more = structuredClone(four)
+	put(more, '01073', 'play')
+	assert.equal(allyLimit(more, 0), 4)
+	assert.equal(q(more), undefined)
+	put(g, '12014', 'play') // Stinger doesn't count
+	assert.equal(q(g), undefined)
+})
+
+test('an undefended attack by Wrecker hurts 2 more', () => {
+	const { g, v, me } = fight()
+	const w = put(g, '24065', 'engaged', -1)
+	assert.equal(stat(g, w, 'atk'), card('24065').atk)
+	const dealt = (d: boolean) => {
+		const a = resolveSteps(structuredClone(g), [{ k: 'enemyAttacks', who: 'thisCard' } as never], { area: 0, player: 0, src: w })
+		return settle(a, d).insts[me].dmg
+	}
+	const open = dealt(false)
+	assert.equal(open, card('24065').atk! + 2)
+	assert.equal(dealt(true), Math.max(0, card('24065').atk! - stat(g, me, 'def')))
+	void v
 })
