@@ -49,7 +49,7 @@ const RULES: Rule[] = [
 const LIVE_WINDOWS = new Set(['villainAttacksYou', 'attackDamage', 'treachery'])
 /** Grow these as the shared rules get done (first: the trigger text; second: constant text). */
 const LIVE_TRIGGERS: RegExp[] = []
-const LIVE_TEXT: RegExp[] = []
+const LIVE_TEXT: RegExp[] = [/begins the game with an \[*Invocation\]* deck/i] // newGame(): SPECIAL_DECKS
 const fires = (c: CardData, a: Ability) => {
 	if (momentOf(c, a)) return true // emit() in engine.ts announces it
 	if (ARMOUR.test(a.text)) return true // armour: damage() in engine.ts

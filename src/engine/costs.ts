@@ -131,6 +131,8 @@ function one(p: string, names: string[]): Cost[] {
 		if (/^up to/i.test(m[1] ?? '')) c.max = Number(m[1].match(/\d+/)![0])
 		return [c]
 	}
+	// Doctor Strange: there has to be a card to use
+	if (/^pay the (?:printed )?cost of the top card of the invocation deck$/i.test(p)) return [{ k: 'if', text: 'there is an invocation card' }, { k: 'res', n: 0, per: 'cost of the top invocation card' }]
 	if ((m = p.match(/^spend (\d+) different resources$/i))) return [{ k: 'res', n: Number(m[1]), how: 'diff' }]
 	if ((m = p.match(/^spend X resources of any type, where X is the number of (.+)$/i))) return [{ k: 'res', n: 0, per: m[1] }]
 	if ((m = p.match(/^discard (.+)$/i)) && isThis(m[1])) return [{ k: 'discardThis' }]

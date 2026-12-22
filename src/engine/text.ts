@@ -33,6 +33,8 @@ export type Who =
 	| 'leastScheme'
 	| 'mostScheme'
 	| 'eachUpgrade' // each upgrade you control
+	| 'anyFriendly' // any player's identity or ally
+	| 'statused' // a character with a status card
 
 export type Step =
 	/** sure: unpreventable */
@@ -217,6 +219,18 @@ export type Step =
 	| { k: 'swapStash' }
 	/** paying for the ability, before its effect; or an effect that works like a cost ("discard a … upgrade you control") */
 	| { k: 'cost'; c: Cost }
+	/** a hero's special deck (Invocation): use / discard its top card, put that card back on top, lay it under this card, shuffle those back in */
+	| { k: 'spell'; do: 'resolve' | 'discard' | 'back' | 'under' | 'return' }
+	/** replace a status card on that character with another kind */
+	| { k: 'swapStatus' }
+	/** discard each card with this printed resource from your hand; each of these cards you have in play */
+	| { k: 'dropRes'; r: string }
+	| { k: 'dropAll'; names: string[] }
+	/** acceleration tokens on this card */
+	| { k: 'accelHere'; n: number }
+	/** this minion attacks the player with the fewest hit points left; surge if that defeated somebody or it didn't attack */
+	| { k: 'hunt'; name: string }
+	| { k: 'surgeIfKill' }
 	| { k: 'manual'; text: string }
 
 export type Timing =
@@ -430,7 +444,7 @@ export function whoOf(s: string, names: string[]): Who | null {
 	if (/^(him|her|them)$/.test(s)) return 'that'
 	// a card named on the card: "Criminal Enterprise", "the Red House side scheme"
 	const bare = s.replace(/^the /, '').replace(/ (side scheme|environment|main scheme|minion|attachment|support|upgrade|ally|villain)$/, '')
-	if (NAMES.cards.has(bare)) return `named:${bare}`
+	if (NAMES.cards.has(bare) || NAMES.cards.has(`the ${bare}`)) return `named:${bare}`
 	return null
 }
 
@@ -470,6 +484,26 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	}
 	if ((m = s.match(/^remove all but (\d+) threat from (?:this scheme|here)$/i))) return [{ k: 'allBut', n: Number(m[1]), on: 'thisCard' }]
 	if (/^the players lose the game$/i.test(s)) return [{ k: 'lose' }]
+	// Doctor Strange's Invocation deck
+	if (/^discard the top card of the invocation deck$/i.test(s)) return [{ k: 'spell', do: 'discard' }]
+	if (/^place it back on top of the invocation deck(?: faceup)?$/i.test(s)) return [{ k: 'spell', do: 'back' }]
+	if (/^place the top card of the invocation deck facedown under this scheme$/i.test(s)) return [{ k: 'spell', do: 'under' }]
+	if (/^shuffle the invocation card under here into the invocation deck$/i.test(s)) return [{ k: 'spell', do: 'return' }]
+	if (/^choose a status card in play$/i.test(s)) return [{ k: 'pick', who: 'statused' }]
+	if (/^replace that status card with a different status card$/i.test(s)) return [{ k: 'swapStatus' }]
+	if (/^discard a card from your hand with the highest cost$/i.test(s)) return [{ k: 'cost', c: { k: 'cards', act: 'discard', from: 'hand', what: [{ kind: 'card', top: true }], n: 1, text: 'discard a card with the highest cost' } }]
+	// an obligation that waits for your next event: parse() adds the tax and what discards it
+	if (/^the next event you play costs \d+ additional resources$/i.test(s) || /^discard this obligation after you play an event$/i.test(s)) return [{ k: 'noop' }]
+	if ((m = s.match(/^discard each (?:card with a printed )?\[(\w+)\] resource from your hand$/i))) return [{ k: 'dropRes', r: m[1][0].toLowerCase() }]
+	if ((m = s.match(/^discard (.+) and (.+) from play$/i)) && [m[1], m[2]].every((x) => NAMES.cards.has(x.toLowerCase()))) return [{ k: 'dropAll', names: [m[1], m[2]].map((x) => x.toLowerCase()) }]
+	if (/^if (?:you discarded no cards|neither was discarded) this way, this card gains surge$/i.test(s)) return [{ k: 'surgeIfNot' }]
+	if ((m = s.match(/^place (\d+) acceleration tokens? here$/i))) return [{ k: 'accelHere', n: Number(m[1]) }]
+	if ((m = s.match(/^(.+?) attacks the player with the fewest remaining hit points(?: \([^)]*\))?\s*$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'hunt', name: m[1].toLowerCase() }]
+	if (/^if that attack defeats a character or not? attack was made this way, this card gains surge$/i.test(s)) return [{ k: 'surgeIfKill' }]
+	if ((m = s.match(/^if you are in alter-ego form, (.+)$/i))) {
+		const st = sentence(m[1], names, villainNames)
+		if (st?.length) return [{ k: 'branch', mode: 'form', rows: [{ cond: 'alter-ego form', steps: st }] }]
+	}
 	if (names[0] !== '\u0000' && (m = s.match(/^heal (\d+) damage$/i))) return [{ k: 'heal', n: Number(m[1]), who: 'hero' }]
 	if (/^play that event, ignoring its resource cost$/i.test(s)) return [{ k: 'playThat' }]
 	if ((m = s.match(/^if this attack defeats an enemy, you may take (\d+) damage to repeat this ability$/i))) return [{ k: 'powerEnd', if: 'killed', steps: [{ k: 'again', hurt: Number(m[1]) }] }]
@@ -545,7 +579,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		if (base && alt) return [{ k: 'choose', options: [{ label: `Yes: ${m[3]} (${m[2]})`, steps: alt }, { label: 'No', steps: base }] }]
 	}
 	// "… for each Drone minion engaged with you": the number is counted when it happens
-	if ((m = s.match(/^(.*?\b)(\d+)(\s*\[per_hero\])?( .*?) for each (.+?)(?: (?:discarded|placed|dealt) this way)?$/i)) && !/this way$/i.test(s) && !/for this (?:attack|activation|scheme)$/i.test(s)) {
+	if ((m = s.match(/^(.*?\b)(\d+)(\s*\[per_hero\])?( .*?) for each (.+?)(?: (?:discarded|placed|dealt) this way)?$/i)) && !/this way$/i.test(s) && !/for this (?:attack|activation|scheme)$|acceleration tokens? here/i.test(s)) {
 		const st = sentence(m[1] + m[2] + m[4], names, villainNames)
 		if (st && st.length === 1 && 'n' in st[0] && typeof (st[0] as { n: unknown }).n === 'number') {
 			;(st[0] as { n: Num }).n = { mul: Number(m[2]), count: m[5], ...(m[3] ? { per: true } : {}) } as Num
@@ -706,7 +740,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const b = whoOf(m[2], names) ?? (villainNames.some((v) => v.toLowerCase() === m![2].toLowerCase()) ? 'villain' : null)
 		if (a && b) return [{ k: 'status', s: 'tough', who: a }, { k: 'status', s: 'tough', who: b }]
 	}
-	if ((m = s.match(/^give up to (\d+) (?:friendly |different )?characters (?:each )?a tough status card$/i))) return Array.from({ length: Number(m[1]) }, () => ({ k: 'status', s: 'tough', who: 'character' }) as Step)
+	if ((m = s.match(/^give up to (\d+) (?:friendly |different )?characters (?:each )?a tough status card$/i))) return [{ k: 'pickMany', who: 'anyFriendly', max: Number(m[1]) }, { k: 'status', s: 'tough', who: 'picks' }]
 	if ((m = s.match(/^(?:otherwise, )?find (?:the )?(.+?) (?:and|then) (reveal it|put it into play(?: engaged with you)?)$/i)))
 		if (!/^it$/i.test(m[1])) return [{ k: 'encSearch', what: m[1], then: /reveal/i.test(m[2]) ? 'reveal' : /engaged/i.test(m[2]) ? 'engage' : 'play', discard: true }]
 	if ((m = s.match(/^attach (?:the )?(.+?) to (.+)$/i)) && NAMES.cards.has(m[1].toLowerCase()) && !/^(this card|it)$/i.test(m[1])) {
@@ -1007,6 +1041,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^prevent (all|\d+) of (?:that|the) damage$/i))) return [{ k: 'prevent', n: m[1].toLowerCase() === 'all' ? 'all' : Number(m[1]) }]
 	if (/^cancel (its|that card's|the) "?when revealed"? (effects?|ability)/i.test(s) || /^cancel the effects of that card/i.test(s)) return [{ k: 'cancel' }]
 	if ((m = s.match(/^(?:you )?take (\d+) (?:indirect )?damage$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'hero' }]
+	if (/^take damage equal to the printed cost of that card$/i.test(s)) return [{ k: 'dmg', n: { expr: 'the printed cost of that card' }, to: 'hero' }]
 	if ((m = s.match(/^discard the top (\d+|) ?cards? of your deck(?: instead)?$/i))) return [{ k: 'mill', n: m[1] ? Number(m[1]) : 1 }]
 	if ((m = s.match(/^(?:this|that) attack gains (ranged|overkill|piercing)$/i))) return [{ k: 'attackGains', kw: m[1].toLowerCase() as 'ranged' }]
 	if (/^if a character is damaged by this attack, (that character is stunned|stun that character)$/i.test(s)) return [{ k: 'attackGains', kw: 'stunOnDamage' }]
@@ -1121,6 +1156,8 @@ function fallback(s: string, names: string[], villainNames: string[]): Step[] | 
 	for (const re of splits) {
 		const parts = s.split(re)
 		if (parts.length > 1) {
+			// "Stun an enemy and deal 7 damage to it": it = that enemy, not this card
+			if (/\b(?:an?|the) (?:enemy|minion|ally|character|villain)$/i.test(parts[0])) for (let k = 1; k < parts.length; k++) parts[k] = parts[k].replace(/\b(to|from) it$/i, '$1 that character')
 			const st = parts.map((x) => sentence(x, names, villainNames))
 			if (st.every(Boolean)) return st.flat() as Step[]
 		}
@@ -2213,6 +2250,12 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	if (c.t === 'obligation' && !lines.some((l) => /^(when revealed|forced|action|hero action)/i.test(l))) {
 		const body = lines.filter((l) => !/^give to the /i.test(l)).join('\n')
 		out.abilities.push({ timing: 'whenRevealed', cost: [], steps: effect(body, names, villainNames), text: body })
+		// "The next event you play costs 3 additional resources. Discard this obligation after you play an event.": it stays until then
+		const next = body.match(/the next event you play costs (\d+) additional resources\. (discard this obligation after you play an event)/i)
+		if (next) {
+			out.rules.push({ k: 'tax', n: Number(next[1]), types: ['event'], you: true })
+			out.abilities.push({ timing: 'forcedResponse', trigger: 'After you play an event', cost: [], steps: [{ k: 'discardSelf' }], text: next[2] })
+		}
 		cache.set(c.c, out)
 		return out
 	}
@@ -2327,6 +2370,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			if (arrow.length > 1 && !/•|\n\s*-\s?[A-Z]/.test(arrow[0])) {
 				ab.cost = readCosts(arrow[0], names, ['ally', 'support', 'minion'].includes(c.t) ? 'this card' : 'your hero')
 				body = arrow.slice(1).join('→')
+				if (/top card of the invocation deck/i.test(arrow[0])) body = body.replace(/resolve (?:the|its) ["“]special["”] ability(?: on that card)?/i, '⟪do {"k":"spell","do":"resolve"}⟫')
 				// what the effect says about the card you choose: it has to exist before you can pay
 				if (/^\s*play that event\b/i.test(body)) for (const q of ab.cost) if (q.k === 'cards') q.playable = true
 				const swap = body.match(/^\s*swap the card attached here with (an? .+? you control)\.?$/i)

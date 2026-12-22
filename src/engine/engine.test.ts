@@ -2514,3 +2514,159 @@ test('player side schemes come into play with their threat, can be thwarted, and
 	const b = settle(apply(a, { t: 'basic', player: 0, power: 'thwart', target: ids[0] }))
 	assert.ok(['discard', 'victory'].includes(b.insts[ids[0]].zone), b.insts[ids[0]].zone)
 })
+
+/** Doctor Strange in hero form with this card on top of his Invocation deck */
+function strange(top: string, hand: string[] = [], play: string[] = []) {
+	const f = fight('doctor_strange', hand, play)
+	const sp = f.g.players[0].special!
+	const u = [...sp.deck, ...sp.discard].find((u) => f.g.insts[u].code === top)!
+	sp.deck = [u, ...sp.deck.filter((v) => v !== u)]
+	return { ...f, u, cast: (g = f.g) => apply(g, { t: 'ability', player: 0, uid: f.me, ab: 0 }) }
+}
+
+test('Doctor Strange: the Invocation deck is used from the top, has its own discard pile and refills itself', () => {
+	const { g, me, v, u, cast } = strange('09032', ['01088'])
+	assert.equal(g.players[0].special!.deck.length, 5)
+	// exhaust him and pay 2: stun the villain and deal 7 to it
+	const a = settle(cast())
+	assert.deepEqual([a.insts[me].ex, a.insts[v].stun, a.insts[v].dmg, a.insts[me].dmg, a.players[0].hand.length], [true, 1, 7, g.insts[me].dmg, 0])
+	assert.deepEqual([a.players[0].special!.deck.length, a.players[0].special!.discard, a.players[0].discard.includes(u)], [4, [u], false])
+	// the card itself offers the same action; a card further down does not
+	assert.equal(actionsFor(g, 0, u).length, 1)
+	assert.equal(actionsFor(g, 0, g.players[0].special!.deck[1]).length, 0)
+	// not enough to pay
+	assert.throws(strange('09032').cast)
+	// the last card used: the discard pile becomes the deck
+	const last = strange('09036')
+	const sp = last.g.players[0].special!
+	sp.discard = sp.deck.splice(1)
+	const b = settle(last.cast())
+	assert.deepEqual([b.players[0].special!.deck.length, b.players[0].special!.discard.length], [5, 0])
+	assert.equal(b.players[0].hand.length, 3)
+	assert.ok(b.players[0].special!.deck.every((x) => b.insts[x].zone === 'spDeck'))
+})
+
+test('Doctor Strange: Master of the Mystic Arts keeps the card on top, Natural Talent and Wong discard it', () => {
+	// 1 for the event and 1 for Images of Ikonn
+	const { g, ids, me, v, u, main } = strange('09033', ['09005', '09007', '09007'])
+	g.insts[main].thr = 6
+	const a = settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] }))
+	assert.deepEqual([a.insts[v].conf, a.insts[main].thr, a.players[0].special!.deck[0], a.insts[me].ex, a.players[0].hand.length], [1, 2, u, false, 0])
+	assert.ok(playProblem(strange('09032', ['09005', '01088']).g, 0, ids[0]))
+
+	const w = strange('09036', [], ['09002'])
+	const wong = Object.values(w.g.insts).find((x) => x.code === '09002' && x.zone === 'play')!.uid
+	const c = settle(answer(apply(w.g, { t: 'ability', player: 0, uid: wong, ab: 0 }), 1))
+	assert.deepEqual(c.players[0].special!.discard, [w.u])
+	w.g.players[0].form = 'alter'
+	const n = settle(w.cast())
+	assert.deepEqual(n.players[0].special!.discard, [w.u])
+	assert.throws(() => w.cast(n)) // once per phase
+})
+
+test('Doctor Strange: Seven Rings and Vapors of Valtorr', () => {
+	const r = strange('09034', ['01088'], ['09002', '09012', '09013'])
+	let a = r.cast()
+	const allies = Object.values(a.insts).filter((x) => x.zone === 'play' && card(x.code).t === 'ally').map((x) => x.uid)
+	for (const u of [r.me, allies[0], allies[2]]) a = answer(a, u)
+	a = settle(a)
+	assert.deepEqual([r.me, ...allies].map((u) => a.insts[u].tough), [1, 1, 0, 1])
+
+	const s = strange('09035')
+	s.g.insts[s.me].stun = 1
+	let b = s.cast()
+	assert.deepEqual((b.queue[0] as { options: string[] }).options, ['stunned → confused', 'stunned → tough'])
+	b = settle(answer(b, 1))
+	assert.deepEqual([b.insts[s.me].stun, b.insts[s.me].tough, b.players[0].special!.discard.length], [0, 1, 1])
+	// nothing to replace: it is still discarded
+	assert.equal(settle(strange('09035').cast()).players[0].special!.discard.length, 1)
+})
+
+const revealCard = (g: Game, uid: number) => resolveSteps(g, [{ k: 'thatCard', then: 'reveal' }], { area: 0, player: 0, src: g.areas[0].villain, that: uid })
+/** a card on top of the encounter discard pile, to be revealed */
+const encCard = (g: Game, code: string) => {
+	const u = put(g, code, 'attached', -1)
+	g.insts[u].zone = 'encDiscard'
+	g.insts[u].ctrl = -1
+	return u
+}
+
+test("Doctor Strange's obligation and nemesis: Physical Toll, Open the Dark Dimension, Thoughtcasting", () => {
+	const { g, ids, me, u } = strange('09036', ['09007', '01005', '01088', '01088', '01088', '09005'])
+	const toll = encCard(g, '09027')
+	const kick = ids[1]
+	assert.equal(costOf(g, 0, kick), 3)
+	const a = settle(answer(revealCard(g, toll), 1))
+	assert.deepEqual([a.insts[toll].zone, costOf(a, 0, kick)], ['play', 6])
+	const b = settle(apply(a, { t: 'play', player: 0, uid: kick, pay: [] }))
+	assert.deepEqual([b.insts[toll].zone, costOf(b, 0, ids[0])], ['encDiscard', 1])
+	assert.equal(settle(answer(revealCard(g, toll), 0)).insts[toll].zone, 'removed')
+
+	const dark = encCard(g, '09029')
+	const d = settle(revealCard(g, dark))
+	assert.deepEqual([d.insts[dark].zone, d.insts[u].host, d.players[0].special!.deck.length], ['side', dark, 4])
+	d.insts[dark].thr = 1
+	d.insts[me].ex = false
+	const e = settle(apply(d, { t: 'basic', player: 0, power: 'thwart', target: dark }))
+	assert.deepEqual([e.insts[u].zone, e.players[0].special!.deck.length, e.insts[u].host], ['spDeck', 5, undefined])
+
+	const think = encCard(g, '09031')
+	g.players[0].hand = [ids[0], kick, ids[5]]
+	const t = settle(revealCard(g, think))
+	assert.deepEqual([t.insts[kick].zone, t.insts[me].dmg - g.insts[me].dmg, t.players[0].hand.length], ['discard', 3, 2])
+})
+
+test('Mystical Studies finds any of Doctor Strange\'s own cards', () => {
+	const { g, ids } = fight('doctor_strange', ['09006', '01088'])
+	g.players[0].form = 'alter'
+	const a = apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] })
+	const opts = (a.queue[0] as { options: number[] }).options
+	assert.ok(opts.length > 5 && opts.every((u) => a.insts[u].code < '09012'))
+})
+
+test("Captain Marvel's nemesis: Yon-Rogg feeds The Psyche-Magnitron, his Treason takes energy cards or surges", () => {
+	const { g, ids, me } = fight('captain_marvel', ['01088', '01089', '01090'])
+	const rogg = put(g, '01177', 'engaged', -1)
+	const side = put(g, '01176', 'side', -1)
+	g.insts[side].thr = 1
+	const a = settle(resolveSteps(g, [{ k: 'enemyAttacks', who: 'that' }], { area: 0, player: 0, src: me, that: rogg }))
+	assert.equal(a.insts[side].thr, 2)
+	const treason = encCard(g, '01179')
+	const surges = (h: Game) => h.log.filter((l) => /^Surge:/.test(l.t)).length - g.log.filter((l) => /^Surge:/.test(l.t)).length
+	const b = settle(revealCard(g, treason))
+	assert.deepEqual([b.players[0].hand.length, b.insts[ids[0]].zone], [2, 'discard'])
+	g.players[0].hand = ids.slice(1)
+	assert.ok(surges(settle(revealCard(g, treason))) > 0)
+})
+
+test("Miles Morales's obligation and nemesis: Keeping Secrets, Tracking Prey, Slice and Dice", () => {
+	const { g, me } = fight('spider_man_morales')
+	const surges = (h: Game) => h.log.filter((l) => /^Surge: /.test(l.t)).length - g.log.filter((l) => /^Surge: /.test(l.t)).length
+	// no surprises from a surge
+	const calm = (h: Game) => ((h.areas[0].encDeck = h.areas[0].encDeck.filter((u) => !card(h.insts[u].code).x?.includes('Surge'))), h)
+	calm(g)
+	const secrets = encCard(g, '27056')
+	assert.equal(surges(answer(revealCard(g, secrets), 1)), 1)
+	const ganke = put(g, CARDS.find((c) => c.n === 'Ganke Lee')!.c, 'play')
+	const a = answer(revealCard(g, secrets), 1)
+	assert.deepEqual([surges(a), a.insts[ganke].zone, a.insts[secrets].zone], [0, 'discard', 'encDiscard'])
+
+	// an acceleration token on the side scheme counts while that is in play
+	const prey = encCard(g, '27057')
+	const before = icons(g, 0, 'acc')
+	assert.equal(icons(settle(revealCard(g, prey)), 0, 'acc'), before + 1)
+	g.players[0].form = 'alter'
+	assert.equal(icons(settle(revealCard(g, prey)), 0, 'acc'), before + 2)
+	// Prowler attacks even an alter-ego; without him, or when he is stunned, the card surges
+	const slice = encCard(g, '27060')
+	assert.equal(surges(revealCard(g, slice)), 1)
+	const prowler = put(g, '27058', 'engaged', -1)
+	const s = settle(revealCard(g, slice))
+	assert.deepEqual([s.insts[me].dmg - g.insts[me].dmg, surges(s)], [2, 0])
+	const ally = put(g, '09013', 'play')
+	const k = settle(revealCard(g, slice), true)
+	void ally
+	assert.equal(surges(k), k.insts[ally].zone === 'play' ? 0 : 1)
+	g.insts[prowler].stun = 1
+	assert.equal(surges(revealCard(g, slice)), 1)
+})

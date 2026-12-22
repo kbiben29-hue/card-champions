@@ -13,6 +13,7 @@ import { animateArrival, effectsOn, type Fx, FxLayer, HERO_FX, heroFx, setEffect
 import { card, has } from '../data/data'
 import {
 	actionsFor,
+	topSpell,
 	allies,
 	attachments,
 	attackTargets,
@@ -482,6 +483,11 @@ export function Board({
 		})
 	}, [g, me, area])
 
+	// Doctor Strange: the top card of the Invocation deck lies faceup; tap it to use it
+	const spellTop = topSpell(g, me)
+	const spell = pl.special && spellTop !== undefined && (
+		<Pile label={pl.special.name} n={pl.special.deck.length} code={g.insts[spellTop].code} onTap={() => tapCard(spellTop)} />
+	)
 	const tile = (x: Inst, opts: { size?: 'v' | 'm' | 's' | 'land' | 'land-s'; mine?: boolean; showHp?: boolean; label?: boolean } = {}) => (
 		<Tile key={x.uid} g={g} x={x} size={opts.size ?? 'm'} label={opts.label} glow={glow.has(x.uid)} selected={sel === x.uid} marked={marked.includes(x.uid)} {...dragProps(x.uid, !!opts.mine)} />
 	)
@@ -603,6 +609,7 @@ export function Board({
 				<div className="piles mine">
 					<Pile label="Deck" n={pl.deck.length} back />
 					<Pile label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} />
+					{spell}
 				</div>
 			</section>
 			<section className="cpanel p-hand">
@@ -869,6 +876,7 @@ export function Board({
 						<div className="piles small">
 							<Pile label="Deck" n={pl.deck.length} back mine />
 							<Pile label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} />
+							{spell}
 						</div>
 					</div>
 				</div>
@@ -1036,6 +1044,7 @@ function Tile({ g, x, size, glow, selected, marked, label, ...rest }: { g: Game;
 				)}
 				{x.ctr > 0 && <span className="badge ctr">● {x.ctr}</span>}
 				{x.zone === 'main' && x.ctr > 0 && <span className="badge acc">» {x.ctr}</span>}
+				{(x.acc ?? 0) > 0 && <span className="badge acc">» {x.acc}</span>}
 				{x.zone === 'main' && (x.mctr ?? 0) > 0 && <span className="badge ctr">● {x.mctr}</span>}
 				{x.stun > 0 && <span className="badge st stun">STUN{x.stun > 1 ? ` ×${x.stun}` : ''}</span>}
 				{x.conf > 0 && <span className="badge st conf">CONF{x.conf > 1 ? ` ×${x.conf}` : ''}</span>}
@@ -1051,9 +1060,9 @@ function Tile({ g, x, size, glow, selected, marked, label, ...rest }: { g: Game;
 	)
 }
 
-function Pile({ label, n, back, code, mine }: { label: string; n: number; back?: boolean; code?: string; mine?: boolean }) {
+function Pile({ label, n, back, code, mine, onTap }: { label: string; n: number; back?: boolean; code?: string; mine?: boolean; onTap?: () => void }) {
 	return (
-		<div className="pile">
+		<div className={`pile ${onTap ? 'tap' : ''}`} onClick={onTap} role={onTap ? 'button' : undefined}>
 			{back || !code ? <div className={`pile-back ${mine ? 'mine' : ''} ${n ? '' : 'none'}`}>{n}</div> : <CardImg code={code} />}
 			<small>
 				{label} {code ? `(${n})` : ''}
@@ -1353,7 +1362,7 @@ function Viewer({
 	const backCode = c.back
 	const [flip, setFlip] = useState(false)
 	// what the table tools have done so far (the box can cover the card itself)
-	const gone = x.zone === 'discard' || x.zone === 'encDiscard'
+	const gone = x.zone === 'discard' || x.zone === 'spDiscard' || x.zone === 'encDiscard'
 	const now = [
 		gone ? 'in the discard pile' : x.zone === 'hand' ? 'in hand' : '',
 		`${x.dmg} damage`,
@@ -1433,7 +1442,7 @@ function Viewer({
 									['tough', x.tough ? 'Remove tough' : 'Tough'],
 									...(x.zone === 'engaged' ? [['defeat', 'Defeat']] : []),
 									...(x.zone !== 'identity' && x.zone !== 'villain' && x.zone !== 'main' && !gone ? [['discard', 'Discard']] : []),
-									...(x.owner >= 0 && x.zone !== 'hand' && x.zone !== 'identity' ? [['hand', 'To hand']] : []),
+									...(x.owner >= 0 && x.zone !== 'hand' && x.zone !== 'identity' && x.zone !== 'spDeck' && x.zone !== 'spDiscard' ? [['hand', 'To hand']] : []),
 								] as [string, string][]
 							).map(([op, l]) => (
 								<button key={op} onClick={() => play({ t: 'tool', player: me, uid, op: op as never })}>

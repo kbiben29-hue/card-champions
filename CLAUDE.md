@@ -127,6 +127,9 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   `again` = repeat this attack, `collect` / `swapStash` = a card from the collection facedown under this one, `noRecover` (moment `recovering`), `Inst.bonus.prey` = +ATK against one enemy, `ActivateJob.onto` = where a scheme's
   threat goes, rules `raise` (main scheme target) and `quiet` (other players' cards during your turn). Choices that exhaust your identity are hidden while it is exhausted.
   "Make the following N attacks in order" = one `power` job each (`resolve()`); `Ctx.via` = the card that let you play the event. `layScheme()` puts player side schemes in zone `side` with their threat.
+  **Special decks** (`Player.special`, `SPECIAL_DECKS`; so far Doctor Strange's Invocation deck, next Storm, Hercules, Daredevil, Elektra…): zones `spDeck` / `spDiscard`, kept by `moveTo()` (its cards discard to their own
+  pile, an empty deck refills itself). Step `spell` uses / discards / puts back / stashes the top card; its cost is a `res` cost with `per: 'cost of the top invocation card'`. The top card is a pile on your mat (`Pile onTap`) that offers
+  the identity's actions. `Inst.acc` = acceleration tokens on a side scheme (`icons()` counts them). `hunt` + `surgeIfKill` = "X attacks the player with the fewest hit points". "If you are in alter-ego form, …" is a `branch`, never a question.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).

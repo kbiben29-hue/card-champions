@@ -633,6 +633,15 @@ small {
 	gap: 2px;
 	width: 84px;
 }
+.pile.tap {
+	cursor: pointer;
+}
+@media (max-width: 700px) {
+	/* room for the longer name under it */
+	.pile.tap {
+		margin-left: 26px;
+	}
+}
 .pile img,
 .pile .textcard,
 .pile-back {

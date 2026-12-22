@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**28 of 209 jobs done. 2202 of 4187 cards (53%) need nothing more.**
+**31 of 209 jobs done. 2221 of 4187 cards (53%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (9/71)
+## 2. Heroes (12/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -55,9 +55,9 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-black_widow** ~~Black Widow (Natasha Romanoff)~~
 - [x] **H-black_panther** ~~Black Panther (T'Challa)~~
 - [x] **H-deadpool** ~~Deadpool (Wade Wilson)~~
-- [ ] **H-doctor_strange** Doctor Strange (Stephen Strange) · 15
-- [ ] **H-captain_marvel** Captain Marvel (Carol Danvers) · 3
-- [ ] **H-spider_man_morales** Spider-Man (Miles Morales) · 5
+- [x] **H-doctor_strange** ~~Doctor Strange (Stephen Strange)~~
+- [x] **H-captain_marvel** ~~Captain Marvel (Carol Danvers)~~
+- [x] **H-spider_man_morales** ~~Spider-Man (Miles Morales)~~
 - [ ] **H-hawkeye** Hawkeye (Clint Barton) · 7
 - [ ] **H-scw** Scarlet Witch (Wanda Maximoff) · 17
 - [ ] **H-vnm** Venom (Flash Thompson) · 8
@@ -81,8 +81,8 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-rogue** Rogue (Anna Marie) · 11
 - [ ] **H-magneto** Magneto (Erik Lehnsherr) · 10
 - [ ] **H-nightcrawler** Nightcrawler (Kurt Wagner) · 14
-- [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 10
-- [ ] **H-wsp** Wasp (Nadia Van Dyne) · 9
+- [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 9
+- [ ] **H-wsp** Wasp (Nadia Van Dyne) · 8
 - [ ] **H-qsv** Quicksilver (Pietro Maximoff) · 6
 - [ ] **H-nebu** Nebula (Nebula) · 15
 - [ ] **H-valk** Valkyrie (Brunnhilde) · 7
@@ -186,7 +186,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-master_mold** The Sentinel Factory (Mutant Genesis) · 10
 - [ ] **S-mansion_attack** The Brotherhood Strikes! (Mutant Genesis) · 20
 - [ ] **S-magneto_villain** Asteroid M (Mutant Genesis) · 16
-- [ ] **S-magog** Melee in the Mojo-seum (Mojo Mania) · 20
+- [ ] **S-magog** Melee in the Mojo-seum (Mojo Mania) · 15
 - [ ] **S-spiral** Across the Mojoverse (Mojo Mania) · 17
 - [ ] **S-mojo** MojoMania (Mojo Mania) · 12
 - [ ] **S-morlock_siege** Knock, Knock (NeXt Evolution) · 14
@@ -200,7 +200,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-dark_beast** Dark Beast's Bogus Journey (Age of Apocalypse) · 5
 - [ ] **S-en_sabah_nur** En Sabah Nur's Pyramid (Age of Apocalypse) · 27
 - [ ] **S-black_widow_villain** The Widow's Web (Agents of S.H.I.E.L.D.) · 1
-- [ ] **S-batroc** Infiltrate A.I.M. Island Embassy (Agents of S.H.I.E.L.D.) · 12
+- [ ] **S-batroc** Infiltrate A.I.M. Island Embassy (Agents of S.H.I.E.L.D.) · 11
 - [ ] **S-m.o.d.o.k.** Upgrading Adaptoids (Agents of S.H.I.E.L.D.) · 46
 - [ ] **S-thunderbolts** Apprehending Rogue Agents (Agents of S.H.I.E.L.D.) · 22
 - [ ] **S-baron_zemo** Zemo's Manipulations (Agents of S.H.I.E.L.D.) · 63
@@ -243,7 +243,7 @@ By the box they came in.
 - [ ] **M-jubilee** Jubilee · 5
 - [ ] **M-ncrawler** Nightcrawler · 4
 - [ ] **M-magneto** Magneto · 3
-- [ ] **M-aos** Agents of S.H.I.E.L.D. · 62
+- [ ] **M-aos** Agents of S.H.I.E.L.D. · 61
 - [ ] **M-bp** Black Panther · 4
 - [ ] **M-silk** Silk · 5
 - [ ] **M-falcon** Falcon · 8
@@ -252,4 +252,4 @@ By the box they came in.
 - [ ] **M-cw** Civil War · 75
 - [ ] **M-synthezoid** Synthezoid Smackdown · 17
 - [ ] **M-hercules** Hercules · 1
-- [ ] **M-fne** Fear No Evil · 139
+- [ ] **M-fne** Fear No Evil · 137
