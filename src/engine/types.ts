@@ -43,6 +43,10 @@ export interface Inst {
 	/** counters named on the main scheme (knock counters…), apart from its acceleration tokens in ctr */
 	mctr?: number
 	host?: number
+	/** treated as another kind of card for now (Beguiled, Mind Control): blank text, and SCH / THW trade places */
+	as?: { t: 'ally' | 'minion'; tr?: string }
+	/** its text box is treated as if it were blank */
+	blank?: true
 	/** temporary stat bonuses until the end of the phase */
 	bonus?: { atk?: number; thw?: number; def?: number; sch?: number; shield?: number }
 	/** abilities already used this round / phase (index) */
@@ -133,7 +137,7 @@ export type Prompt = { who: number; text: string; card?: number } & (
 	| { kind: 'discardDown'; n: number }
 	| { kind: 'window'; options: { uid: number; ab: number; label: string }[] }
 	| { kind: 'searchPick'; options: number[]; skip?: boolean }
-	| { kind: 'allyLimit' }
+	| /** over a limit: discard one of these (allies unless options says otherwise) */ { kind: 'allyLimit'; options?: number[] }
 )
 
 export interface Ctx {

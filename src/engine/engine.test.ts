@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios } from '../data/data'
-import { actionsFor, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, playProblem, resolveSteps, stat, thwartTargets, kw, hasTrait, icons, type Game, type Intent } from './engine'
+import { actionsFor, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, resolveSteps, stat, thwartTargets, kw, hasTrait, icons, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -1948,4 +1948,192 @@ test('Melter: an ally must defend, if able', () => {
 	a = resolveSteps(structuredClone(g), step, { area: 0, player: 0, src: mel })
 	q = a.queue[0]
 	assert.ok(q.kind === 'defend' && !q.must)
+})
+
+// ───────── R17: damage reduction, "ignores …", blank text boxes, "treat … as …" ─────────
+const zapped = (h: Game, t: number, n: number, how?: 'attack', src = h.areas[0].villain) => resolveSteps(structuredClone(h), [{ k: 'dmg', n, to: 'picks' }], { area: 0, player: 0, src, picks: [t], how }).insts[t].dmg
+
+test('damage reduction: from attacks only, not from an attacker with the right trait, consequential damage', () => {
+	const { g, v, me } = fight()
+	g.insts[me].bonus = { atk: 3 }
+	const plain = settle(hit(g, v)).insts[v].dmg
+	put(g, '27150', 'attached', -1, v) // Neocarbon Scales
+	assert.equal(settle(hit(g, v)).insts[v].dmg, plain - 1)
+	assert.equal(zapped(g, v, 2), 2, 'not an attack')
+	// a tough status card stays when nothing is left of the damage
+	const weak = structuredClone(g)
+	weak.insts[me].bonus = { atk: 1 - stat(weak, me, 'atk') + 3 }
+	weak.insts[v].tough = 1
+	assert.equal(stat(weak, me, 'atk'), 1)
+	assert.deepEqual([settle(hit(weak, v)).insts[v].dmg, settle(hit(weak, v)).insts[v].tough], [0, 1])
+	// Thumbelina: not from Tiny attackers
+	const th = put(g, '40182', 'engaged')
+	assert.equal(zapped(g, th, 2, 'attack', me), 1)
+	g.players[0].gained = ['tiny']
+	assert.equal(zapped(g, th, 2, 'attack', me), 2)
+	// Echo: your hero's DEF, enemy attacks only
+	const e = put(g, '61038', 'play')
+	const n = stat(g, me, 'def') + 1
+	assert.deepEqual([zapped(g, e, n, 'attack'), zapped(g, e, 1, 'attack', me)], [1, 1])
+	// Venom: no consequential damage lost while the main scheme is empty
+	const f = fight()
+	const ven = put(f.g, '22013', 'play')
+	const go = (thr: number) => {
+		f.g.insts[f.main].thr = thr
+		return settle(apply(structuredClone(f.g), { t: 'ally', player: 0, uid: ven, power: 'attack', target: f.v })).insts[ven].dmg
+	}
+	assert.equal(go(3) - go(0), 1)
+})
+
+test('ignoring guard, patrol, crisis and retaliate', () => {
+	const { g, v, main } = fight()
+	g.insts[main].thr = 5
+	put(g, '01101', 'engaged') // guard
+	put(g, CARDS.find((c) => c.t === 'side_scheme' && c.ic?.cri)!.c, 'side')
+	const cat = put(g, '32002', 'play')
+	const other = put(g, '26015', 'play')
+	const fan = put(g, '21191', 'play') // crisis only
+	assert.deepEqual([cat, other, fan].map((u) => attackTargets(g, 0, u).includes(v)), [true, false, false])
+	assert.deepEqual([cat, other, fan].map((u) => thwartTargets(g, 0, u).includes(main)), [true, false, true])
+	assert.ok(!thwartTargets(g, 0).includes(main))
+	put(g, CARDS.find((c) => c.t === 'minion' && parse(c).keywords.patrol)!.c, 'engaged')
+	assert.deepEqual([cat, fan].map((u) => thwartTargets(g, 0, u).includes(main)), [true, false])
+	// Retinal Display: your hero's basic thwarts
+	const r = fight()
+	put(r.g, CARDS.find((c) => c.t === 'side_scheme' && c.ic?.cri)!.c, 'side')
+	r.g.insts[r.main].thr = 5
+	put(r.g, '27186a', 'play')
+	assert.ok(thwartTargets(r.g, 0).includes(r.main))
+	// Aerial Bombardment: the villain ignores retaliate, unless you are Aerial
+	const b = fight()
+	put(b.g, '03009', 'play') // needs Captain America: nothing for Spider-Man
+	const back = (h: Game) => settle(resolveSteps(structuredClone(h), [{ k: 'enemyAttacks', who: 'villain' } as never], { area: 0, player: 0, src: b.v })).insts[b.v].dmg
+	put(b.g, '53034', 'play') // your hero gains retaliate 1
+	assert.equal(back(b.g), 1)
+	put(b.g, '40152', 'attached', -1, b.v)
+	assert.equal(back(b.g), 0)
+	b.g.players[0].gained = ['aerial']
+	assert.equal(back(b.g), 1)
+})
+
+test('blank text boxes: your identity, somebody by name, a kind of card; the text comes back', () => {
+	const { g, me } = fight()
+	const x = settle(apply(g, { t: 'draw', player: 0 }))
+	const collar = put(x, '40092', 'attached', -1, me)
+	const a = settle(apply(x, { t: 'draw', player: 0 }))
+	assert.equal(a.insts[me].blank, true)
+	// no Spider-Sense any more
+	const cards = (h: Game) => settle(resolveSteps(structuredClone(h), [{ k: 'enemyAttacks', who: 'villain' } as never], { area: 0, player: 0, src: h.areas[0].villain })).players[0].hand.length
+	assert.equal(cards(x.insts[collar] ? a : a), a.players[0].hand.length)
+	assert.equal(cards(g), g.players[0].hand.length + 1)
+	delete a.insts[collar]
+	assert.equal(settle(apply(a, { t: 'draw', player: 0 })).insts[me].blank, undefined)
+	// Wrapped in Metal: the minion loses guard
+	const m = put(g, '01101', 'engaged')
+	put(g, '49007', 'play', 0, m)
+	assert.ok(!kw(settle(apply(g, { t: 'draw', player: 0 })), m, 'guard'))
+	// Panic in the Streets: Location and Persona supports
+	const p = fight()
+	const may = put(p.g, '01006', 'play') // Aunt May, Persona
+	put(p.g, '27127', 'side')
+	const q = settle(apply(p.g, { t: 'draw', player: 0 }))
+	assert.equal(q.insts[may].blank, true)
+	assert.equal(actionsFor(q, 0, may).length, 0)
+})
+
+test('Beguiled: the best ally turns into a minion with SCH = THW, and comes back when it is gone', () => {
+	const { g, me } = fight()
+	const small = put(g, '32002', 'play')
+	const big = put(g, CARDS.find((c) => c.t === 'ally' && c.cost === 5 && c.thw === 2)!.c, 'play')
+	const src = put(g, '21178', 'attached', -1)
+	g.insts[src].zone = 'boost'
+	const steps = parse(card('21178')).abilities[0].steps
+	const a = settle(resolveSteps(structuredClone(g), steps, { area: 0, player: 0, src }))
+	assert.deepEqual([a.insts[big].zone, a.insts[big].ctrl, a.insts[src].host, a.insts[small].zone], ['engaged', 0, big, 'play'])
+	assert.equal(stat(a, big, 'sch'), 2)
+	assert.ok(attackTargets(a, 0).includes(big))
+	// defeated: back in its owner's discard pile, not the encounter deck's
+	a.insts[big].dmg = 99
+	const dead = settle(apply(a, { t: 'draw', player: 0 }))
+	assert.ok(dead.players[0].discard.includes(big))
+	assert.equal(dead.insts[big].as, undefined)
+	// the attachment leaves: an ally again
+	const b = settle(resolveSteps(structuredClone(g), steps, { area: 0, player: 0, src }))
+	delete b.insts[src]
+	const free = settle(apply(b, { t: 'draw', player: 0 }))
+	assert.deepEqual([free.insts[big].zone, free.insts[big].as], ['play', undefined])
+	// no ally: surge
+	delete g.insts[small]
+	delete g.insts[big]
+	assert.equal(g.insts[me].zone, 'identity')
+	g.insts[src].zone = 'encDiscard'
+	g.areas[0].encDiscard.push(src)
+	assert.ok(!parse(card('21178')).abilities[0].steps.some((s) => s.k === 'manual'))
+})
+
+test('Mind Control: a minion fights for you, with consequential damage', () => {
+	const { g, v } = fight()
+	const thug = put(g, CARDS.find((c) => c.t === 'minion' && c.sch === 1 && c.atk === 1 && (c.hp ?? 0) >= 3 && !/elite/i.test(c.tr ?? '') && !c.x?.includes('takes'))!.c, 'engaged', -1)
+	const elite = put(g, CARDS.find((c) => c.t === 'minion' && /elite/i.test(c.tr ?? ''))!.c, 'engaged', -1)
+	assert.deepEqual(attachTargets(g, 0, 'a non-ELITE minion'), [thug])
+	void elite
+	put(g, '34009', 'play', 0, thug)
+	delete g.insts[elite]
+	const a = settle(apply(g, { t: 'draw', player: 0 }))
+	assert.deepEqual([a.insts[thug].zone, stat(a, thug, 'thw')], ['play', 1])
+	assert.equal(actionsFor(a, 0, thug).length, 2)
+	const b = settle(apply(a, { t: 'ally', player: 0, uid: thug, power: 'attack', target: v }))
+	assert.deepEqual([b.insts[v].dmg - a.insts[v].dmg, b.insts[thug].dmg], [1, 1])
+})
+
+test('Restricted cards: two, Laser Swords count twice, a holster makes room; one player side scheme', () => {
+	const sword = CARDS.filter((c) => c.t === 'upgrade' && parse(c).keywords.restricted && !parse(c).keywords.permanent && /weapon/i.test(c.tr ?? '')).map((c) => c.c)
+	const asked = (codes: string[]) => {
+		const { g } = fight()
+		codes.forEach((c) => put(g, c, 'play'))
+		return apply(g, { t: 'draw', player: 0 })
+	}
+	assert.equal(asked([sword[0], sword[1]]).queue.length, 0)
+	const q = asked([sword[0], sword[1], sword[2]])
+	assert.equal(q.queue[0]?.kind, 'allyLimit')
+	assert.equal(settle(q).queue.length, 0)
+	assert.equal(asked(['44055', sword[0]]).queue[0]?.kind, 'allyLimit')
+	assert.equal(asked([sword[0], sword[1], sword[2], '20021']).queue.length, 0)
+	const pss = CARDS.filter((c) => c.t === 'player_side_scheme' && c.c !== '40190a').map((c) => c.c)
+	const s = fight().g
+	const two = [put(s, pss[0], 'side'), put(s, pss[1], 'side'), put(s, '40190a', 'side')]
+	two.forEach((u) => (s.insts[u].thr = 3))
+	const r = apply(s, { t: 'draw', player: 0 })
+	assert.deepEqual(r.queue[0]?.kind === 'allyLimit' && r.queue[0].options, two.slice(0, 2))
+	assert.equal(settle(r).queue.length, 0)
+})
+
+test('free for the right trait, Haywire, Radiation Exposure, secret counters, Masterful Mirage', () => {
+	const { g, ids, me } = fight('spider_man', ['27023', '01088'])
+	const free = /web-warrior/i.test(card(g.players[0].hero).tr ?? '')
+	assert.equal(costOf(g, 0, ids[0]), free ? 0 : card('27023').cost)
+	g.players[0].gained = ['web-warrior']
+	assert.equal(costOf(g, 0, ids[0]), 0)
+	put(g, '29038', 'attached', -1, me)
+	assert.match(resourcesOf(g, ids[1]), /^e+$/)
+	const atk = stat(g, me, 'atk')
+	put(g, '50153', 'attached', -1, me)
+	assert.equal(stat(g, me, 'atk'), atk - 1)
+	g.players[0].gained = ['gamma']
+	assert.equal(stat(g, me, 'atk'), atk + 1)
+	const env = put(g, '50181a', 'env', -1)
+	g.insts[env].ctr = 4
+	const f = settle(apply(g, { t: 'draw', player: 0 })).insts[env]
+	assert.deepEqual([f.code, f.zone, f.host], ['50181b', 'attached', g.areas[0].villain])
+	const m = fight()
+	m.g.insts[m.v].code = CARDS.find((c) => c.t === 'villain' && c.n === 'Mysterio')!.c
+	const mir = put(m.g, '27090', 'attached', -1, m.v)
+	const deck = m.g.players[0].deck.length
+	const z = settle(hit(m.g, m.v))
+	assert.deepEqual([z.insts[m.v].dmg, z.players[0].deck.length, z.insts[mir].zone], [0, deck - 4, 'encDiscard'])
+	// Webbed Up: discarded instead of the attack, and you are stunned
+	const w = fight()
+	const web = put(w.g, '27166', 'attached', -1, w.me)
+	const y = settle(hit(w.g, w.v))
+	assert.deepEqual([y.insts[w.v].dmg, y.insts[web].zone, y.insts[w.me].stun], [0, 'encDiscard', 1])
 })

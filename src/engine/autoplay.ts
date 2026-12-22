@@ -19,7 +19,7 @@ export function autoIntent(g: Game): Intent | null {
 			case 'window':
 				return { t: 'answer', player: p, value: 0 }
 			case 'allyLimit': {
-				return { t: 'answer', player: p, value: limited(g, p)[0] ?? null }
+				return { t: 'answer', player: p, value: (q.options ?? limited(g, p))[0] ?? null }
 			}
 			default:
 				return { t: 'answer', player: p, value: 1 }

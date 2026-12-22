@@ -17,6 +17,7 @@ import {
 	attachments,
 	attackTargets,
 	costOf,
+	face,
 	limited,
 	payFor,
 	canAct,
@@ -139,7 +140,7 @@ export function Board({
 	// cards that glow: prompt options or aim options
 	const glow = new Set<number>()
 	if (myPrompt && (myPrompt.kind === 'target' || myPrompt.kind === 'defend' || myPrompt.kind === 'searchPick')) myPrompt.options.forEach((u) => glow.add(u))
-	if (myPrompt?.kind === 'allyLimit') limited(g, me).forEach((u) => glow.add(u))
+	if (myPrompt?.kind === 'allyLimit') (myPrompt.options ?? limited(g, me)).forEach((u) => glow.add(u))
 	if (aim) aim.options.forEach((u) => glow.add(u))
 
 	const tapCard = (uid: number) => {
@@ -147,7 +148,7 @@ export function Board({
 			send({ t: 'answer', player: me, value: uid })
 			return
 		}
-		if (myPrompt?.kind === 'allyLimit' && limited(g, me).includes(uid)) {
+		if (myPrompt?.kind === 'allyLimit' && (myPrompt.options ?? limited(g, me)).includes(uid)) {
 			send({ t: 'answer', player: me, value: uid })
 			return
 		}
@@ -276,14 +277,14 @@ export function Board({
 			return send({ t: 'play', player: me, uid, pay: [], target: target === uid ? undefined : target })
 		}
 		if (target === undefined) return
-		const by = x.zone === 'play' && card(x.code).t === 'ally' ? uid : undefined
+		const by = x.zone === 'play' && face(x).t === 'ally' ? uid : undefined
 		const isEnemy = attackTargets(g, me, by).includes(target)
 		const isScheme = thwartTargets(g, me, by).includes(target)
 		if (x.zone === 'identity') {
 			if (isEnemy) return send({ t: 'basic', player: me, power: 'attack', target })
 			if (isScheme) return send({ t: 'basic', player: me, power: 'thwart', target })
 		}
-		if (x.zone === 'play' && card(x.code).t === 'ally') {
+		if (x.zone === 'play' && face(x).t === 'ally') {
 			if (isEnemy) return send({ t: 'ally', player: me, uid, power: 'attack', target })
 			if (isScheme) return send({ t: 'ally', player: me, uid, power: 'thwart', target })
 		}
@@ -1254,7 +1255,7 @@ function PromptBox({ g, p, me, marked, send, onHide }: { g: Game; p: Prompt; me:
 					</div>
 				)
 			case 'allyLimit':
-				return <p>Tap one of your allies to discard it.</p>
+				return <p>{p.options ? 'Tap one of the glowing cards to discard it.' : 'Tap one of your allies to discard it.'}</p>
 			case 'discardDown':
 				return null
 		}

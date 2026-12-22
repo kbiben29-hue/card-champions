@@ -115,6 +115,10 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   `removeThreat()`, `readyCard()`, `discard()` (`sure` = the game takes it away), `falls()`, `setStatus()`, `cancel`, `stepActivate()`, `attackTargets()` / `thwartTargets()` (pass the ally as `by`),
   `cannotBasic()`, `cannotFlip()`, `playProblem()`. `by` = where it comes from (thwart, player cards, everybody but Cable…), `at` = what the attack / defense is aimed at. `most` = damage
   limit per attack or in total; `allyMustDefend` → `must` on the defend prompt. New conditions: `present`, `alive`, `not` ("unless").
+  **"Treat as", reductions, ignoring** (R17; `readTreat()` in constants.ts → `Rule` `less` / `ignore` / `blank` / `turn` / `allRes` / `extraRes` ↔ `rulesAbout()` in engine.ts): `reduced()` runs in `damage()`
+  before tough (needs `ctx.how`: attack / cons; once per attack), `ignores(g, uid, 'guard'|'patrol'|'cri'|'retaliate', basic)`. `turnSides()` (start of `checkState()`) keeps `Inst.as` (ally ↔ minion while Beguiled / Mind Control
+  is on it; no triggers needed when it leaves) and `Inst.blank`. So never use `card(x.code)` / `parse(card(x.code))` for a card in play: use `face(x)` / `C()` and `textOf(x)` / `P()`. `attachAlly` = "Attach to the ally with the highest cost".
+  Restricted (2 cards) and player side schemes (1, or 2 with 3–4 players) are limits now: `tooRestricted()` / `tooManySchemes()` reuse the `allyLimit` prompt with `options`.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).
@@ -179,7 +183,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
    for the next job with just its lines, fix, test, `npm run todo -- done [R…]` to cross it off, commit. Per go, do as many jobs as is cheapest in tokens: together when they share code, one when not. Don't read
    the card data or the whole list. Order: shared rules → heroes by popularity → aspect cards → villains → modular sets.
    Being *read* isn't the same as *working*: some triggers never fire and most constant text
-   (`Parsed.notes`) is ignored, all without a manual prompt. That is what the shared rules (R1–R17) are for.
+   (`Parsed.notes`) is ignored, all without a manual prompt. That is what the shared rules (R1–R17, all done) were for.
    `npm run sim -- 120 --why` lists the unread text players actually hit, most first. Already there:
    "When X attacks" abilities now run as steps during the activation (`attackPlus`, choices, discard after
    attack); "Special" abilities (with their italic labels, e.g. The Hood's Foul Play) resolve via `special`;

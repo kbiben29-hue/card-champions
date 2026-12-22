@@ -53,6 +53,8 @@ export type Cond =
 	| { k: 'named'; name: string; trait: string }
 	| { k: 'firstControls'; name: string }
 	| { k: 'wonMinions'; trait: string; n: number }
+	/** no threat on the main scheme */
+	| { k: 'mainClear' }
 	/** "unless …" */
 	| { k: 'not'; c: Cond }
 
@@ -60,7 +62,7 @@ export type Cond =
 export type Act = 'damage' | 'defeat' | 'ready' | 'leave' | 'discard' | 'stun' | 'conf' | 'cancel' | 'heal' | 'threat' | 'attacked' | 'upgrades' | 'playerCards' | 'attack' | 'thwart' | 'defend' | 'recover' | 'activate' | 'basicAttack' | 'attackEvent' | 'flip' | 'toAlter'
 /** Only when it comes from here. not: anybody but these identities; res: from cards without this printed icon */
 export interface By { how?: 'thwart' | 'attack'; friendly?: true; playerCard?: true; upgradesOf?: string; not?: string[]; res?: string; you?: true }
-export type Whom = Subject | { scheme: 'main' | 'side' | 'other' | 'otherSide' } | { support: string; mine?: true }
+export type Whom = Subject | { scheme: 'main' | 'side' | 'other' | 'otherSide' } | { support: string; mine?: true } | { playerCards: string }
 /** what the attack / thwart / defense is aimed at */
 export type At = 'self' | 'attached' | 'villain' | 'minion' | 'side'
 
@@ -118,10 +120,29 @@ export type Rule =
 	| { k: 'allyMustDefend' }
 	/** "Your hero's basic thwart power can only remove threat from the scheme with the most threat" */
 	| { k: 'thwartMost' }
+	/** "Reduce the damage X takes from each attack by 1": n, or your hero's DEF. foe / card / ranged: not when the attacker (or the attack card) has this trait, or the attack is ranged */
+	| { k: 'less'; n: number | 'def'; who: Whom; from: 'attack' | 'enemyAttack' | 'cons'; if?: Cond[]; foe?: string; card?: true; ranged?: true }
+	/** "ignores the guard and patrol keywords and the crisis icon"; basic: only with basic powers */
+	| { k: 'ignore'; what: Ignored[]; who: Whom; basic?: true; if?: Cond[] }
+	/** "Treat X's printed text box as if it were blank" */
+	| { k: 'blank'; who: Whom; if?: Cond[] }
+	| { k: 'neverBlank' }
+	/** "Treat attached ally as an Undead minion with a blank text box", "Take control of attached minion and treat it as a … ally" */
+	| { k: 'turn'; into: 'ally' | 'minion'; trait?: string }
+	/** each card in your hand has this printed resource / attached card has one more */
+	| { k: 'allRes'; r: string }
+	| { k: 'extraRes'; r: string }
+	/** Restricted: counts as n cards / you may control n more (with this trait) */
+	| { k: 'weighs'; n: number }
+	| { k: 'moreRestricted'; n: number; trait?: string }
+	/** doesn't count against the player side scheme limit */
+	| { k: 'freeScheme' }
 	/** says something the game does anyway */
 	| { k: 'fine' }
 	/** "The first player gains control of …" */
 	| { k: 'firstPlayers' }
+
+export type Ignored = 'guard' | 'patrol' | 'cri' | 'retaliate'
 
 /**
  * Keywords and traits handed out while a condition holds. "basic:piercing": on basic attacks only; "arrow:ranged": on attacks from
@@ -145,7 +166,7 @@ export function readCond(text: string): Cond | null {
 	if (/^(?:you are )?in hero form$/.test(t)) return { k: 'form', is: 'hero' }
 	if (/^(?:you are )?in alter-ego form$/.test(t)) return { k: 'form', is: 'alter' }
 	if ((m = t.match(/^you are in (giant|tiny) hero form$/))) return { k: 'trait', any: [m[1]], hero: true }
-	if ((m = t.match(/^(?:your (?:identity|hero) has|you have) the (.+?)(?: trait)?$/))) return { k: 'trait', any: traitList(m[1]), ...(/^your hero/.test(t) ? { hero: true as const } : {}) }
+	if ((m = t.match(/^(?:(?:your|attached) (?:identity|hero) has|you have) the (.+?)(?: trait)?$/))) return { k: 'trait', any: traitList(m[1]), ...(/^your hero/.test(t) ? { hero: true as const } : {}) }
 	if ((m = t.match(/^your identity has at least (\d+) printed hit points$/))) return { k: 'printedHp', n: Number(m[1]) }
 	if ((m = t.match(/^each of your (characters|allies) has the (.+) trait$/))) return { k: 'all', trait: plainTrait(m[2]), ...(m[1] === 'allies' ? { allies: true as const } : {}) }
 	if (/^you do not control any allies$/.test(t)) return { k: 'noAllies' }
@@ -153,7 +174,7 @@ export function readCond(text: string): Cond | null {
 	if ((m = t.match(/^(you control|any player controls) an? (.+)$/))) return { k: 'control', what: m[2].replace(/\./g, ''), n: 1, ...(m[1] === 'you control' ? {} : { anyone: true as const }) }
 	if (/^there is a side scheme in the victory display$/.test(t)) return { k: 'schemeWon' }
 	if (/^this card is in the victory display$/.test(t)) return { k: 'selfWon' }
-	if ((m = t.match(/^(?:vision is|you are) in (dense|intangible) mass form$/))) return { k: 'inPlay', name: m[1] }
+	if ((m = t.match(/^(?:vision is|you are) in (dense|intangible|phased|solid) mass form$/))) return { k: 'inPlay', name: m[1] }
 	if ((m = t.match(/^an? (\w+) environment is in play$/))) return { k: 'traitEnv', trait: m[1] }
 	if ((m = t.match(/^you are the (.+) player$/))) return { k: 'player', names: m[1].split(/ or /) }
 	if ((m = t.match(new RegExp(`^${PRONOUN} has (\\d+) or more remaining hit points$`)))) return { k: 'left', n: Number(m[1]) }
@@ -198,10 +219,12 @@ export function readCond(text: string): Cond | null {
 	if ((m = t.match(/^there are at least (\d+)\s?\[per_hero\] (\w+) minions in the victory display$/))) return { k: 'wonMinions', n: Number(m[1]), trait: m[2] }
 	if ((m = t.match(/^(hela) has the (\w+) trait$/))) return { k: 'named', name: m[1], trait: m[2] }
 	if ((m = t.match(/^the (.+?)(?: side scheme)? is in play$/))) return { k: 'inPlay', name: m[1] }
+	if (/^there is no threat on the main scheme$/.test(t)) return { k: 'mainClear' }
 	// somebody by name
 	if (/^(?:an?|any|another|each|every|no|one|the|there|that|this|your?) /.test(t)) return null
 	if ((m = t.match(/^[a-z][\w' .-]+? is in (hero|alter-ego) form$/))) return { k: 'form', is: m[1] === 'hero' ? 'hero' : 'alter' }
 	if ((m = t.match(/^([a-z][\w' .-]+?) is (not )?in play$/))) return { k: 'inPlay', name: m[1], ...(m[2] ? { not: true as const } : {}) }
+	if ((m = t.match(/^([a-z][\w' .-]+?) is attached to (?!an? )(.+)$/))) return { k: 'isOn', name: m[1], host: m[2] }
 	if ((m = t.match(/^([a-z][\w' .-]+?) is in the victory display$/))) return { k: 'wonCard', name: m[1] }
 	return null
 }
@@ -310,6 +333,8 @@ export function readGrant(sentence: string, c: CardData, known: (name: string) =
 		if (c.n.startsWith('The ')) s = s.replace(`the ${c.n.slice(4)}`, c.n)
 		s = s.replace(new RegExp(`(?<![\\w'-])${c.n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), 'this card')
 	}
+	const counts = s.match(/^counts as an? (\S+) attachment$/i)
+	if (counts) return [{ who: 'self', traits: [plainTrait(counts[1])] }]
 	const conds: Cond[] = []
 	const expert = s.match(/^in expert mode, (.+)$/i)
 	if (expert) {
@@ -392,7 +417,15 @@ function readRule(s: string): Rule[] | null {
 	if ((m = t.match(/^spend this card only in (hero|alter-ego) form$/))) return [{ k: 'spendIn', form: m[1] === 'hero' ? 'hero' : 'alter' }]
 	if (/^this card does not count toward your hand size$/.test(t)) return [{ k: 'light' }]
 	if (/^(?:(?:this card|he|she|it) )?does not count against (?:your |the )?ally limit$/.test(t)) return [{ k: 'free' }]
+	if (/^this scheme does not count against the player side scheme limit$/.test(t)) return [{ k: 'freeScheme' }]
+	if ((m = t.match(/^counts as (\d+) restricted cards$/))) return [{ k: 'weighs', n: Number(m[1]) }]
+	if ((m = t.match(/^you can control (\d+) additional (?:(\S+) )?upgrade that has the restricted keyword$/))) return [{ k: 'moreRestricted', n: Number(m[1]), ...(m[2] ? { trait: plainTrait(m[2]) } : {}) }]
+	if (/^if there are \d+ or more secret counters here \(\d+ or more instead in expert mode\), flip this card$/.test(t)) return [{ k: 'fine' }] // envCounters()
 	// costs
+	if ((m = t.match(/^ignore this card['’]s resource cost if (.+)$/))) {
+		const c = readCond(m[1])
+		return c && [{ k: 'price', n: -99, if: [c] }]
+	}
 	if ((m = t.match(/^reduce the cost to play this (?:card|event|ally|upgrade|support) by (\d+|x)(?: (if|for each) (.+)|, where x is (.+))?$/))) {
 		const c = m[2] === 'if' ? readCond(m[3]) : undefined
 		const per = m[2] === 'for each' ? readCount(m[3]) : m[4] ? readCount(m[4]) : undefined
@@ -478,7 +511,7 @@ function readAct(text: string): Ban[] | null {
 /** "X cannot …", "Threat cannot be removed from …", "… can only …", "… must …". */
 function readBan(sentence: string, known: (name: string) => boolean, ident: boolean, conds: Cond[]): Rule[] | null {
 	let s = sentence.replace(/\s*\([^()]*\)\s*\.?$/, '').replace(/\[\[|\]\]/g, '').replace(/\.$/, '').trim()
-	if (/^If you cannot, attach to the villain$/i.test(s) || /^this card['’]s printed text box cannot be treated as if it were blank$/i.test(s)) return [{ k: 'fine' }] // attachHost(); nothing makes these blank
+	if (/^If you cannot, attach to the villain$/i.test(s) || /^this card['’]s printed text box cannot be treated as if it were blank$/i.test(s)) return [{ k: /blank$/i.test(s) ? 'neverBlank' : 'fine' }] // attachHost()
 	if (/^the engaged player must defend against this card['’]s attacks with an ally they control, if able$/i.test(s)) return [{ k: 'allyMustDefend' }]
 	if (/^your hero['’]s basic thwart power can only remove threat from the scheme with the most threat$/i.test(s)) return [{ k: 'thwartMost' }]
 	const all = [...conds]
@@ -521,6 +554,56 @@ function readBan(sentence: string, known: (name: string) => boolean, ident: bool
 	return out
 }
 
+/** Damage reduction, "ignores …", "treat … as …": the text behind any "While …, ". */
+function readTreat(sentence: string, c: CardData, known: (name: string) => boolean, conds: Cond[]): Constant | null {
+	const ident = c.t === 'hero' || c.t === 'alter_ego'
+	const t = low(sentence).replace(/’/g, "'").replace(/\s*\((?:except for traits|\[crisis\]|\[wild\]|thw)\)/g, '').replace(/\s+\)?\s*\.?$|\.$/, '').replace(/\s+/g, ' ').trim()
+	const under = conds.length ? { if: conds } : {}
+	const one = (...rules: Rule[]): Constant => ({ mods: [], rules, rest: [] })
+	const named = conds.find((q): q is Extract<Cond, { k: 'isOn' }> => q.k === 'isOn')
+	const whom = (w: string): Whom | null => {
+		if (/^(?:he|she|his|her)$/.test(w) && named) return { name: named.name }
+		if (/^(?:he|she)$/.test(w) && /^(upgrade|support|event)$/.test(c.t)) return 'hero' // "While Nebula is in hero form, … she takes"
+		return readSubject(w, known, ident) ?? readSubject(w.replace(/^the /, ''), known, ident)
+	}
+	let m: RegExpMatchArray | null
+	if ((m = t.match(/^reduce (?:the amount of |the |all )(consequential )?damage (.+?) takes?( from each (enemy )?attack)? by (\d+|your hero's def)(?: unless (.+))?$/)) && !!m[1] !== !!m[3]) {
+		const who = whom(m[2])
+		const no = m[6]?.match(/^the attacker( or attack)? has the (\S+) trait(, or the attack has ranged)?$/)
+		if (!who || (m[6] && !no)) return null
+		return one({ k: 'less', n: /^\d/.test(m[5]) ? Number(m[5]) : 'def', who, from: m[1] ? 'cons' : m[4] ? 'enemyAttack' : 'attack', ...under, ...(no ? { foe: plainTrait(no[2]) } : {}), ...(no?.[1] ? { card: true as const } : {}), ...(no?.[3] ? { ranged: true as const } : {}) })
+	}
+	if ((m = t.match(/^when (.+?) uses (?:his|her|its) basic thw, ignore (.+)$/) ?? t.match(/^(.+?)('s basic thwarts)? ignores? (.+)$/))) {
+		const basic = /^when /.test(t) || !!m[2]
+		let list = m[m.length - 1]
+		const w = list.match(/^(.+?) while (.+)$/)
+		const q = w && readCond(w[2])
+		if (w && !q) return null
+		if (w) list = w[1]
+		const what = (['guard', 'patrol', 'crisis', 'retaliate'] as const).filter((k) => new RegExp(`\\b${k}\\b`).test(list)).map((k): Ignored => (k === 'crisis' ? 'cri' : k))
+		const who = whom(m[1])
+		if (!who || !what.length || list.replace(/\b(the|any|and|keywords?|icons?|in play|guard|patrol|crisis|retaliate)\b|[,()\s]/g, '')) return null
+		const all = [...conds, ...(q ? [q] : [])]
+		return one({ k: 'ignore', what, who, ...(basic ? { basic: true as const } : {}), ...(all.length ? { if: all } : {}) })
+	}
+	if ((m = t.match(/^treat attached ally as an? (?:(.+) )?minion with a blank text box$/))) return one({ k: 'turn', into: 'minion', ...(m[1] ? { trait: m[1] } : {}) })
+	if ((m = t.match(/^take control of attached minion and treat it as an? (?:(.+) )?ally with a blank text box$/))) return one({ k: 'turn', into: 'ally', ...(m[1] ? { trait: m[1] } : {}) })
+	// face() in engine.ts does this for cards that are treated as something else
+	if (/^attach(?:ed)? minion'?s sch is equal to its (?:printed|base) thw and it does not take consequential damage$/.test(t) || /^its thw is equal to its printed sch and it takes 1 consequential damage after it thwarts or attacks$/.test(t)) return one({ k: 'fine' })
+	if ((m = t.match(/^treat (?:the printed text box of (.+?)|(.+?)(?:'s)? (?:printed )?text box) as (?:if it were )?blank$/))) {
+		const w = m[1] ?? m[2]
+		let q: RegExpMatchArray | null
+		if ((q = w.match(/^each (\S+) player card$/))) return one({ k: 'blank', who: { playerCards: q[1] }, ...under })
+		if (/^each \S+ support( and each \S+ support)*$/.test(w)) return one(...[...w.matchAll(/each (\S+) support/g)].map((x): Rule => ({ k: 'blank', who: { support: x[1] }, ...under })))
+		const who = w === 'its' ? 'attached' : whom(w)
+		return who && one({ k: 'blank', who, ...under })
+	}
+	if ((m = t.match(/^treat the printed resource of each card in your hand as if it were \[(\w)\w+\]$/))) return one({ k: 'allRes', r: m[1] })
+	if ((m = t.match(/^attached ally is considered to have an? \w+(?: \[(\w)\w+\])? resource icon in addition to its printed resource icon$/))) return one({ k: 'extraRes', r: m[1] ?? 'w' })
+	if ((m = t.match(/^this attachment gives \+(\d+) (atk|sch) instead$/))) return { mods: [{ stat: m[2] as Stat, n: Number(m[1]) - (c[m[2] as 'atk'] ?? 0), who: 'attached', ...under }], rules: [], rest: [] }
+	return null
+}
+
 /** One sentence. null: not understood at all. */
 export function readConstant(sentence: string, c: CardData, known: (name: string) => boolean): Constant | null {
 	const ident = c.t === 'hero' || c.t === 'alter_ego'
@@ -531,7 +614,7 @@ export function readConstant(sentence: string, c: CardData, known: (name: string
 		s = s.replace(new RegExp(`(?<![\\w'-])${esc}(?![\\w-])`, 'g'), 'this card').replace(/^Attach minion/, 'Attached minion')
 	}
 	// "Living Legend — Reduce …"
-	s = s.replace(/^[A-Z][\w' !-]{1,30} — (?=[A-Z])/, '')
+	s = s.replace(/^[A-Z][\w' !-]{1,30} [—-] (?=[A-Z])/, '')
 	const out: Constant = { mods: [], rules: [], rest: [] }
 	const whole = readRule(s)
 	if (whole) return { ...out, rules: whole }
@@ -557,6 +640,8 @@ export function readConstant(sentence: string, c: CardData, known: (name: string
 		lead = `${s.slice(0, s.length - pre[2].length)}`
 		s = pre[2]
 	}
+	const treat = readTreat(s, c, known, conds)
+	if (treat) return treat
 	s = s.replace(/\.$/, '').replace(/\+1 to each of (?:its|your) basic powers/, '+1 THW, +1 ATK, +1 DEF, +1 REC')
 	const bans = /\bcannot\b/i.test(s) && !/does not count/i.test(s) ? readBan(s, known, ident, conds) : null
 	if (bans) return { ...out, rules: bans }

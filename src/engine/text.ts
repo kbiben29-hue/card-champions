@@ -102,6 +102,10 @@ export type Step =
 	| { k: 'otherwise'; steps: Step[] }
 	| { k: 'shuffleIn' }
 	| { k: 'attachSelf'; who: Who }
+	/** this card goes on an ally, who then changes sides (Beguiled); that: the ally just discarded from the deck */
+	| { k: 'attachAlly'; by: 'cost' | 'thw' | 'that'; low?: true; mine?: true; fresh?: true }
+	/** already done by turnSides() */
+	| { k: 'done' }
 	| { k: 'noop' }
 	| { k: 'drone'; n: number; each: boolean; first?: boolean }
 	| { k: 'ifInPlay'; name: string; not: boolean; steps: Step[] }
@@ -828,6 +832,10 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^deal each player a facedown encounter card$/i.test(s)) return [{ k: 'dealEncounter', each: true }]
 	if (/^deal (?:the engaged player|that player) an encounter card$/i.test(s)) return [{ k: 'dealEncounter', each: false }]
 	if (/^shuffle (this card|.+) into the encounter deck$/i.test(s) && /^shuffle (this card|it)/i.test(s)) return [{ k: 'shuffleIn' }]
+	if ((m = s.match(/^attach to the ally (you control )?with the (highest|lowest) (cost|thw)( without .+ attached)?$/i))) return [{ k: 'attachAlly', by: m[3].toLowerCase() as 'cost', ...(/low/i.test(m[2]) ? { low: true as const } : {}), ...(m[1] ? { mine: true as const } : {}), ...(m[4] ? { fresh: true as const } : {}) }]
+	if (/^attach to the highest-cost ally you control and engage it$/i.test(s)) return [{ k: 'attachAlly', by: 'cost', mine: true }]
+	if (/^put that ally into play engaged with you with .+ attached to it$/i.test(s)) return [{ k: 'attachAlly', by: 'that' }]
+	if (/^attached ally engages its controller$/i.test(s)) return [{ k: 'done' }]
 	if ((m = s.match(/^attach this card to (your hero|your identity|the villain|.+)$/i))) {
 		const w = whoOf(m[1], names)
 		return w ? [{ k: 'attachSelf', who: w }] : null
@@ -939,7 +947,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^prevent (all|\d+) of (?:that|the) damage$/i))) return [{ k: 'prevent', n: m[1].toLowerCase() === 'all' ? 'all' : Number(m[1]) }]
 	if (/^cancel (its|that card's|the) "?when revealed"? (effects?|ability)/i.test(s) || /^cancel the effects of that card/i.test(s)) return [{ k: 'cancel' }]
 	if ((m = s.match(/^(?:you )?take (\d+) (?:indirect )?damage$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'hero' }]
-	if ((m = s.match(/^discard the top (\d+|) ?cards? of your deck$/i))) return [{ k: 'mill', n: m[1] ? Number(m[1]) : 1 }]
+	if ((m = s.match(/^discard the top (\d+|) ?cards? of your deck(?: instead)?$/i))) return [{ k: 'mill', n: m[1] ? Number(m[1]) : 1 }]
 	if ((m = s.match(/^(?:this|that) attack gains (ranged|overkill|piercing)$/i))) return [{ k: 'attackGains', kw: m[1].toLowerCase() as 'ranged' }]
 	if (/^if a character is damaged by this attack, (that character is stunned|stun that character)$/i.test(s)) return [{ k: 'attackGains', kw: 'stunOnDamage' }]
 	if ((m = s.match(/^give (?:the villain|the activating enemy|him|her|that enemy) (\d+|an|a) additional boost cards?(?: for this activation)?$/i)))
@@ -2064,7 +2072,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			out.mods.push(...r.mods)
 			out.rules.push(...r.rules)
 			for (const s of r.rest.filter((s) => !given(s))) {
-				const q = /\bcannot\b/i.test(s) ? readConstant(s, c, known) : null
+				const q = /\bcannot\b|\bignores?\b|is considered/i.test(s) ? readConstant(s, c, known) : null
 				if (q && !q.rest.length) out.rules.push(...q.rules)
 				else out.notes.push(s)
 			}
@@ -2087,6 +2095,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	const raw = (c.x ?? '')
 		.replace(/^([^<\n—]{2,40}?)\s*—\s*(<b>Special<\/b>)\s*:/gm, '<i>$1</i> — $2:')
 		.replace(/Alter_Ego/g, 'Alter-Ego')
+		.replace(/<b>(Forced (?:Interrupt|Response))<\/b> (?=When|After)/g, '<b>$1</b>: ')
+		.replace(/^Restricted\.? (?:<i>)?\(Max 2[^)]*\)\.?(?:<\/i>)?/gm, 'Restricted.')
 		.replace(/When Reveled/g, 'When Revealed')
 		.replace("Hydra's Hunter's", "Hydra Hunter's")
 		.replace(/\bWolfbane\b/g, 'Wolfsbane')
@@ -2240,7 +2250,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			// "if there are at least 3 magnet counters here, … . …": all of it
 			if (mo?.on === 'countUp' && ab.steps[0]?.k === 'ifCounters') ab.steps = [{ ...ab.steps[0], steps: [...ab.steps[0].steps, ...ab.steps.slice(1)] }]
 			// "discard Sand Form instead → …": the damage doesn't happen
-			if (mo?.on === 'hurting' && arrow.length > 1 && / instead$/i.test(arrow[0].trim())) ab.steps.unshift({ k: 'prevent', n: 'all' })
+			if (mo?.on === 'hurting' && ((arrow.length > 1 && / instead$/i.test(arrow[0].trim())) || /^discard the top \d+ cards of your deck instead\b/i.test((plain || body).trim()))) ab.steps.unshift({ k: 'prevent', n: 'all' })
 			// a half-understood rewrite is never shown: the printed words are
 			if (plain && JSON.stringify(ab.steps).includes('⟪')) ab.steps = effect(plain, names, villainNames)
 			if (printed && /"text":"[^"]*(?:thing paid|place X|return that card)/.test(JSON.stringify(ab.steps))) ab.steps = effect(printed, names, villainNames)

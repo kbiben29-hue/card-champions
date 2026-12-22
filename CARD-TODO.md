@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**18 of 209 jobs done. 2103 of 4187 cards (50%) need nothing more.**
+**19 of 209 jobs done. 2157 of 4187 cards (52%) need nothing more.**
 
 For Claude, each time:
 
@@ -20,7 +20,7 @@ For Claude, each time:
 - A shared rule too big for one go: do the most common wordings first (they are listed first), update the checker and leave it open with the smaller number.
 - The checker sees text the game skips. It can't see text that is read wrongly, so the tests matter.
 
-## 1. Shared rules (16/17)
+## 1. Shared rules (17/17)
 
 One engine change each, and every card that uses the rule starts working. The number is how many card lines it covers.
 
@@ -40,8 +40,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R14** ~~Stat bonuses that depend on something~~
 - [x] **R15** ~~Keywords and traits gained~~
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
-- [ ] **R17** Damage reduction, ignoring guard or crisis, "treat as" · 72
-  - damage(), thwartTargets(), attackTargets()
+- [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
 ## 2. Heroes (0/71)
 
@@ -61,7 +60,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-spider_man_morales** Spider-Man (Miles Morales) · 5
 - [ ] **H-hawkeye** Hawkeye (Clint Barton) · 7
 - [ ] **H-scw** Scarlet Witch (Wanda Maximoff) · 17
-- [ ] **H-vnm** Venom (Flash Thompson) · 11
+- [ ] **H-vnm** Venom (Flash Thompson) · 9
 - [ ] **H-groot** Groot (Groot) · 3
 - [ ] **H-rocket** Rocket Raccoon (Rocket Raccoon) · 7
 - [ ] **H-stld** Star-Lord (Peter Quill) · 8
@@ -69,7 +68,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-drax** Drax (Drax) · 2
 - [ ] **H-storm** Storm (Ororo Munroe) · 15
 - [ ] **H-cyclops** Cyclops (Scott Summers) · 11
-- [ ] **H-phoenix** Phoenix (Jean Grey) · 6
+- [ ] **H-phoenix** Phoenix (Jean Grey) · 5
 - [ ] **H-ant** Ant-Man (Scott Lang) · 8
 - [ ] **H-daredevil** Daredevil (Matt Murdock) · 15
 - [ ] **H-vision** Vision (Vision) · 10
@@ -81,18 +80,18 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-gambit** Gambit (Remy LeBeau) · 8
 - [ ] **H-rogue** Rogue (Anna Marie) · 11
 - [ ] **H-magneto** Magneto (Erik Lehnsherr) · 10
-- [ ] **H-nightcrawler** Nightcrawler (Kurt Wagner) · 15
+- [ ] **H-nightcrawler** Nightcrawler (Kurt Wagner) · 14
 - [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 10
 - [ ] **H-wsp** Wasp (Nadia Van Dyne) · 9
 - [ ] **H-qsv** Quicksilver (Pietro Maximoff) · 6
 - [ ] **H-nebu** Nebula (Nebula) · 16
-- [ ] **H-valk** Valkyrie (Brunnhilde) · 10
+- [ ] **H-valk** Valkyrie (Brunnhilde) · 7
 - [ ] **H-warm** War Machine (James Rhodes) · 4
 - [ ] **H-iceman** Iceman (Bobby Drake) · 14
 - [ ] **H-colossus** Colossus (Piotr Rasputin) · 9
 - [ ] **H-cable** Cable (Nathan Summers) · 15
 - [ ] **H-psylocke** Psylocke (Betsy Braddock) · 18
-- [ ] **H-jubilee** Jubilee (Jubilation Lee) · 8
+- [ ] **H-jubilee** Jubilee (Jubilation Lee) · 5
 - [ ] **H-x23** X-23 (Laura Kinney) · 14
 - [ ] **H-shadowcat** Shadowcat (Kitty Pryde) · 14
 - [ ] **H-angel** Angel (Warren Worthington III) · 10
@@ -131,7 +130,7 @@ The cards any hero can put in a deck.
 - [ ] **A-justice-a-c** Justice A-C · 11
 - [ ] **A-justice-d-h** Justice D-H · 19
 - [ ] **A-justice-i-p** Justice I-P · 17
-- [ ] **A-justice-q-s** Justice Q-S · 17
+- [ ] **A-justice-q-s** Justice Q-S · 16
 - [ ] **A-justice-t-z** Justice T-Z · 7
 - [ ] **A-leadership-a-c** Leadership A-C · 18
 - [ ] **A-leadership-d-h** Leadership D-H · 13
@@ -146,7 +145,7 @@ The cards any hero can put in a deck.
 - [ ] **A-basic-a-c** Basic A-C · 23
 - [ ] **A-basic-d-h** Basic D-H · 34
 - [ ] **A-basic-i-p** Basic I-P · 27
-- [ ] **A-basic-q-s** Basic Q-S · 22
+- [ ] **A-basic-q-s** Basic Q-S · 21
 - [ ] **A-basic-t-z** Basic T-Z · 13
 - [ ] **A-pool-a-z** 'Pool A-Z · 25
 
@@ -160,7 +159,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-ultron** The Crimson Cowl (Core Set) · 3
 - [ ] **S-risky_business** Hostile Takeover (The Green Goblin) · 9
 - [ ] **S-mutagen_formula** Unleashing the Mutagen (The Green Goblin) · 15
-- [ ] **S-wrecking_crew** Breakout (The Wrecking Crew) · 81
+- [ ] **S-wrecking_crew** Breakout (The Wrecking Crew) · 85
 - [ ] **S-crossbones** Attack on Mount Athena (The Rise of Red Skull) · 11
 - [ ] **S-absorbing_man** None Shall Pass (The Rise of Red Skull) · 6
 - [ ] **S-taskmaster** Hunting Down Heroes (The Rise of Red Skull) · 8
@@ -180,8 +179,8 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-the_hood** Making Connections (The Hood) · 12
 - [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 19
 - [ ] **S-venom** "Leave Us Alone!" (Sinister Motives) · 10
-- [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 18
-- [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 48
+- [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 17
+- [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 46
 - [ ] **S-sabretooth** Stalked by Sabretooth (Mutant Genesis) · 13
 - [ ] **S-project_wideawake** Night of the Sentinels (Mutant Genesis) · 16
 - [ ] **S-master_mold** The Sentinel Factory (Mutant Genesis) · 10
@@ -196,17 +195,17 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-mister_sinister** Sinister Intent (NeXt Evolution) · 16
 - [ ] **S-stryfe** Uncontrollable Power (NeXt Evolution) · 18
 - [ ] **S-unus** Hunting Gene Traitors (Age of Apocalypse) · 5
-- [ ] **S-four_horsemen** The Horsemen of Apocalypse (Age of Apocalypse) · 24
-- [ ] **S-apocalypse** The Age of Apocalypse (Age of Apocalypse) · 20
+- [ ] **S-four_horsemen** The Horsemen of Apocalypse (Age of Apocalypse) · 26
+- [ ] **S-apocalypse** The Age of Apocalypse (Age of Apocalypse) · 21
 - [ ] **S-dark_beast** Dark Beast's Bogus Journey (Age of Apocalypse) · 5
 - [ ] **S-en_sabah_nur** En Sabah Nur's Pyramid (Age of Apocalypse) · 27
 - [ ] **S-black_widow_villain** The Widow's Web (Agents of S.H.I.E.L.D.) · 1
 - [ ] **S-batroc** Infiltrate A.I.M. Island Embassy (Agents of S.H.I.E.L.D.) · 12
 - [ ] **S-m.o.d.o.k.** Upgrading Adaptoids (Agents of S.H.I.E.L.D.) · 46
 - [ ] **S-thunderbolts** Apprehending Rogue Agents (Agents of S.H.I.E.L.D.) · 22
-- [ ] **S-baron_zemo** Zemo's Manipulations (Agents of S.H.I.E.L.D.) · 62
+- [ ] **S-baron_zemo** Zemo's Manipulations (Agents of S.H.I.E.L.D.) · 63
 - [ ] **S-god_of_lies** Mischief and Mayhem (Trickster Takeover) · 74
-- [ ] **S-kingpin** The King's Gambit (Fear No Evil) · 25
+- [ ] **S-kingpin** The King's Gambit (Fear No Evil) · 26
 - [ ] **S-iron_man_leader** Iron Man (Registration) (Civil War) · 9
 - [ ] **S-captain_marvel_leader** Captain Marvel (Registration) (Civil War) · 10
 - [ ] **S-captain_america_leader** Captain America (Resistance) (Civil War) · 9
@@ -224,21 +223,21 @@ By the box they came in.
 - [ ] **M-trors** The Rise of Red Skull · 11
 - [ ] **M-toafk** The Once and Future Kang · 14
 - [ ] **M-gmw** The Galaxy's Most Wanted · 38
-- [ ] **M-mts** The Mad Titan's Shadow · 30
+- [ ] **M-mts** The Mad Titan's Shadow · 25
 - [ ] **M-hood** The Hood · 32
-- [ ] **M-sm** Sinister Motives · 60
+- [ ] **M-sm** Sinister Motives · 57
 - [ ] **M-nova** Nova · 5
 - [ ] **M-ironheart** Ironheart · 4
 - [ ] **M-spiderham** Spider-Ham · 2
 - [ ] **M-spdr** SP//dr · 5
 - [ ] **M-mut_gen** Mutant Genesis · 51
 - [ ] **M-wolv** Wolverine · 4
-- [ ] **M-storm** Storm · 6
+- [ ] **M-storm** Storm · 3
 - [ ] **M-gambit** Gambit · 4
 - [ ] **M-rogue** Rogue · 4
 - [ ] **M-mojo** Mojo Mania · 37
-- [ ] **M-next_evol** NeXt Evolution · 36
-- [ ] **M-deadpool** Deadpool · 10
+- [ ] **M-next_evol** NeXt Evolution · 35
+- [ ] **M-deadpool** Deadpool · 7
 - [ ] **M-aoa** Age of Apocalypse · 87
 - [ ] **M-iceman** Iceman · 3
 - [ ] **M-jubilee** Jubilee · 5
@@ -250,7 +249,7 @@ By the box they came in.
 - [ ] **M-falcon** Falcon · 8
 - [ ] **M-winter** Winter Soldier · 6
 - [ ] **M-tt** Trickster Takeover · 8
-- [ ] **M-cw** Civil War · 77
+- [ ] **M-cw** Civil War · 78
 - [ ] **M-synthezoid** Synthezoid Smackdown · 21
 - [ ] **M-hercules** Hercules · 1
-- [ ] **M-fne** Fear No Evil · 140
+- [ ] **M-fne** Fear No Evil · 139
