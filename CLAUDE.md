@@ -183,6 +183,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
 
 ## Hard rules
 
+- **No Mac / Windows builds until Kris says so** (Dec 2026): release.yml only publishes the site; don't wait for or check desktop builds.
 - **Engine determinism**: no `Math.random`, `Date.now` or `new Date` in `src/engine/**`; use `g.rng`.
 - **The engine is DOM-free**: no imports from `src/ui`.
 - **Rules source**: the Marvel Champions Rules Reference (+ Civil War rulebook for competitive mode). Card text overrides rules.
