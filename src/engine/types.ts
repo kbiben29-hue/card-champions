@@ -156,6 +156,8 @@ export interface Ctx {
 	final?: boolean
 	/** players an enemy attacked because of this card (Hail Hydra!) */
 	attacked?: number[]
+	/** the card that let you play this event ("if you exhausted Wolverine's Claws to play this card") */
+	via?: string
 	/** this damage ignores tough status cards */
 	thru?: true
 	/** the last step did something (for "If no …, this card gains surge") */

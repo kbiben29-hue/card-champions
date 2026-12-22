@@ -126,6 +126,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   are skipped until that hero's job. A `cost` step also works as an effect ("discard a Preparation card you control"; `mine`, `playable` on card costs). `playThat` = play an event for free,
   `again` = repeat this attack, `collect` / `swapStash` = a card from the collection facedown under this one, `noRecover` (moment `recovering`), `Inst.bonus.prey` = +ATK against one enemy, `ActivateJob.onto` = where a scheme's
   threat goes, rules `raise` (main scheme target) and `quiet` (other players' cards during your turn). Choices that exhaust your identity are hidden while it is exhausted.
+  "Make the following N attacks in order" = one `power` job each (`resolve()`); `Ctx.via` = the card that let you play the event. `layScheme()` puts player side schemes in zone `side` with their threat.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).

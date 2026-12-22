@@ -2462,3 +2462,55 @@ test("Deadpool: acceleration tokens, Armed to the Teeth, This Card is Fire, The 
 	const with_ = scheme(g)
 	assert.deepEqual([alone.insts[main].thr, with_.insts[main].thr, with_.insts[side].thr], [n, 0, n])
 })
+
+test("Wolverine's Claws: Lunging Strike has overkill when the Claws paid for it", () => {
+	const claw = (hand: string[]) => {
+		const f = fight('wolverine', hand)
+		const claws = Object.values(f.g.insts).find((x) => x.code === '35002')!.uid
+		return { ...f, claws, use: () => apply(f.g, { t: 'ability', player: 0, uid: claws, ab: 0, pay: [] } as Intent) }
+	}
+	const { g, me, v, ids, claws, use } = claw(['35010', '35011'])
+	g.insts[v].tough = 1
+	const a = settle(use())
+	assert.deepEqual([a.insts[me].dmg, a.insts[v].dmg, a.insts[v].tough, a.insts[claws].ex, a.insts[ids[0]].zone], [3, 8, 0, true, 'discard'])
+	assert.equal(a.players[0].hand.length, 1)
+	// Lunging Strike has overkill when the Claws were used
+	const thug = put(g, '01110', 'engaged', -1)
+	g.insts[v].tough = 0
+	const lunge = use()
+	const o = settle(answer(lunge, thug))
+	assert.equal(o.insts[thug].zone, 'encDiscard')
+	assert.equal(o.insts[v].dmg, 8 - stat(g, thug, 'hp'))
+	// a tough status card would prevent the damage, and there must be an attack event
+	g.insts[me].tough = 1
+	assert.throws(use)
+	assert.throws(claw(['35011']).use)
+})
+
+test('Slice and Dice is two attacks', () => {
+	const { g, ids, v } = fight('wolverine', ['35009', '01088', '01088'])
+	g.insts[v].tough = 1
+	const a = settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] }))
+	assert.deepEqual([a.insts[v].dmg, a.insts[v].tough], [3, 0])
+	// a stun only stops the first one
+	g.insts[v].tough = 0
+	g.insts[g.players[0].ident].stun = 1
+	const s = settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] }))
+	assert.deepEqual([s.insts[v].dmg, s.insts[g.players[0].ident].stun], [3, 0])
+})
+
+test('player side schemes come into play with their threat, can be thwarted, and go to their owner when beaten', () => {
+	const cable = ready(game('rhino', ['cable']))
+	const own = Object.values(cable.insts).filter((x) => x.owner === 0 && x.zone === 'side')
+	assert.ok(own.every((x) => x.thr > 0))
+	const pss = CARDS.find((c) => c.t === 'player_side_scheme' && c.f === 'justice')!
+	const { g, ids, me } = fight('spider_man', [pss.c, '01088', '01088', '01088'])
+	const a = settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] }))
+	assert.equal(a.insts[ids[0]].zone, 'side')
+	assert.ok(a.insts[ids[0]].thr > 0)
+	assert.ok(thwartTargets(a, 0).includes(ids[0]))
+	a.insts[ids[0]].thr = 1
+	a.insts[me].ex = false
+	const b = settle(apply(a, { t: 'basic', player: 0, power: 'thwart', target: ids[0] }))
+	assert.ok(['discard', 'victory'].includes(b.insts[ids[0]].zone), b.insts[ids[0]].zone)
+})

@@ -973,7 +973,7 @@ export function newGame(s: Setup): Game {
 				log(g, `Setup: ${nameOf(g, u)} starts in play.`, p.id)
 			}
 			// the other setups wait for their hero's job on the to-do list
-			if (ab.steps.every((s) => ['search', 'shuffleOwnDeck', 'deckUntil'].includes(s.k) && !(s.k === 'search' && /scheme/.test(s.what)))) pushSteps(g, ab.steps, { area: p.area, player: p.id, src })
+			if (ab.steps.every((s) => ['search', 'shuffleOwnDeck', 'deckUntil'].includes(s.k))) pushSteps(g, ab.steps, { area: p.area, player: p.id, src })
 		}
 	for (const p of g.players) draw(g, p.id, handSize(g, p.id))
 	// scenario setup text (stage 1A) and villain setup
@@ -1095,12 +1095,20 @@ export function cardFilter(what: string): (c: CardData) => boolean {
 	}
 }
 
+/** A player side scheme goes next to the main scheme, with its starting threat. */
+function layScheme(g: Game, x: Inst) {
+	const c = face(x)
+	if (c.t !== 'player_side_scheme') return
+	x.zone = 'side'
+	x.thr = (c.bt ?? 0) * (has(c, 'btF') ? 1 : perHero(g, x.area))
+}
 /** A player card goes into play under this player's control. */
 function putIntoPlay(g: Game, u: number, p: number) {
 	const x = I(g, u)
 	moveTo(g, u, 'play')
 	x.ctrl = p
 	x.ex = false
+	layScheme(g, x)
 	const c = face(x)
 	if (!x.ctr && parse(c).uses) x.ctr = parse(c).uses!
 	if (c.t === 'upgrade' || c.t === 'support') {
@@ -2495,12 +2503,20 @@ function resolve(g: Game, ab: Ability, steps: Step[], ctx: Ctx, pick?: number, e
 	const how = howOf(ab)
 	const p = ctx.player
 	const x = I(g, ctx.src)
+	steps = steps.flatMap((s) => {
+		const q = s.k === 'choose' ? s.options[0]?.label.match(/you exhausted (.+) to play this card$/i) : null
+		return q && s.k === 'choose' ? (s.options[q[1] === ctx.via ? 0 : 1]?.steps ?? []) : [s]
+	})
 	const acts = (['attack', 'thwart', 'defend'] as const).filter((a) => (ab.tag ?? '').includes(a === 'defend' ? 'defense' : a))
 	const ev = { area: ctx.area, player: p, card: ctx.src, acts }
 	if (event) g.jobs.push({ k: 'say', ev: { on: 'played', area: ctx.area, player: p, card: ctx.src, label: ab.timing } })
 	else if (x.owner >= 0 && !['deck', 'hand'].includes(x.zone)) g.jobs.push({ k: 'say', ev: { on: 'abUsed', area: ctx.area, player: p, card: ctx.src, label: ab.name } })
 	if (event && acts.length) g.jobs.push({ k: 'say', ev: { on: 'playedEvent', ...ev } })
-	if (how === 'attack' || how === 'thwart') power(g, { area: ctx.area, player: p, uid: x.zone === 'play' && face(x).t === 'ally' ? x.uid : g.players[p].ident, mode: how, steps, ctx: { ...ctx, how }, pick, label: ab.tag === 'attack' })
+	// "Make the following 2 attacks in order": each is an attack of its own, with whatever the event gained
+	const gained = steps.filter((s) => s.k === 'attackGains')
+	const each = steps.filter((s) => s.k !== 'attackGains')
+	if (!how && /^[^:]*: make the following \d+ attacks in order/i.test(ab.text)) for (const [k, s] of [...each.entries()].reverse()) power(g, { area: ctx.area, player: p, uid: g.players[p].ident, mode: 'attack', steps: [...gained, s], ctx: { ...ctx, how: 'attack' }, pick: k || gained.length ? undefined : pick, label: true })
+	else if (how === 'attack' || how === 'thwart') power(g, { area: ctx.area, player: p, uid: x.zone === 'play' && face(x).t === 'ally' ? x.uid : g.players[p].ident, mode: how, steps, ctx: { ...ctx, how }, pick, label: ab.tag === 'attack' })
 	else g.jobs.push({ k: 'steps', steps, ctx, i: 0, pick })
 	if (event && acts.length) emit(g, { on: 'playing', ...ev })
 	if (event) emit(g, { on: 'playingAny', area: ctx.area, player: p, card: ctx.src })
@@ -4819,7 +4835,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			g.plays = [...(g.plays ?? []), { player: p, code: c.c, area }]
 			log(g, `${g.players[p].name} plays ${c.n} for free.`, p)
 			moveTo(g, u, 'discard')
-			if (ab) use(g, p, u, abs.indexOf(ab), ab, [...(s.gains ?? []).map((kw) => ({ k: 'attackGains', kw }) as Step), ...ab.steps], { area, player: p, src: u }, undefined, true)
+			if (ab) use(g, p, u, abs.indexOf(ab), ab, [...(s.gains ?? []).map((kw) => ({ k: 'attackGains', kw }) as Step), ...ab.steps], { area, player: p, src: u, via: srcName }, undefined, true)
 			return false
 		}
 		case 'again': {
@@ -5178,6 +5194,7 @@ export function apply(g0: Game, it: Intent): Game {
 				const i = I(g, it.uid)
 				moveTo(g, it.uid, 'play')
 				i.ctrl = p
+				layScheme(g, i)
 				if (pr.uses) i.ctr = pr.uses
 				if (pr.attach) {
 					const opts = attachTargets(g, p, pr.attach, it.uid)
