@@ -105,6 +105,8 @@ export type Rule =
 	| { k: 'double'; f?: string; trait?: string }
 	| { k: 'confident' }
 	| { k: 'wilds' }
+	/** only these resources can pay for it */
+	| { k: 'onlyRes'; r: string }
 	| { k: 'makes'; r: string; per: string; max: number }
 	/** "As an additional cost to …" */
 	| { k: 'toll'; on: 'attack' | 'basicAttack' | 'toHero'; cost: Cost }
@@ -445,6 +447,7 @@ function readRule(s: string): Rule[] | null {
 	if ((m = t.match(/^each of your (\S+) allies costs (\d+) fewer resources? to play$/))) return [{ k: 'tax', n: -Number(m[2]), types: ['ally'], trait: plainTrait(m[1]), you: true }]
 	// resources
 	if ((m = t.match(/^double the number of resources this card generates (?:while|when) paying for an? (\S+)(?: \(gray\))? card$/))) return [ASPECT.test(m[1]) ? { k: 'double', f: m[1] } : { k: 'double', trait: plainTrait(m[1]) }]
+	if ((m = t.match(/^you can only spend \[(\w)\w+\] resources to pay for this card$/))) return [{ k: 'onlyRes', r: m[1] }]
 	if (/^double the number of \[wild\] resources generated while paying for this card$/.test(t)) return [{ k: 'wilds' }]
 	if (/^double the number of resources this card generates if your identity has sustained less than 5 damage \(triple the resources instead if you have sustained no damage\)$/.test(t)) return [{ k: 'confident' }]
 	if ((m = t.match(/^this card generates (?:a |1 additional )?\[(\w+)\](?: resource)? for each (.+?) \(to a maximum of (\d+)(?: additional resources)?\)$/))) {

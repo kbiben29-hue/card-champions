@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**19 of 209 jobs done. 2157 of 4187 cards (52%) need nothing more.**
+**24 of 209 jobs done. 2180 of 4187 cards (52%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,15 +42,15 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (0/71)
+## 2. Heroes (5/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
-- [ ] **H-spider_man** Spider-Man (Peter Parker) · 3
-- [ ] **H-iron_man** Iron Man (Tony Stark) · 4
-- [ ] **H-captain_america** Captain America (Steve Rogers) · 6
-- [ ] **H-hulk** Hulk (Bruce Banner) · 2
-- [ ] **H-thor** Thor (Odinson) · 4
+- [x] **H-spider_man** ~~Spider-Man (Peter Parker)~~
+- [x] **H-iron_man** ~~Iron Man (Tony Stark)~~
+- [x] **H-captain_america** ~~Captain America (Steve Rogers)~~
+- [x] **H-hulk** ~~Hulk (Bruce Banner)~~
+- [x] **H-thor** ~~Thor (Odinson)~~
 - [ ] **H-wolverine** Wolverine (Logan) · 8
 - [ ] **H-black_widow** Black Widow (Natasha Romanoff) · 4
 - [ ] **H-black_panther** Black Panther (T'Challa) · 4
@@ -84,7 +84,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 10
 - [ ] **H-wsp** Wasp (Nadia Van Dyne) · 9
 - [ ] **H-qsv** Quicksilver (Pietro Maximoff) · 6
-- [ ] **H-nebu** Nebula (Nebula) · 16
+- [ ] **H-nebu** Nebula (Nebula) · 15
 - [ ] **H-valk** Valkyrie (Brunnhilde) · 7
 - [ ] **H-warm** War Machine (James Rhodes) · 4
 - [ ] **H-iceman** Iceman (Bobby Drake) · 14
@@ -101,7 +101,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-iron_fist** Iron Fist (Danny Rand) · 16
 - [ ] **H-warlock** Adam Warlock (Adam Warlock) · 8
 - [ ] **H-nova** Nova (Sam Alexander) · 8
-- [ ] **H-spider_woman** Spider-Woman (Jessica Drew) · 6
+- [ ] **H-spider_woman** Spider-Woman (Jessica Drew) · 5
 - [ ] **H-black_panther_shuri** Black Panther (Shuri) · 11
 - [ ] **H-silk** Silk (Cindy Moon) · 28
 - [ ] **H-ironheart** Ironheart (Riri Williams) · 13
@@ -160,7 +160,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-risky_business** Hostile Takeover (The Green Goblin) · 9
 - [ ] **S-mutagen_formula** Unleashing the Mutagen (The Green Goblin) · 15
 - [ ] **S-wrecking_crew** Breakout (The Wrecking Crew) · 85
-- [ ] **S-crossbones** Attack on Mount Athena (The Rise of Red Skull) · 11
+- [ ] **S-crossbones** Attack on Mount Athena (The Rise of Red Skull) · 10
 - [ ] **S-absorbing_man** None Shall Pass (The Rise of Red Skull) · 6
 - [ ] **S-taskmaster** Hunting Down Heroes (The Rise of Red Skull) · 8
 - [ ] **S-zola** The Island of Dr. Zola (The Rise of Red Skull) · 9
@@ -171,7 +171,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-escape_the_museum** The Missing Milano (The Galaxy's Most Wanted) · 8
 - [ ] **S-nebula** The Art of Evasion (The Galaxy's Most Wanted) · 11
 - [ ] **S-ronan** Interception Imminent (The Galaxy's Most Wanted) · 5
-- [ ] **S-ebony_maw** Attack on Knowhere (The Mad Titan's Shadow) · 16
+- [ ] **S-ebony_maw** Attack on Knowhere (The Mad Titan's Shadow) · 15
 - [ ] **S-tower_defense** Under Siege (The Mad Titan's Shadow) · 18
 - [ ] **S-thanos** The Infinity Stones (The Mad Titan's Shadow) · 15
 - [ ] **S-hela** Odin's Torment (The Mad Titan's Shadow) · 18
@@ -220,11 +220,11 @@ By the box they came in.
 - [ ] **M-core** Core Set · 5
 - [ ] **M-gob** The Green Goblin · 8
 - [ ] **M-ron** Ronan Modular Set · 5
-- [ ] **M-trors** The Rise of Red Skull · 11
+- [ ] **M-trors** The Rise of Red Skull · 10
 - [ ] **M-toafk** The Once and Future Kang · 14
 - [ ] **M-gmw** The Galaxy's Most Wanted · 38
-- [ ] **M-mts** The Mad Titan's Shadow · 25
-- [ ] **M-hood** The Hood · 32
+- [ ] **M-mts** The Mad Titan's Shadow · 21
+- [ ] **M-hood** The Hood · 31
 - [ ] **M-sm** Sinister Motives · 57
 - [ ] **M-nova** Nova · 5
 - [ ] **M-ironheart** Ironheart · 4
@@ -243,13 +243,13 @@ By the box they came in.
 - [ ] **M-jubilee** Jubilee · 5
 - [ ] **M-ncrawler** Nightcrawler · 4
 - [ ] **M-magneto** Magneto · 3
-- [ ] **M-aos** Agents of S.H.I.E.L.D. · 63
+- [ ] **M-aos** Agents of S.H.I.E.L.D. · 62
 - [ ] **M-bp** Black Panther · 4
 - [ ] **M-silk** Silk · 5
 - [ ] **M-falcon** Falcon · 8
 - [ ] **M-winter** Winter Soldier · 6
 - [ ] **M-tt** Trickster Takeover · 8
-- [ ] **M-cw** Civil War · 78
-- [ ] **M-synthezoid** Synthezoid Smackdown · 21
+- [ ] **M-cw** Civil War · 75
+- [ ] **M-synthezoid** Synthezoid Smackdown · 17
 - [ ] **M-hercules** Hercules · 1
 - [ ] **M-fne** Fear No Evil · 139

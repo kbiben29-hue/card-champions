@@ -72,6 +72,7 @@ export function readCosts(text: string, names: string[], pron: 'this card' | 'yo
 		.replace(/(cards from the )(encounter deck until)/i, '$1top of the $2')
 		.replace(/until a (\w+ card) is discarded$/i, 'until you discard a $1')
 		.replace(/\bchoose and discard\b/gi, 'discard')
+		.replace(/\bdiscard X cards\b/i, 'discard any number of cards')
 		.replace(/\bexhaust and discard (.+)$/i, 'exhaust $1 and discard $1')
 		.replace(/\b(to|from|return) (?:him|her)\b/gi, `$1 ${pron}`)
 		.replace(/^(exhaust your identity and discard a \w+ status card from) it$/i, '$1 your identity')

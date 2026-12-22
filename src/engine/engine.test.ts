@@ -2137,3 +2137,137 @@ test('free for the right trait, Haywire, Radiation Exposure, secret counters, Ma
 	const y = settle(hit(w.g, w.v))
 	assert.deepEqual([y.insts[w.v].dmg, y.insts[web].zone, y.insts[w.me].stun], [0, 'encDiscard', 1])
 })
+
+/** reveal an encounter card to the first player */
+const turnUp = (g: Game, code: string) => {
+	const uid = put(g, code, 'side', -1)
+	return { uid, g: resolveSteps(g, [{ k: 'revealThis' }], { area: 0, player: 0, src: uid }) }
+}
+
+test('Spider-Man, Iron Man: what was discarded counts (types, resources); cards lie facedown under Highway Robbery', () => {
+	const { g, main } = fight('spider_man', ['01088'])
+	g.insts[main].thr = 0
+	const plans = settle(turnUp(g, '01169').g)
+	assert.deepEqual([plans.insts[main].thr, plans.players[0].hand.length], [1, 0]) // Energy: two of one type
+	const { uid, g: rob } = turnUp(g, '01166')
+	const card1 = g.players[0].hand[0]
+	assert.deepEqual([rob.players[0].hand.length, rob.insts[card1].zone, rob.insts[card1].host], [0, 'removed', uid])
+	rob.insts[uid].thr = 1
+	const back = settle(resolveSteps(rob, [{ k: 'thwart', n: 1, from: 'thisCard' }], { area: 0, player: 0, src: uid }))
+	assert.deepEqual([back.players[0].hand, back.insts[uid].zone], [[card1], 'encDiscard'])
+	const gone = apply(rob, { t: 'tool', player: 0, uid, op: 'discard' })
+	assert.equal(gone.insts[card1].zone, 'discard')
+
+	// Electromagnetic Backlash: 5 cards, 3 of them Energy (2 icons each)
+	const b = fight('iron_man')
+	const top = ['01088', '01089', '01088', '01090', '01088'].map((c) => put(b.g, c, 'hand'))
+	b.g.players[0].hand = []
+	top.forEach((u) => (b.g.insts[u].zone = 'deck'))
+	b.g.players[0].deck.unshift(...top)
+	assert.equal(settle(turnUp(b.g, '01174').g).insts[b.me].dmg, 6)
+})
+
+test('Iron Man: Electric Whip Attack and Business Problems count, exhaust and discard your upgrades', () => {
+	const { g, ids, me, v } = fight('iron_man', [], ['01035', '01036'])
+	const whip = turnUp(g, '01173').g
+	assert.equal(whip.queue[0].kind, 'choose')
+	assert.equal(settle(answer(whip, 0)).insts[me].dmg, 2)
+	const lost = answer(answer(whip, 1), ids[1])
+	assert.deepEqual([lost.insts[ids[1]].zone, lost.insts[me].dmg], ['discard', 0])
+	const biz = answer(turnUp(g, '01170').g, 1)
+	assert.deepEqual(ids.map((u) => biz.insts[u].ex), [true, true])
+	// the boost ability: only when nobody defends
+	const boost = (defend: boolean) => {
+		const h = structuredClone(g)
+		const b = put(h, '01173', 'side', -1)
+		h.insts[b].zone = 'encDeck'
+		h.areas[0].encDeck.unshift(b)
+		return settle(resolveSteps(h, [{ k: 'activate', mode: 'attack' }], { area: 0, player: 0, src: v }), defend)
+	}
+	assert.equal(ids.filter((u) => boost(false).insts[u].zone === 'discard').length, 1)
+	assert.equal(ids.filter((u) => boost(true).insts[u].zone === 'discard').length, 0)
+})
+
+test('Captain America: Shield Toss, Man Out of Time, Hit Squad, Hail Hydra!', () => {
+	const shield = CARDS.find((c) => c.n === "Captain America's Shield" && c.t === 'upgrade')!.c
+	const { g, ids, v } = fight('captain_america', ['03006', '01088', '01089', '01090'])
+	assert.ok(playProblem(g, 0, ids[0])) // no shield to throw
+	const sh = put(g, shield, 'play')
+	const m = [put(g, '01101', 'engaged', -1), put(g, '01110', 'engaged', -1)]
+	m.forEach((u) => ((g.insts[u].ctrl = 0), (g.insts[u].code = '01110')))
+	g.insts[v].dmg = 0
+	let a = apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] })
+	a = answer(answer(answer(a, ids[1]), ids[2]), null) // X = 2
+	assert.deepEqual([a.insts[sh].zone, a.insts[ids[3]].zone], ['hand', 'hand'])
+	assert.equal(a.queue[0].kind, 'target')
+	a = settle(answer(answer(a, v), m[0]))
+	assert.deepEqual([a.insts[v].dmg, a.insts[m[0]].zone, a.insts[m[1]].dmg], [4, 'encDiscard', 0])
+
+	const late = fight('captain_america', ['01088', '01089', '01090', '01088', '01089'])
+	const half = settle(answer(turnUp(late.g, '03026').g, 1))
+	assert.equal(half.players[0].hand.length, 3)
+
+	const two = ready(game('rhino', ['captain_america', 'spider_man']))
+	const boosts = two.areas[0].encDeck.slice(0, 2).map((u) => card(two.insts[u].code).boost ?? 0)
+	const squad = settle(turnUp(two, '03027').g)
+	assert.deepEqual([0, 1].map((p) => squad.insts[squad.players[p].ident].dmg), boosts)
+
+	// a Hydra minion attacks the first player; the second searches for one
+	two.players.forEach((p) => (p.form = 'hero'))
+	const hydra = CARDS.filter((c) => c.t === 'minion' && /hydra/i.test(c.tr ?? '') && !c.x)[0] ?? CARDS.find((c) => c.t === 'minion' && /hydra/i.test(c.tr ?? ''))!
+	two.areas[0].encDeck.forEach((u) => (two.insts[u].zone = 'removed'))
+	two.areas[0].encDeck = []
+	two.areas[0].encDiscard = []
+	const near = put(two, hydra.c, 'engaged', -1)
+	const far = put(two, hydra.c, 'engaged', -1)
+	two.insts[far].zone = 'encDeck'
+	two.areas[0].encDeck.push(far)
+	const hail = settle(turnUp(two, '03030').g)
+	assert.deepEqual([hail.insts[far].zone, hail.insts[far].ctrl, hail.insts[near].ctrl], ['engaged', 1, 0])
+	// stunned: it didn't attack, so the first player searches (and finds the only one)
+	two.insts[near].stun = 1
+	assert.equal(settle(turnUp(two, '03030').g).insts[far].ctrl, 0)
+})
+
+test('Hulk: Crushing Blow takes only physical (or wild) resources; Clash Of The Titans', () => {
+	const energy = fight('hulk', ['10002', '01088'])
+	assert.match(playProblem(energy.g, 0, energy.ids[0]) ?? '', /not enough/)
+	energy.g.players[0].pool = 'e'
+	assert.match(playProblem(energy.g, 0, energy.ids[0]) ?? '', /not enough/)
+	const strength = fight('hulk', ['10002', '01088', '01090'])
+	assert.equal(playProblem(strength.g, 0, strength.ids[0]), null)
+	assert.deepEqual(payFor(strength.g, 0, strength.ids[0]), [strength.ids[2]])
+
+	const { g, ids, me, v } = fight('hulk', [], ['01058'])
+	const clash = settle(turnUp(g, '10028').g)
+	assert.ok(clash.insts[me].dmg >= stat(g, v, 'atk'))
+	assert.equal(clash.insts[ids[0]].dmg, 0)
+	// in alter-ego form the ally is the strongest
+	g.players[0].form = 'alter'
+	const ally = settle(turnUp(g, '10028').g)
+	assert.equal(ally.insts[me].dmg, 0)
+	assert.ok(ally.insts[ids[0]].zone === 'discard' || ally.insts[ids[0]].dmg > 0)
+})
+
+test("Thor: Lightning Strike goes through tough with Aerial, Odin's Anger, Trickster", () => {
+	const { g, ids, v, main, me } = fight('thor', ['06006', '01088', '01088'])
+	const thug = put(g, '01110', 'engaged', -1)
+	g.insts[thug].ctrl = 0
+	g.insts[v].tough = 1
+	const cast = (h: Game) => {
+		const a = apply(h, { t: 'play', player: 0, uid: ids[0], pay: [ids[1]] })
+		return settle(a.queue[0]?.kind === 'choose' ? answer(a, a.queue[0].options.length - 1) : a)
+	}
+	const plain = cast(g)
+	assert.deepEqual([plain.insts[v].dmg, plain.insts[v].tough, plain.insts[thug].zone], [0, 0, 'encDiscard'])
+	g.players[0].gained = ['aerial']
+	const fly = cast(g)
+	assert.deepEqual([fly.insts[v].dmg, fly.insts[v].tough], [2, 1])
+
+	const mj = put(g, CARDS.find((c) => c.n === 'Mjolnir' && c.t === 'upgrade')!.c, 'play')
+	const odin = answer(turnUp(g, '06026').g, 1)
+	assert.deepEqual([odin.insts[mj].zone, odin.insts[me].stun], ['discard', 1])
+	g.insts[main].thr = 0
+	const types = new Set(g.players[0].deck.slice(0, 3).map((u) => card(g.insts[u].code).t)).size
+	assert.equal(settle(turnUp(g, '06030').g).insts[main].thr, types)
+})

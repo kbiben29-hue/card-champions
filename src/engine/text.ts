@@ -13,6 +13,7 @@ export type Who =
 	| 'villain'
 	| 'eachEnemy'
 	| 'eachMinion'
+	| 'myMinions' // each minion engaged with you
 	| 'scheme'
 	| 'main'
 	| 'side'
@@ -31,10 +32,12 @@ export type Who =
 	| 'picks' // the cards chosen by "Choose up to 3 different enemies"
 	| 'leastScheme'
 	| 'mostScheme'
+	| 'eachUpgrade' // each upgrade you control
 
 export type Step =
 	/** sure: unpreventable */
-	| { k: 'dmg'; n: Num; to: Who; stun?: boolean; sure?: true }
+	/** thru: ignores tough status cards (always, or only with this trait) */
+	| { k: 'dmg'; n: Num; to: Who; stun?: boolean; sure?: true; thru?: true | string }
 	| { k: 'thwart'; n: Num; from: Who }
 	| { k: 'threat'; n: Num; on: Who }
 	| { k: 'draw'; n: Num; each?: boolean }
@@ -97,7 +100,7 @@ export type Step =
 	| { k: 'discardEnvTrait'; trait: string }
 	| { k: 'encMill'; n: number; until?: string }
 	| { k: 'deckMill'; n: number; each: boolean }
-	| { k: 'discardHand'; n: number; random: boolean; each: boolean }
+	| { k: 'discardHand'; n: number | 'half'; random: boolean; each: boolean }
 	| { k: 'shield' }
 	| { k: 'otherwise'; steps: Step[] }
 	| { k: 'shuffleIn' }
@@ -126,8 +129,19 @@ export type Step =
 	| { k: 'gainTrait'; trait: string }
 	| { k: 'ifTrait'; trait: string; yes: Step[]; no: Step[] }
 	| { k: 'ifFinal'; yes: Step[]; no: Step[] }
-	| { k: 'pickMany'; who: Who; max: number }
+	| { k: 'pickMany'; who: Who; max: number | 'X' }
 	| { k: 'returnNamed'; name: string }
+	/** discard this card of yours from your hand or from play */
+	| { k: 'dropNamed'; name: string }
+	/** each player puts a random card from their hand facedown here; those cards go back to their owners' hands */
+	| { k: 'stash' }
+	| { k: 'unstash' }
+	/** a boost ability during an undefended attack (villain: by the villain) */
+	| { k: 'ifUndefended'; villain?: true; steps: Step[] }
+	/** each player no minion attacked with the step before / who has no minion */
+	| { k: 'eachSpared'; but: 'attacked' | 'engaged'; steps: Step[] }
+	/** the enemy with the highest ATK attacks the hero or ally with the highest ATK */
+	| { k: 'topAttack' }
 	| { k: 'moveDmg'; n: number }
 	| { k: 'cancelAttack' }
 	| { k: 'readyKind'; trait: string; kind: string }
@@ -358,7 +372,8 @@ export function whoOf(s: string, names: string[]): Who | null {
 	if (/^(a minion|1 minion)$/.test(s)) return 'minion'
 	if (/^(the villain|each villain)$/.test(s)) return 'villain'
 	if (/^each enemy$/.test(s)) return 'eachEnemy'
-	if (/^each minion( engaged with you)?$/.test(s)) return 'eachMinion'
+	if (/^each minion engaged with (you|that player)$/.test(s)) return 'myMinions'
+	if (/^each minion$/.test(s)) return 'eachMinion'
 	if (/^(a scheme|1 scheme|any scheme)$/.test(s)) return 'scheme'
 	if (/^the main scheme$/.test(s)) return 'main'
 	if (/^(a side scheme)$/.test(s)) return 'side'
@@ -386,7 +401,8 @@ export function whoOf(s: string, names: string[]): Who | null {
 	if (/^(each identity|each player in hero form|each other player|each hero in play|all heroes)$/.test(s)) return 'eachHero'
 	if (/^(another|a different|a second|an?) (enemy|minion)( in play| engaged with you| engaged with that player)?$/.test(s)) return s.endsWith('minion') || /minion/.test(s) ? 'minion' : 'enemy'
 	if (/^(each enemy in play|each other enemy|all enemies|each enemy engaged with you)$/.test(s)) return 'eachEnemy'
-	if (/^(each minion in play|each other minion|all minions|each minion engaged with that player)$/.test(s)) return 'eachMinion'
+	if (/^each upgrade you control$/.test(s)) return 'eachUpgrade'
+	if (/^(each minion in play|each other minion|all minions)$/.test(s)) return 'eachMinion'
 	if (/^(each friendly character in play|each character in play you control|each of your characters)$/.test(s)) return 'eachFriendly'
 	if (/^(another|a|an|1) (?:[\w.'-]+ )*?(?:or [\w.'-]+ )?(character|hero or ally)( you control| in play)?$/.test(s) && !/enemy|minion|villain/.test(s)) return 'character'
 	if (/^(another|a|an|1) (?:[\w.'-]+ )*?ally( you control| in play)?$/.test(s)) return 'ally'
@@ -444,6 +460,27 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const to = m[2] ? whoOf(m[2], names) : 'hero'
 		if (n && to) return [{ k: 'dmg', n, to }]
 	}
+	// "Place 1 threat on the main scheme for each different card type discarded this way"
+	if ((m = s.match(/^place (\d+) (?:additional )?threat (?:on )?(.+?) for each (.+ discarded this way)$/i))) {
+		const n = eachNum(m[3], Number(m[1]))
+		const on = whoOf(m[2], names)
+		if (n && on) return [{ k: 'threat', n, on }]
+	}
+	if (/^(?:in player order, )?each player places a random card from their hand facedown here$/i.test(s)) return [{ k: 'stash' }]
+	if (/^return each facedown card here to its owner's hand$/i.test(s)) return [{ k: 'unstash' }]
+	if (/^discard half of the cards in your hand, rounded down$/i.test(s)) return [{ k: 'discardHand', n: 'half', random: false, each: false }]
+	if ((m = s.match(/^discard (.+?) from your hand or (?:from )?play$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'dropNamed', name: m[1] }]
+	if ((m = s.match(/^if (?:(the villain is making)|this (?:card )?resolves during) an undefended attack, (.+)$/i))) {
+		const st = sentence(m[2], names, villainNames)
+		if (st && st.length) return [{ k: 'ifUndefended', ...(m[1] ? { villain: true as const } : {}), steps: st }]
+	}
+	if ((m = s.match(/^each player who (?:was not attacked this way|is not (engaged) with a minion) (searches .+)$/i))) {
+		const st = sentence(`each player ${m[2]}`, names, villainNames)
+		if (st?.length === 1 && st[0].k === 'forEachPlayer') return [{ k: 'eachSpared', but: m[1] ? 'engaged' : 'attacked', steps: st[0].steps }]
+	}
+	if (/^the enemy with the highest ATK attacks the hero or ally with the highest ATK$/i.test(s)) return [{ k: 'topAttack' }]
+	// (X = what was paid before the "→")
+	if ((m = s.match(/^deal (\d+) damage to X enemies$/i))) return [{ k: 'pickMany', who: 'enemy', max: 'X' }, { k: 'dmg', n: Number(m[1]), to: 'picks' }]
 	if ((m = s.match(/^discard (?:(?:the top )?X cards from(?: the top of)? your deck, where X is|cards from the top of your deck equal to) (.+)$/i)) && knownExpr(m[1])) return [{ k: 'mill', n: { expr: m[1] } }]
 	if (/^place X [\w ]*counters? here$/i.test(s)) return [{ k: 'counter', n: 'X' }]
 	if (/^prevent X of that damage$/i.test(s)) return [{ k: 'prevent', n: 'X' }]
@@ -574,14 +611,14 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	}
 	if ((m = s.match(/^deal (\d+) damage to each of them$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'picks' as Who }]
 	if ((m = s.match(/^remove (\d+) threat from each of them$/i))) return [{ k: 'thwart', n: Number(m[1]), from: 'picks' as Who }]
-	if ((m = s.match(/^return (.+?) to your hand$/i)) && NAMES.cards.has(m[1].toLowerCase()) && !names.includes(m[1])) return [{ k: 'returnNamed', name: m[1] }]
+	if ((m = s.match(/^return (.+?)(?: from play)? to your hand$/i)) && NAMES.cards.has(m[1].toLowerCase()) && !names.includes(m[1])) return [{ k: 'returnNamed', name: m[1] }]
 	if ((m = s.match(/^shuffle (\d+|a|an|one) (.+?) (?:cards? )?from you[r]? discard pile into your deck$/i)))
 		return Array.from({ length: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 }, () => ({ k: 'search', what: m![2], zone: 'discard', then: 'shuffle' }) as Step)
 	if ((m = s.match(/^choose up to (\d+) (?:different )?cards in your discard pile and shuffle them into your deck$/i)))
 		return Array.from({ length: Number(m[1]) }, () => ({ k: 'search', what: 'card', zone: 'discard', then: 'shuffle', may: true }) as Step)
 	if (/^cancel (?:the effects of|all of the effects of|the "?when revealed"? (?:effects|ability) of) that (?:treachery|card)(?: and discard it)?$/i.test(s)) return [{ k: 'cancel' }]
 	if ((m = s.match(/^move (\d+) damage from your (?:hero|identity) to an enemy$/i))) return [{ k: 'moveDmg', n: Number(m[1]) }]
-	if ((m = s.match(/^deal (\d+) damage to the villain and to each enemy engaged with (?:you|that player)$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'villain' }, { k: 'dmg', n: Number(m[1]), to: 'eachMinion' }]
+	if ((m = s.match(/^deal (\d+) damage to the villain and to each enemy engaged with (?:you|that player)$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'villain' }, { k: 'dmg', n: Number(m[1]), to: 'myMinions' }]
 	// scenario setup: "Set the Hide! treachery and each Morlock ally aside." / the villain deck
 	if ((m = s.match(/^set (?:the |each )?(.+?) aside(?:,? out of play)?$/i)) && !/modular|encounter set/i.test(m[1]))
 		return [{ k: 'setAside', what: m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.replace(/^(the|each|every|all) /i, '').trim()).filter(Boolean) }]
@@ -656,7 +693,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	}
 	if ((m = s.match(/^give (?:him|her|it|the villain|this enemy|that enemy) (\d+|an) additional boost cards? for (?:that|this) (?:activation|attack)$/i))) return [{ k: 'extraBoost', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 }]
 	if ((m = s.match(/^the villain and each minion engaged with you get -(\d+) (ATK|SCH) while (?:attacking|scheming against) you this (?:phase|round)$/i)))
-		return [{ k: 'bonus', stat: m[2].toLowerCase() as 'atk', n: -Number(m[1]), who: 'villain' }, { k: 'bonus', stat: m[2].toLowerCase() as 'atk', n: -Number(m[1]), who: 'eachMinion' }]
+		return [{ k: 'bonus', stat: m[2].toLowerCase() as 'atk', n: -Number(m[1]), who: 'villain' }, { k: 'bonus', stat: m[2].toLowerCase() as 'atk', n: -Number(m[1]), who: 'myMinions' }]
 	if (/^\(?shuffle\.?\)?$/i.test(s)) return [{ k: 'noop' }]
 	// "Resolve the "Special" ability on the Setting environment", "Resolve The Hood's "Foul Play" ability"
 	if ((m = s.match(/^(?:then, )?resolve (?:the|its|their) ["“]special["”] abilit(?:y|ies)(?: on (.+?))?(?: in any order)?$/i)))
@@ -791,7 +828,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		if (w && w.startsWith('named:')) return [{ k: 'enemyAttacks', who: w }]
 	}
 	if (/^exhaust your identity( card)?$/i.test(s)) return [{ k: 'exhaust', who: 'hero' }]
-	if ((m = s.match(/^give (the villain|.+?) and each minion engaged with you a tough status card$/i))) return [{ k: 'status', s: 'tough', who: 'villain' }, { k: 'status', s: 'tough', who: 'eachMinion' }]
+	if ((m = s.match(/^give (the villain|.+?) and each minion engaged with you a tough status card$/i))) return [{ k: 'status', s: 'tough', who: 'villain' }, { k: 'status', s: 'tough', who: 'myMinions' }]
 	if ((m = s.match(/^(?:then, )?at the end of this attack, discard (.+)$/i))) return [{ k: 'discardAfterAttack' }]
 	if (/^(?:place it here instead|then, if there is at least \d+ damage here, discard .+)$/i.test(s)) return [{ k: 'noop' }] // armour: handled by the damage rules
 	// ── things that need no action from the game
@@ -814,7 +851,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^(each player )?discards? (\d+|a|an) (random )?cards? (?:at random )?from (?:your|their) hand$/i)))
 		return [{ k: 'discardHand', n: /^\d+$/.test(m[2]) ? Number(m[2]) : 1, random: !!m[3] || /at random/i.test(s), each: !!m[1] }]
 	if ((m = s.match(/^deal (\d+) indirect damage to (each player|you|each hero)$/i))) return [{ k: 'dmg', n: Number(m[1]), to: /you/i.test(m[2]) ? 'hero' : 'eachHero' }]
-	if ((m = s.match(/^deal (\d+) damage to the villain and each minion engaged with (?:you|that player)$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'villain' }, { k: 'dmg', n: Number(m[1]), to: 'eachMinion' }]
+	if ((m = s.match(/^deal (\d+|X) damage to the villain and each minion engaged with (?:you|that player)$/i))) return [{ k: 'dmg', n: num(m[1]), to: 'villain' }, { k: 'dmg', n: num(m[1]), to: 'myMinions' }]
 	if ((m = s.match(/^(.+?) (?:cannot|can't) take (?:any )?damage (?:this phase|until the end of the phase)$/i))) {
 		const w = whoOf(m[1], names)
 		return w ? [{ k: 'shield' }] : null
@@ -912,7 +949,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^the villain and each minion engaged with you attacks? you$/i.test(s)) return [{ k: 'activate', mode: 'attack', minions: true }]
 	if ((m = s.match(/^discard (\d+|a) cards? at random from (your|each player's) hand$/i)))
 		return [{ k: 'discardRandom', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1, each: m[2].toLowerCase() !== 'your' }]
-	if ((m = s.match(/^discard an? (upgrade|support|ally)(?: or (upgrade|support|ally))? you control$/i)))
+	if ((m = s.match(/^(?:choose and )?discard an? (upgrade|support|ally)(?: or (upgrade|support|ally))? you control$/i)))
 		return [{ k: 'discardControl', kinds: [m[1], m[2]].filter(Boolean).map((x) => x.toLowerCase()) }]
 	if (/^deal each player an encounter card$/i.test(s)) return [{ k: 'dealEncounter', each: true }]
 	if (/^deal (yourself|you) an encounter card$/i.test(s)) return [{ k: 'dealEncounter', each: false }]
@@ -1065,10 +1102,11 @@ function fallback(s: string, names: string[], villainNames: string[]): Step[] | 
 			if (st.every(Boolean)) return st.flat() as Step[]
 		}
 	}
+	if (/^in player order, each player /i.test(s)) return again(s.replace(/^in player order, /i, ''))
 	// "Each player draws 1 card." → each player, "draw 1 card"
 	if ((m = s.match(new RegExp(`^each (?:player|hero) (${VERB3}) (.+)$`, 'i')))) {
 		const v = m[1].toLowerCase().replace(/ies$/, 'y').replace(/(sh|ch|ss|x)es$/, '$1').replace(/s$/, '')
-		const st = sentence(`${v} ${m[2]}`.replace(/\btheir\b/gi, 'your').replace(/\bthemselves\b/gi, 'yourself').replace(/\bthem\b/gi, 'you'), names, villainNames)
+		const st = sentence(`${v} ${m[2]}`.replace(/ and (take|discard)s /gi, ' and $1 ').replace(/\btheir\b/gi, 'your').replace(/\bthemselves\b/gi, 'yourself').replace(/\bthem\b/gi, 'you'), names, villainNames)
 		if (st) return [{ k: 'forEachPlayer', steps: st }]
 	}
 	// "That player / the first player / you take(s) …"
@@ -1092,7 +1130,7 @@ function spendOf(cost: string): Step | null {
 
 export function effect(text: string, names: string[], villainNames: string[] = []): Step[] {
 	// "- Exhaust the Milano." lines are bullets too; a text that starts with bullets is a choice
-	let t = text.trim().replace(/^\s*-\s?(?=[A-Z])/gm, '• ')
+	let t = text.trim().replace(/^\s*-\s?(?=[A-Z])/gm, '• ').replace(/ \(first player decides ties\.?\)\.?/gi, '.')
 	const seq = t.match(/^make the following \d+ attacks in order:\s*([\s\S]*)$/i)
 	if (seq) t = seq[1].replace(/•\s*/g, '')
 	// "If that card's printed resource has:\n[physical] - Stun that enemy.\n…" / "If you are in:\n• hero form, …"
@@ -1170,6 +1208,18 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 		}
 		if (st && st.length === 1 && st[0].k === 'otherwise' && prev?.k === 'choose' && prev.options.length === 2 && prev.options[1].label === 'No' && !prev.options[1].steps.length) {
 			prev.options[1] = { label: 'No', steps: st[0].steps }
+			continue
+		}
+		// "Each player discards the top 5 cards of their deck. For each … a player discards this way, that player …"
+		if (prev?.k === 'deckMill' && prev.each && (m2 = p.match(/^for each (.+?) a player discards this way, that player takes (\d+) damage\.?$/i))) {
+			const own = eachNum(`${m2[1]} discarded this way`, Number(m2[2]))
+			if (own) {
+				out[out.length - 1] = { k: 'forEachPlayer', steps: [{ k: 'mill', n: prev.n }, { k: 'dmg', n: own, to: 'hero' }] }
+				continue
+			}
+		}
+		if (prev?.k === 'dmg' && (m2 = p.match(/^this damage ignores tough status cards?(?: if you have the (\w+) trait)?\.?$/i))) {
+			for (let k = out.length - 1; k >= 0 && out[k].k === 'dmg'; k--) out[k] = { ...out[k], thru: m2[1] ?? true } as Step
 			continue
 		}
 		if ((m2 = p.match(/^X is (?:equal to )?(.+?)\.?$/i)) && prev && 'n' in prev && (prev as { n: unknown }).n === 'X') {
@@ -1572,9 +1622,13 @@ function eachNum(what: string, mul: number): Num | null {
 	const w = what.toLowerCase().replace(/\s*\(?\[boost\]\)?/g, '').replace(/\s+/g, ' ').trim()
 	const m = w.match(/^(boost|resource) icons? discarded this way$/) ?? w.match(/^(card)s? discarded this way$/)
 	if (m) return { expr: `milled:${m[1]}`, mul }
+	const res = w.match(/^(?:printed )?\[(energy|mental|physical|wild)\] resources? discarded this way$/)
+	if (res) return { expr: `milled:${res[1]}`, mul }
+	const diff = w.match(/^different (resource|card) types? discarded this way$/)
+	if (diff) return { expr: diff[1] === 'card' ? 'milled:types' : 'milled:kinds', mul }
 	if (/^treachery discarded this way$/.test(w)) return { expr: 'milled:treachery', mul }
 	if (w === "that card's printed cost" || w === 'your atk') return { expr: w, mul }
-	if (/^[\w.-]+ (card|upgrade|support|ally)s? you control$/.test(w)) return { mul, count: w }
+	if (/^(?:[\w.-]+ )?(card|upgrade|support|ally)s? you control$/.test(w)) return { mul, count: w }
 	return null
 }
 

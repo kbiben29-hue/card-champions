@@ -86,6 +86,9 @@ export function evalExpr(g: Game, area: number, p: number, src: number, that: nu
 		const k = ml[1]
 		const RES: Record<string, string> = { energy: 'e', mental: 'm', physical: 'p', wild: 'w' }
 		if (k === 'card') return milled.length
+		// different resource types / card types
+		if (k === 'kinds') return new Set(milled.flatMap((u) => [...printedRes(g, u)])).size
+		if (k === 'types') return new Set(milled.map((u) => C(g, u).t)).size
 		if (k === 'treachery') return milled.filter((u) => C(g, u).t === 'treachery').length
 		if (k === 'boost') return milled.reduce((a, u) => a + (C(g, u).boost ?? 0), 0)
 		if (k === 'resource') return milled.reduce((a, u) => a + printedRes(g, u).length, 0)
@@ -792,6 +795,9 @@ function moveTo(g: Game, uid: number, zone: Zone, opts: { owner?: number; host?:
 }
 const IN_GAME = new Set<Zone>(['play', 'engaged'])
 
+/** Player cards lying facedown on this card (Highway Robbery): out of the game for now. */
+const stashed = (g: Game, uid: number) => Object.values(g.insts).filter((x) => x.zone === 'removed' && x.host === uid)
+
 /** Discard a card from play (and everything attached to it). */
 /** sure: the game itself takes it away (its host is gone, it is defeated). */
 export function discard(g: Game, uid: number, sure = false) {
@@ -800,6 +806,7 @@ export function discard(g: Game, uid: number, sure = false) {
 	if (!sure && IN_PLAY.includes(i.zone) && (stopped(g, 'leave', uid, "can't leave play") || stopped(g, 'discard', uid, "can't be discarded"))) return
 	const gone = IN_GAME.has(i.zone) ? witnesses(g, { on: 'leaves', area: i.area, player: i.ctrl >= 0 ? i.ctrl : undefined, card: uid }) : null
 	for (const a of attachments(g, uid)) discard(g, a.uid, true)
+	for (const x of stashed(g, uid)) moveTo(g, x.uid, 'discard')
 	moveTo(g, uid, i.owner >= 0 ? 'discard' : 'encDiscard', { quiet: true })
 	if (gone) announce(g, gone)
 }
@@ -1367,6 +1374,10 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			if (j.mode === 'attack') log(g, `${ename} attacks ${heroName(g, j.target)}.`, j.target)
 			else log(g, `${ename} schemes against ${pl.name}.`, j.target)
 			g.banner = `${ename} ${j.mode === 'attack' ? 'attacks' : 'schemes'}!`
+			if (j.by !== undefined && j.mode === 'attack') {
+				const waits = [...g.jobs].reverse().find((x) => x.k === 'steps' && x.ctx.src === j.by)
+				if (waits?.k === 'steps') Object.assign(waits.ctx, { did: true, attacked: [...(waits.ctx.attacked ?? []), j.target] })
+			}
 			if (emit(g, foeEv('foeActs', pl.ident))) return false
 		}
 		j.step = 1
@@ -1744,7 +1755,7 @@ export function damage(g: Game, uid: number, n: number, ctx: Ctx, sure = false):
 	if (stopped(g, 'damage', uid, "can't take damage", ctx)) return 0
 	n = reduced(g, uid, n, ctx)
 	if (!n) return 0
-	if (i.tough > 0 && !sure) {
+	if (i.tough > 0 && !sure && !ctx.thru) {
 		log(g, `${nameOf(g, uid)}'s tough status card prevents the damage.`)
 		dropTough(g, uid)
 		return 0
@@ -2062,7 +2073,13 @@ function defeated(g: Game, x: Inst) {
 	if (kw(g, uid, 'victory')) {
 		for (const a of attachments(g, uid)) discard(g, a.uid, true)
 		moveTo(g, uid, 'victory')
-	} else discard(g, uid, true)
+	} else {
+		// its "When Defeated" still has to return the cards lying on it
+		const under = own.length ? stashed(g, uid) : []
+		for (const c of under) c.host = undefined
+		discard(g, uid, true)
+		for (const c of under) c.host = uid
+	}
 	for (const a of own) pushSteps(g, a.steps, ctx)
 }
 
@@ -2908,8 +2925,10 @@ function canDo(g: Game, p: number, src: number, s: Step, text: string, hand: num
 			return n >= 0 || (of(s.who ?? 'thisCard')?.some((x) => x.ctr >= -n) ?? true)
 		case 'mill':
 			return typeof s.n !== 'number' || g.players[p].deck.length >= s.n
+		case 'returnNamed':
+			return Object.values(g.insts).some((x) => x.ctrl === p && x.zone === 'play' && face(x).n.toLowerCase() === s.name.toLowerCase())
 		case 'discardHand':
-			return hand.length >= s.n
+			return hand.length >= (s.n === 'half' ? 0 : s.n)
 		default:
 			return true
 	}
@@ -3170,7 +3189,14 @@ export function resourcesOf(g: Game, uid: number, paidFor?: number): string {
 		}
 		if (r.k === 'double' && paidFor !== undefined && (r.f ? C(g, paidFor).f === r.f : traitWords(C(g, paidFor)).includes(r.trait!))) rs += rs
 	}
-	return paidFor !== undefined && wilds(g, paidFor) ? rs.replace(/w/g, 'ww') : rs
+	return worthFor(g, rs, paidFor)
+}
+/** what resources count for when they pay for this card: wilds may be doubled, or only one type is allowed */
+function worthFor(g: Game, rs: string, paidFor?: number): string {
+	if (paidFor === undefined) return rs
+	const only = parse(C(g, paidFor)).rules.find((r) => r.k === 'onlyRes')
+	if (only?.k === 'onlyRes') rs = [...rs].filter((r) => r === only.r || r === 'w').join('')
+	return wilds(g, paidFor) ? rs.replace(/w/g, 'ww') : rs
 }
 /** "Double the number of [wild] resources generated while paying for this card" */
 const wilds = (g: Game, uid: number) => parse(C(g, uid)).rules.some((r) => r.k === 'wilds')
@@ -3200,7 +3226,7 @@ function covers(g: Game, rs: string, cost: number, paidFor?: number): boolean {
 	return !need || pays(rs, { k: 'res', n: need.r.length, r: need.r }, need.r.length)
 }
 /** the pool, as it counts for this card */
-const poolFor = (g: Game, p: number, paidFor?: number) => (paidFor !== undefined && wilds(g, paidFor) ? g.players[p].pool.replace(/w/g, 'ww') : g.players[p].pool)
+const poolFor = (g: Game, p: number, paidFor?: number) => worthFor(g, g.players[p].pool, paidFor)
 /** Can the player pay `cost` from hand (without the `exclude` cards) and their resource pool? */
 export function affordable(g: Game, p: number, cost: number, exclude: number[], paidFor?: number) {
 	return covers(g, poolFor(g, p, paidFor) + g.players[p].hand.filter((u) => !exclude.includes(u)).map((u) => resourcesOf(g, u, paidFor)).join(''), cost, paidFor)
@@ -3244,8 +3270,7 @@ function spend(g: Game, p: number, cost: number, pay: number[], paidFor: number)
 	const pl = g.players[p]
 	const cards = pay.filter((u) => pl.hand.includes(u) && u !== paidFor)
 	const rs = cards.map((u) => resourcesOf(g, u, paidFor)).join('')
-	const two = wilds(g, paidFor)
-	const worth = (s: string) => (two ? s.replace(/w/g, 'ww') : s)
+	const worth = (s: string) => worthFor(g, s, paidFor)
 	if (!covers(g, worth(pl.pool) + rs, cost, paidFor)) return false
 	// the pool first, but only what is needed
 	let used = pl.pool
@@ -3324,6 +3349,8 @@ function fixedTargets(g: Game, who: Who, ctx: Ctx): number[] | null {
 			return [ar.villain]
 		case 'eachEnemy':
 			return enemies(g, ctx.area)
+		case 'myMinions':
+			return engaged(g, p).map((m) => m.uid)
 		case 'eachMinion':
 			return minions(g, ctx.area).map((m) => m.uid)
 		case 'main':
@@ -3336,6 +3363,8 @@ function fixedTargets(g: Game, who: Who, ctx: Ctx): number[] | null {
 			return [ctx.src]
 		case 'hero':
 			return [g.players[p].ident]
+		case 'eachUpgrade':
+			return Object.values(g.insts).filter((x) => x.zone === 'play' && x.ctrl === p && face(x).t === 'upgrade').map((x) => x.uid)
 		case 'eachHero':
 			return ar.players.filter((q) => !g.players[q].out).map((q) => g.players[q].ident)
 		case 'eachAlly':
@@ -3395,6 +3424,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (!t) return false
 			const n = nval(g, s.n, area, stat(g, g.players[p].ident, 'atk'), p, src, ctx.that, ctx.milled, ctx.paid)
 			let any = 0
+			const hard = s.thru && (s.thru === true || hasTrait(g, p, s.thru)) ? { ...ctx, thru: true as const } : ctx
 			const pj = ctx.own !== undefined ? powerJob(g, ctx.own) : undefined
 			const foes = pj?.mode === 'attack' ? t.filter((u) => ['villain', 'engaged'].includes(I(g, u).zone)) : []
 			for (const u of foes) {
@@ -3417,7 +3447,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const more = foes.length ? pj!.plus : 0
 			if (foes.length) pj!.plus = 0
 			for (const u of t) {
-				const got = foes.includes(u) ? hitFoe(g, pj!, u, Math.max(0, n + more), ctx) : damage(g, u, softened(j, u, n), ctx, s.sure)
+				const got = foes.includes(u) ? hitFoe(g, pj!, u, Math.max(0, n + more), hard) : damage(g, u, softened(j, u, n), hard, s.sure)
 				if (got && !foes.includes(u)) emit(g, hurtEv(g, 'hurt', u, got, ctx))
 				any += got
 				if (s.stun) setStatus(g, u, 'stun')
@@ -3516,6 +3546,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return next()
 		case 'discardRandom': {
 			const who = s.each ? g.areas[area].players : [p]
+			ctx.milled = []
 			let any = false
 			for (const q of who) {
 				for (let k = 0; k < s.n; k++) {
@@ -3523,6 +3554,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 					if (!h.length) break
 					const u = h[Math.floor(rand(g) * h.length)]
 					moveTo(g, u, 'discard')
+					ctx.milled.push(u)
 					log(g, `${g.players[q].name} discards ${nameOf(g, u)} at random.`, q)
 					any = true
 				}
@@ -4055,18 +4087,20 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return false
 		}
 		case 'pickMany': {
-			const all = targetsFor(g, s.who, ctx)
-			ctx.picks ??= []
+			const all = targetsFor(g, s.who, ctx, attackTag)
+			const max = s.max === 'X' ? (ctx.paid?.n ?? 0) : s.max
+			// (what paid for it isn't a choice)
+			ctx.picks = (ctx.picks ?? []).filter((u) => all.includes(u))
 			if (j.pick !== undefined && all.includes(j.pick) && !ctx.picks.includes(j.pick)) ctx.picks.push(j.pick)
 			j.pick = undefined
 			const left = all.filter((u) => !ctx.picks!.includes(u))
-			if (ctx.picks.length < s.max && left.length) {
+			if (ctx.picks.length < max && left.length) {
 				// fewer choices than picks: take them all
-				if (all.length <= s.max) {
+				if (all.length <= max) {
 					ctx.picks = all
 					return next()
 				}
-				ask(g, { who: p, kind: 'target', options: left, text: `${srcName}: choose ${ctx.picks.length ? 'another' : 'an'} ${s.who} (${ctx.picks.length + 1} of ${s.max}).`, card: src, why: 'pick' })
+				ask(g, { who: p, kind: 'target', options: left, text: `${srcName}: choose ${ctx.picks.length ? 'another' : 'an'} ${s.who} (${ctx.picks.length + 1} of ${max}).`, card: src, why: 'pick' })
 				return false
 			}
 			return next()
@@ -4075,6 +4109,73 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const u = Object.values(g.insts).find((x) => x.ctrl === p && x.zone === 'play' && face(x).n.toLowerCase() === s.name.toLowerCase())
 			if (u) moveTo(g, u.uid, 'hand')
 			return next()
+		}
+		case 'dropNamed': {
+			const u = Object.values(g.insts).find((x) => ((x.ctrl === p && x.zone === 'play') || g.players[p].hand.includes(x.uid)) && face(x).n.toLowerCase() === s.name.toLowerCase())
+			ctx.did = !!u
+			if (u) {
+				log(g, `${g.players[p].name} discards ${nameOf(g, u.uid)}.`, p)
+				if (u.zone === 'hand') moveTo(g, u.uid, 'discard')
+				else discard(g, u.uid)
+			}
+			return next()
+		}
+		case 'stash': {
+			for (const q of rotate(g.areas[area].players, g.areas[area].first).filter((q) => !g.players[q].out)) {
+				const h = g.players[q].hand
+				if (!h.length) continue
+				const u = h[Math.floor(rand(g) * h.length)]
+				moveTo(g, u, 'removed', { host: src })
+				log(g, `${g.players[q].name} places ${nameOf(g, u)} facedown on ${srcName}.`, q)
+			}
+			return next()
+		}
+		case 'unstash': {
+			for (const x of stashed(g, src)) {
+				moveTo(g, x.uid, 'hand')
+				log(g, `${nameOf(g, x.uid)} goes back to ${g.players[x.owner].name}'s hand.`, x.owner)
+			}
+			return next()
+		}
+		case 'ifUndefended': {
+			const aj = attackJob(g)
+			const open = !!aj && aj.mode === 'attack' && (!s.villain || g.insts[aj.enemy]?.zone === 'villain') && (aj.defender === undefined || !IN_PLAY.includes(g.insts[aj.defender]?.zone))
+			j.i++
+			if (open) pushSteps(g, s.steps, ctx)
+			return false
+		}
+		case 'eachSpared': {
+			j.i++
+			const ps = rotate(g.areas[area].players, g.areas[area].first).filter((q) => !g.players[q].out && (s.but === 'attacked' ? !ctx.attacked?.includes(q) : !engaged(g, q).length))
+			for (const q of ps.reverse()) pushSteps(g, s.steps, { ...ctx, player: q })
+			return false
+		}
+		case 'topAttack': {
+			const ar = g.areas[area]
+			const top = (us: number[]) => us.filter((u) => stat(g, u, 'atk') === Math.max(...us.map((v) => stat(g, v, 'atk'))))
+			const ps = ar.players.filter((q) => !g.players[q].out)
+			const foes = top(enemies(g, area))
+			const prey = top(ps.flatMap((q) => [...(g.players[q].form === 'hero' ? [g.players[q].ident] : []), ...allies(g, q).map((a) => a.uid)]))
+			ctx.did = false
+			if (!foes.length || !prey.length) return next()
+			j.picks ??= []
+			for (const list of [foes, prey].slice(j.picks.length)) {
+				const u = list.length === 1 ? list[0] : j.pick !== undefined && list.includes(j.pick) ? j.pick : undefined
+				if (u === undefined) {
+					ask(g, { who: firstPlayer(g, area) ?? p, kind: 'target', options: list, text: `${srcName}: these are tied for the highest ATK. ${list === foes ? 'Which one attacks' : 'Which one is attacked'}?`, why: 'attack', card: src })
+					return false
+				}
+				j.picks.push(u)
+				if (list.length > 1) j.pick = undefined
+			}
+			const [foe, to] = j.picks
+			j.picks = j.pick = undefined
+			const x = I(g, to)
+			const ally = x.zone !== 'identity'
+			if (ally) log(g, `${nameOf(g, foe)} attacks ${nameOf(g, to)}.`)
+			j.i++
+			g.jobs.push({ ...activation(g, area, foe, ally ? x.ctrl : x.owner, 'attack'), by: src, ...(ally ? { defender: to } : {}) })
+			return false
 		}
 		case 'moveDmg': {
 			const h = I(g, g.players[p].ident)
@@ -4307,7 +4408,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			)
 			ctx.did = list.length > 0
 			j.i++
-			for (const x of [...list].reverse()) if (g.players[x.ctrl]?.form === 'hero') g.jobs.push(activation(g, area, x.uid, x.ctrl, 'attack'))
+			for (const x of [...list].reverse()) if (g.players[x.ctrl]?.form === 'hero') g.jobs.push({ ...activation(g, area, x.uid, x.ctrl, 'attack'), by: src })
 			return false
 		}
 		case 'encSearch': {
@@ -4386,9 +4487,11 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'deckMill': {
 			const ps = s.each ? g.areas[area].players.filter((q) => !g.players[q].out) : [p]
+			ctx.milled = []
 			for (const q of ps) for (let k = 0; k < s.n && g.players[q].deck.length; k++) {
 				const u = g.players[q].deck[0]
 				moveTo(g, u, 'discard')
+				ctx.milled.push(u)
 				tell(g, 'milled', u)
 			}
 			ctx.did = true
@@ -4405,18 +4508,20 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 					j.picks.push(j.pick)
 					j.pick = undefined
 				}
-				if (j.picks.length < s.n && pl.hand.length) {
+				const n = s.n === 'half' ? Math.floor((pl.hand.length + j.picks.length) / 2) : s.n
+				if (j.picks.length < n && pl.hand.length) {
 					ask(g, { who: p, kind: 'searchPick', options: [...pl.hand], text: `${srcName}: choose a card to discard from your hand.`, card: src })
 					return false
 				}
 				ctx.did = j.picks.length > 0
+				ctx.milled = j.picks
 				j.picks = undefined
 				return next()
 			}
 			const ps = s.each ? g.areas[area].players.filter((q) => !g.players[q].out) : [p]
 			let any = false
 			for (const q of ps) {
-				for (let k = 0; k < s.n; k++) {
+				for (let k = 0; k < (s.n === 'half' ? 0 : s.n); k++) {
 					const h = g.players[q].hand
 					if (!h.length) break
 					// a player's own choice where the card says so would be nicer; at random keeps the game moving

@@ -148,12 +148,16 @@ export interface Ctx {
 	/** links the paying of a cost to the ability it is for; what was paid: how many ("X"), and which cards */
 	bill?: number
 	paid?: { n: number; cards: number[] }
-	/** cards discarded from a deck by the last step */
+	/** cards discarded by the last step (from a deck or a hand) */
 	milled?: number[]
 	/** "Choose up to 3 different enemies" */
 	picks?: number[]
 	/** the last step of a sequence (Wakanda Forever!) */
 	final?: boolean
+	/** players an enemy attacked because of this card (Hail Hydra!) */
+	attacked?: number[]
+	/** this damage ignores tough status cards */
+	thru?: true
 	/** the last step did something (for "If no …, this card gains surge") */
 	did?: boolean
 	/** for the encounter card being revealed */
@@ -262,7 +266,7 @@ export type Job =
 	/** threat that some card may still prevent */
 	| { k: 'place'; uid: number; n: number; ctx: Ctx; step: number; less?: number | 'all' }
 	| { k: 'villainPhase'; area: number; step: number; who?: number; told?: string[] }
-	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[]
+	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; /** the card whose steps wait to know if it really attacked */ by?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[]
 			/** attacks a hero, schemes against an alter-ego: decided when it starts */
 			auto?: boolean
 			warned?: boolean

@@ -119,6 +119,9 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   before tough (needs `ctx.how`: attack / cons; once per attack), `ignores(g, uid, 'guard'|'patrol'|'cri'|'retaliate', basic)`. `turnSides()` (start of `checkState()`) keeps `Inst.as` (ally ↔ minion while Beguiled / Mind Control
   is on it; no triggers needed when it leaves) and `Inst.blank`. So never use `card(x.code)` / `parse(card(x.code))` for a card in play: use `face(x)` / `C()` and `textOf(x)` / `P()`. `attachAlly` = "Attach to the ally with the highest cost".
   Restricted (2 cards) and player side schemes (1, or 2 with 3–4 players) are limits now: `tooRestricted()` / `tooManySchemes()` reuse the `allyLimit` prompt with `options`.
+  **Hero jobs, shared bits**: every discarding step sets `Ctx.milled` (deck, hand, random), so "for each … discarded this way" = `eachNum()` → `milled:<kind>` in `evalExpr()` (`kinds` = resource types, `types` = card types).
+  `myMinions` = engaged with you, `eachMinion` = all in play. `ifUndefended` (boosts), `eachSpared` ("each player who was not attacked this way"; `ActivateJob.by` reports a real attack back to the
+  card's steps as `ctx.attacked` / `did`), `topAttack`, `stash` / `unstash` (cards facedown on a card: zone `removed` with `host`), `dmg.thru` (ignores tough), rule `onlyRes`; `worthFor()` = what resources count for.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).
