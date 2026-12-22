@@ -34,6 +34,7 @@ export type Cond =
 	| { k: 'on'; name: string; side: 'friendly' | 'enemy' }
 	| { k: 'shares' }
 	| { k: 'foeTrait'; trait: string }
+	| { k: 'expert' }
 
 export type Kind = 'minion' | 'enemy' | 'character' | 'friendly' | 'ally' | 'hero' | 'heroOrAlly' | 'identity' | 'villain'
 export interface Each { kind: Kind; trait?: string; /** controlled by the player this card belongs to */ mine?: true; tough?: true; /** exactly this many hit points left */ left?: number }
@@ -76,6 +77,11 @@ export type Rule =
 	/** "As an additional cost to …" */
 	| { k: 'toll'; on: 'attack' | 'basicAttack' | 'toHero'; cost: Cost }
 	| { k: 'confuseToPlay'; unless: string }
+	/** an encounter card that finds nothing to attach to gains surge */
+	| { k: 'surgeIfLoose' }
+
+/** Keywords and traits handed out while a condition holds. "basic:piercing": on basic attacks only. */
+export interface Grant { who: Subject; kw?: [string, number, boolean?][]; traits?: string[]; if?: Cond[] }
 
 export interface Constant { mods: Mod[]; rules: Rule[]; rest: string[] }
 
@@ -193,6 +199,54 @@ function readWhat(text: string): Pick<Extract<Rule, { k: 'tax' }>, 'types' | 'tr
 	return { ...(TYPE[m[3]].length ? { types: TYPE[m[3]] } : {}), ...(m[2] ? { trait: plainTrait(m[2]) } : {}), ...(m[5] ? { from: Number(m[5]) } : {}), ...(m[1] ? { first: true as const } : {}) }
 }
 
+const GRANTABLE = /^(guard|patrol|stalwart|steady|toughness|quickstrike|villainous|piercing|overkill|ranged|surge|vulnerable|assault|permanent|restricted|peril|(?:retaliate|incite|hinder) \d+(?: ?\[per_hero\])?)$/
+
+/** "gains retaliate 1 and steady", "gains the Aerial trait", "'s attacks gain overkill and piercing"; `traits`: every trait in the game. */
+export function readGrant(sentence: string, c: CardData, known: (name: string) => boolean, traits: (t: string) => boolean): Grant[] | null {
+	const ident = c.t === 'hero' || c.t === 'alter_ego'
+	let s = sentence.replace(/\[star\]\s*/g, '').replace(/\s*\([^()]*\)\s*$/, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '')
+	if (!ident) {
+		if (c.n.startsWith('The ')) s = s.replace(`the ${c.n.slice(4)}`, c.n)
+		s = s.replace(new RegExp(`(?<![\\w'-])${c.n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), 'this card')
+	}
+	const conds: Cond[] = []
+	const expert = s.match(/^in expert mode, (.+)$/i)
+	if (expert) {
+		conds.push({ k: 'expert' })
+		s = expert[1]
+	}
+	const pre = s.match(/^(?:if|while) (.+?), (.+)$/i)
+	if (pre) {
+		const q = readCond(pre[1].replace(/^(?:this card|he|she) is in (hero|alter-ego) form$/i, 'in $1 form'))
+		if (!q) return null
+		conds.push(q)
+		s = pre[2]
+	}
+	const m = s.match(/^(.+?)(?:('s|’s)? (basic )?attacks?)? (gains?) (.+)$/i)
+	if (!m) return null
+	const [, head, poss, basic, , list] = m
+	const attacks = / attacks? gains? /i.test(s)
+	const bare = head.toLowerCase()
+	const who: Subject | null = attacks && /^(?:his|her|its)$/.test(bare) ? (ident ? 'hero' : 'self') : attacks && bare === 'your' ? 'hero' : attacks && !poss && !/^your hero$/.test(bare) ? null : readSubject(head.replace(/^your identity$/i, 'you'), known, ident)
+	if (!who) return null
+	const grant: Grant = { who, ...(conds.length ? { if: conds } : {}) }
+	// "the Ice, Metal, Stone, and Wood traits" is one item
+	const rest = list.replace(/\[\[|\]\]/g, '').replace(/\bthe (.+?) traits?\b/i, (_w, t: string) => {
+		grant.traits = t.split(/,\s*(?:and\s+)?|\s+and\s+/).map(plainTrait).filter(Boolean)
+		return ''
+	})
+	for (const item of rest.split(/,\s*(?:and\s+)?|\s*\band\b\s*/).map((w) => w.replace(/^gains\b/i, '').trim()).filter(Boolean)) {
+		const w = item.toLowerCase()
+		if (GRANTABLE.test(w)) {
+			const [name, n] = w.split(/ (.*)/)
+			if (attacks && !/^(piercing|overkill|ranged)$/.test(name)) return null
+			;(grant.kw ??= []).push([(basic ? 'basic:' : '') + name, n ? parseInt(n) : 1, ...(n?.includes('per_hero') ? [true] : [])] as [string, number, boolean?])
+		} else if (!attacks && traits(plainTrait(item))) (grant.traits ??= []).push(plainTrait(item))
+		else return null
+	}
+	return grant.kw || grant.traits ? [grant] : null
+}
+
 /** Who may play it, costs and resources. */
 function readRule(s: string): Rule[] | null {
 	const t = low(s).replace(/\.$/, '').trim()
@@ -201,6 +255,7 @@ function readRule(s: string): Rule[] | null {
 		const c = readCond(m[1])
 		return c && [{ k: 'only', if: c }]
 	}
+	if (/^(?:otherwise|if you cannot),? this card gains surge$/.test(t)) return [{ k: 'surgeIfLoose' }]
 	if ((m = t.match(/^(?:max|limit) (\d+) per (player|ally|minion|enemy|character|identity|scheme|side scheme|encounter card|round|phase)$/))) return [{ k: 'max', n: Number(m[1]), per: m[2] === 'player' || m[2] === 'round' || m[2] === 'phase' ? m[2] : 'host' }]
 	if ((m = t.match(/^max (\d+) (\S+) card per player$/))) return [{ k: 'max', n: Number(m[1]), per: 'player', trait: plainTrait(m[2]) }]
 	if ((m = t.match(/^requirement \(((?:\[(?:energy|mental|physical|wild)\]\s*)+)\)/))) return [{ k: 'need', r: [...m[1].matchAll(/\[(\w)/g)].map((x) => x[1]).join('') }]

@@ -3,7 +3,7 @@
 // Effects run as jobs in g.jobs (a stack); a job that needs a decision pushes a Prompt to g.queue
 // and stops. Answering the prompt (intent 'answer') resumes the job.
 import { card, CARDS, has, heroes, scenarioById, setCards, type CardData } from '../data/data'
-import { plainTrait, type Cond, type Each, type Mod, type Rule, type Stat } from './constants'
+import { plainTrait, type Cond, type Each, type Grant, type Mod, type Rule, type Stat } from './constants'
 import { ARMOUR, effect, isCardMoment, momentOf, NAMES, parse, type Ability, type Cost, type Match, type Moment, type Noun, type PowerMoment, type Step, type Who, type Window } from './text'
 import type { Area, Ctx, Ev, Game, Inst, Intent, Job, Player, PowerJob, Prompt, Zone } from './types'
 
@@ -190,11 +190,40 @@ export const kw = (g: Game, uid: number, k: string): number => {
 	const v = P(g, uid).keywords[k]
 	let n = v === undefined ? 0 : v === true ? 1 : v < 0 ? -v * perHero(g, I(g, uid).area) : v
 	for (const a of attachments(g, uid)) {
+		if (parse(card(a.code)).grants.some((q) => q.kw?.some((w) => w[0].replace('basic:', '') === k))) continue
 		const t = (card(a.code).x ?? '').toLowerCase()
 		const m = t.match(new RegExp(`(?:gains|has) ${k}(?: (\\d+))?`))
 		if (m) n = Math.max(n, m[1] ? Number(m[1]) : 1)
 	}
+	for (const { x, q } of grantsTo(g, uid, (q) => !!q.kw?.some((w) => w[0] === k)))
+		for (const [name, v, per] of q.kw!) if (name === k) n += per ? v * perHero(g, x.area) : v
 	return n
+}
+/** What the cards in play (and the card itself) hand to this one right now. */
+function grantsTo(g: Game, uid: number, wanted: (q: Grant) => boolean): { x: Inst; q: Grant }[] {
+	const t = I(g, uid)
+	const out: { x: Inst; q: Grant }[] = []
+	for (const x of Object.values(g.insts)) {
+		const own = x.uid === uid
+		if (x.facedown || (!own && (x.area !== t.area || !IN_PLAY.includes(x.zone)))) continue
+		for (const q of parse(card(x.code)).grants) {
+			// a card's own "this card gains …" counts wherever it is (surge is read while it is being revealed)
+			if (!wanted(q) || !(own && q.who === 'self' ? true : IN_PLAY.includes(x.zone) && getsIt(g, x, t, q.who, youOf(g, x)))) continue
+			if (!q.if || q.if.every((c) => standing(g, x, c, youOf(g, x), uid))) out.push({ x, q })
+		}
+	}
+	return out
+}
+/** Traits gained from text. A condition that asks about traits sees printed ones only, so nothing can chase its own tail. */
+let reading = false
+function grantedTraits(g: Game, uid: number): string[] {
+	if (reading) return []
+	reading = true
+	try {
+		return grantsTo(g, uid, (q) => !!q.traits).flatMap(({ q }) => q.traits!)
+	} finally {
+		reading = false
+	}
 }
 
 /** Printed stat plus everything that changes it right now: text that is always true, attached cards, phase bonuses. */
@@ -223,7 +252,7 @@ export function stat(g: Game, uid: number, s: 'atk' | 'thw' | 'def' | 'sch' | 'r
 function traitsOf(g: Game, uid: number): string[] {
 	const x = I(g, uid)
 	if (x.facedown) return ['drone']
-	return [...traitWords(card(x.code)), ...(x.zone === 'identity' ? (g.players[x.owner].gained ?? []).map(plainTrait) : [])]
+	return [...traitWords(card(x.code)), ...(x.zone === 'identity' ? (g.players[x.owner].gained ?? []).map(plainTrait) : []), ...grantedTraits(g, uid)]
 }
 const hasAny = (g: Game, uid: number, any: string[]) => traitsOf(g, uid).some((t) => any.includes(t))
 const charactersOf = (g: Game, p: number) => [g.players[p].ident, ...Object.values(g.insts).filter((x) => x.zone === 'play' && x.ctrl === p && card(x.code).t === 'ally').map((x) => x.uid)]
@@ -262,6 +291,8 @@ function standing(g: Game, x: Inst, c: Cond, p: number, who = x.uid): boolean {
 			return x.zone === 'victory'
 		case 'inPlay':
 			return named(g, x.area, c.name).length > 0
+		case 'expert':
+			return g.areas[x.area].expert
 		case 'traitEnv':
 			return table().some((y) => y.zone === 'env' && traitWords(card(y.code)).includes(c.trait))
 		case 'player':
@@ -1330,7 +1361,10 @@ function stepReveal(g: Game, j: Extract<Job, { k: 'reveal' }>): boolean {
 					i.zone = 'attached'
 					i.host = host
 					if (/give (him|her|it|the villain|.+?) a tough status card/i.test(c.x ?? '') && /^attach to/i.test(c.x ?? '')) setStatus(g, host, 'tough')
-				} else i.zone = 'encDiscard'
+				} else {
+					i.zone = 'encDiscard'
+					if (pr.rules.some((r) => r.k === 'surgeIfLoose')) j.surge = true
+				}
 				break
 			}
 			case 'environment':
@@ -1343,6 +1377,7 @@ function stepReveal(g: Game, j: Extract<Job, { k: 'reveal' }>): boolean {
 			default:
 				i.zone = 'boost' // treachery / obligation: resolve, then discard
 		}
+		if (kw(g, j.uid, 'surge')) j.surge = true
 		const inc = kw(g, j.uid, 'incite')
 		if (inc) placeThreat(g, g.areas[j.area].main, inc, ctx)
 		const hind = kw(g, j.uid, 'hinder')
@@ -1550,7 +1585,7 @@ function heal(g: Game, uid: number, n: number | 'all'): number {
 export function hasTrait(g: Game, p: number, trait: string): boolean {
 	const t = trait.toLowerCase()
 	const pl = g.players[p]
-	return (formCard(g, p).tr ?? '').toLowerCase().replace(/\./g, ' ').split(/\s+/).includes(t) || (pl.gained ?? []).includes(t)
+	return (formCard(g, p).tr ?? '').toLowerCase().replace(/\./g, ' ').split(/\s+/).includes(t) || (pl.gained ?? []).includes(t) || grantedTraits(g, pl.ident).includes(plainTrait(t))
 }
 
 /** The main scheme moves to its next stage: the A side's "When Revealed", then its B side. */
@@ -1902,7 +1937,7 @@ function nounFits(g: Game, x: Inst, n: Noun, uid: number | undefined): boolean {
 		if (!tr(t.zone === 'identity' ? formCard(g, t.owner) : c).some((q) => own.includes(q))) return false
 	}
 	if (n.mine && h >= 0 && own !== h) return false
-	if (n.trait && (t.facedown || !(c.tr ?? '').toLowerCase().includes(n.trait))) return false
+	if (n.trait && (t.facedown || !((c.tr ?? '').toLowerCase().includes(n.trait) || grantedTraits(g, t.uid).includes(plainTrait(n.trait))))) return false
 	const minion = !!t.facedown || c.t === 'minion'
 	const enemy = minion || c.t === 'villain' || c.t === 'leader'
 	const friend = !t.facedown && (c.t === 'ally' || t.zone === 'identity')
@@ -2126,7 +2161,7 @@ const current = (g: Game) => [...g.jobs].reverse().find((x): x is PowerJob | Ext
 
 function power(g: Game, j: Pick<PowerJob, 'area' | 'player' | 'uid' | 'mode' | 'ctx'> & Partial<PowerJob>): PowerJob {
 	const steps = j.steps ?? []
-	const gains = [...steps.flatMap((s) => (s.k === 'attackGains' ? [s.kw as string] : [])), ...(j.mode === 'attack' ? ['overkill', 'piercing', 'ranged'].filter((k) => kw(g, j.uid, k)) : [])]
+	const gains = [...steps.flatMap((s) => (s.k === 'attackGains' ? [s.kw as string] : [])), ...(j.mode === 'attack' ? ['overkill', 'piercing', 'ranged'].filter((k) => kw(g, j.uid, k) || (j.basic && kw(g, j.uid, `basic:${k}`))) : [])]
 	const job: PowerJob = { k: 'power', id: g.next++, step: 0, targets: [], plus: 0, gains, alive: [], dealt: 0, cons: 0, after: [], ...j }
 	g.jobs.push(job)
 	return job
@@ -2442,7 +2477,7 @@ function fitsMatch(g: Game, p: number, uid: number, m: Match, src: number): bool
 	const ident = x.zone === 'identity'
 	const c = ident ? formCard(g, x.owner) : card(x.code)
 	if (x.facedown || (m.other && uid === src)) return false
-	const traits = [...traitWords(c), ...(ident ? (g.players[x.owner].gained ?? []) : [])]
+	const traits = [...traitWords(c), ...(ident ? (g.players[x.owner].gained ?? []) : []), ...grantedTraits(g, uid)]
 	const kind = m.kind === 'card' || (m.kind === 'character' ? ident || c.t === 'ally' : m.kind === 'hero' ? ident && c.t === 'hero' : m.kind === 'identity' ? ident : c.t === m.kind)
 	if (!kind || (m.traits && !m.traits.every((t) => traits.includes(t)))) return false
 	if (m.name && c.n.toLowerCase() !== m.name) return false

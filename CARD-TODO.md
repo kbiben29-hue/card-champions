@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**15 of 209 jobs done. 1746 of 4187 cards (42%) need nothing more.**
+**16 of 209 jobs done. 1953 of 4187 cards (47%) need nothing more.**
 
 For Claude, each time:
 
@@ -38,7 +38,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R12** ~~Who may play it, and how many~~
 - [x] **R13** ~~Cheaper cards and doubled resources~~
 - [x] **R14** ~~Stat bonuses that depend on something~~
-- [ ] **R15** Keywords and traits gained · 470
+- [ ] **R15** Keywords and traits gained · 129
   - "attacks gain piercing / overkill", "gains the Aerial trait", "while … gains guard", Teamwork: kw() and hasTrait()
 - [ ] **R16** "Cannot", "can only" and "must" rules · 195
   - cannot take damage / be defeated / ready / leave play, must defend…
@@ -152,13 +152,13 @@ The cards any hero can put in a deck.
 - [ ] **A-basic-t-z** Basic T-Z · 13
 - [ ] **A-pool-a-z** 'Pool A-Z · 25
 
-## 4. Villains (1/59)
+## 4. Villains (2/59)
 
 In release order, with the sets each scenario always uses.
 
 - [ ] **S-standard** Standard and Expert sets · 18
 - [x] **S-rhino** ~~The Break-In! (Core Set)~~
-- [ ] **S-klaw** Underground Distribution (Core Set) · only needs the shared rules
+- [x] **S-klaw** ~~Underground Distribution (Core Set)~~
 - [ ] **S-ultron** The Crimson Cowl (Core Set) · 3
 - [ ] **S-risky_business** Hostile Takeover (The Green Goblin) · 9
 - [ ] **S-mutagen_formula** Unleashing the Mutagen (The Green Goblin) · 14
@@ -246,7 +246,7 @@ By the box they came in.
 - [ ] **M-jubilee** Jubilee · 5
 - [ ] **M-ncrawler** Nightcrawler · 4
 - [ ] **M-magneto** Magneto · 3
-- [ ] **M-aos** Agents of S.H.I.E.L.D. · 62
+- [ ] **M-aos** Agents of S.H.I.E.L.D. · 60
 - [ ] **M-bp** Black Panther · 4
 - [ ] **M-silk** Silk · 5
 - [ ] **M-falcon** Falcon · 8

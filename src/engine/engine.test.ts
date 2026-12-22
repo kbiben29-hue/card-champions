@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios } from '../data/data'
-import { actionsFor, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, playProblem, resolveSteps, stat, thwartTargets, type Game, type Intent } from './engine'
+import { actionsFor, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, playProblem, resolveSteps, stat, thwartTargets, kw, hasTrait, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -1377,7 +1377,7 @@ test('gained abilities: only while their condition is true', () => {
 	const r = after(e)
 	assert.deepEqual([r[ei[1]].zone, r[me].dmg], ['discard', 2])
 	// Guardians of the Galaxy: every character needs the trait
-	const { g: s, ids: si } = fight('stld', ['01088'], ['22033'])
+	const { g: s, ids: si } = fight('drax', ['01088'], ['22033'])
 	s.players[0].hand = []
 	const n = () => {
 		const up = put(s, CARDS.find((c) => c.t === 'upgrade' && /^Attach to an ally/i.test(c.x ?? '') && !c.cost)?.c ?? CARDS.find((c) => c.t === 'upgrade' && /Attach to an ally/i.test(c.x ?? '') && (c.cost ?? 9) <= 1)!.c, 'hand')
@@ -1684,4 +1684,25 @@ test('an undefended attack by Wrecker hurts 2 more', () => {
 	assert.equal(open, card('24065').atk! + 2)
 	assert.equal(dealt(true), Math.max(0, card('24065').atk! - stat(g, me, 'def')))
 	void v
+})
+
+test('gained keywords and traits, and surge when there is nothing to attach to', () => {
+	const g = ready(game())
+	// "Each minion gains guard"
+	const m = put(g, '01163', 'engaged')
+	const before = kw(g, m, 'guard')
+	put(g, '45139', 'env')
+	assert.deepEqual([before, kw(g, m, 'guard') > 0], [0, true])
+	// Star-Lord: "Each ally you control gains the Guardian trait"; Captain Marvel's Flight: Aerial
+	const c = ready(game('rhino', ['captain_marvel']))
+	c.players[0].form = 'hero'
+	c.insts[c.players[0].ident].code = c.players[0].hero
+	assert.equal(hasTrait(c, 0, 'aerial'), false)
+	put(c, '01017', 'play')
+	assert.equal(hasTrait(c, 0, 'aerial'), true)
+	// Crossfire's attacks gain piercing; Victory 0 still counts
+	assert.ok(kw(g, put(g, '04027', 'engaged'), 'piercing') > 0)
+	assert.deepEqual(parse(card('04027')).notes, [])
+	assert.ok(parse(card('51036')).keywords.victory)
+	assert.ok(parse(card('02019')).rules.some((r) => r.k === 'surgeIfLoose'))
 })

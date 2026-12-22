@@ -37,6 +37,7 @@ import {
 	type Inst,
 	type Intent,
 	type Prompt,
+	kw,
 } from '../engine/engine'
 import { parse } from '../engine/text'
 import { CardImg, isLandscape, RulesText, cardTitle } from './Card'
@@ -1037,8 +1038,8 @@ function Tile({ g, x, size, glow, selected, marked, label, ...rest }: { g: Game;
 				{x.stun > 0 && <span className="badge st stun">STUN{x.stun > 1 ? ` ×${x.stun}` : ''}</span>}
 				{x.conf > 0 && <span className="badge st conf">CONF{x.conf > 1 ? ` ×${x.conf}` : ''}</span>}
 				{x.tough > 0 && <span className="badge st tough">TOUGH</span>}
-				{(pr.keywords.guard || (x.zone === 'engaged' && /\bguard\b/i.test(c.x ?? ''))) && <span className="badge kw">GUARD</span>}
-				{pr.keywords.patrol && <span className="badge kw">PATROL</span>}
+				{(pr.keywords.guard || (x.zone === 'engaged' && kw(g, x.uid, 'guard') > 0)) && <span className="badge kw">GUARD</span>}
+				{(pr.keywords.patrol || (x.zone === 'engaged' && kw(g, x.uid, 'patrol') > 0)) && <span className="badge kw">PATROL</span>}
 				{(c.ic?.cri ?? 0) > 0 && <span className="badge kw crisis">CRISIS</span>}
 				{(c.ic?.haz ?? 0) > 0 && <span className="badge kw">HAZARD</span>}
 				{(c.ic?.acc ?? 0) > 0 && <span className="badge kw">ACCEL</span>}
