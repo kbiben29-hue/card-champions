@@ -128,7 +128,7 @@ export type Prompt = { who: number; text: string; card?: number } & (
 	| { kind: 'mulligan' }
 	| /** skip: false = a cost that must be paid, true = "up to" (you may stop) */ { kind: 'target'; options: number[]; skip?: boolean; why: string }
 	| { kind: 'choose'; options: string[] }
-	| { kind: 'defend'; attacker: number; options: number[] }
+	| /** must: somebody has to defend */ { kind: 'defend'; attacker: number; options: number[]; must?: true }
 	| { kind: 'manual'; lines: string[] }
 	| { kind: 'discardDown'; n: number }
 	| { kind: 'window'; options: { uid: number; ab: number; label: string }[] }

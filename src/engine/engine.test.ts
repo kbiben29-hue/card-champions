@@ -1825,3 +1825,127 @@ test('Teamwork: the new minion activates if a teammate is in play; the first min
 	assert.equal(said(one, /surge/i), 1)
 	assert.equal(said(reveal(one, '01101'), /surge/i), 1) // the second one doesn't
 })
+
+// ───────── R16: "cannot", "can only", "must" ─────────
+const why = (g: Game, u: number, label: RegExp) => actionsFor(g, 0, u).find((a) => label.test(a.label))?.why
+
+test('cannot take damage: always, while something is in play, or only from some cards', () => {
+	const { g, v } = fight()
+	const zap = (h: Game, t: number, src = v) => resolveSteps(structuredClone(h), [{ k: 'dmg', n: 1, to: 'picks' }], { area: 0, player: 0, src, picks: [t] }).insts[t]
+	const robot = put(g, '05028', 'engaged')
+	g.insts[robot].tough = 1
+	assert.deepEqual([zap(g, robot).dmg, zap(g, robot).tough], [0, 1], 'the tough card stays')
+	// Loki, while a side scheme is in play
+	g.insts[v].code = '21160'
+	assert.equal(zap(g, v).dmg, 1)
+	put(g, '57016', 'side')
+	assert.equal(zap(g, v).dmg, 0)
+	// Thomas Edison hides behind another minion
+	const e = fight()
+	const ed = put(e.g, '05027', 'engaged')
+	assert.equal(zap(e.g, ed).dmg, 1)
+	put(e.g, '01101', 'engaged')
+	assert.equal(zap(e.g, ed).dmg, 0)
+	// Killmonger: not from Black Panther upgrades
+	const k = put(e.g, '01157', 'engaged')
+	const claw = put(e.g, CARDS.find((c) => c.t === 'upgrade' && /black panther/i.test(c.tr ?? ''))!.c, 'play')
+	assert.deepEqual([zap(e.g, k, claw).dmg, zap(e.g, k, e.me).dmg], [0, 1])
+	// Blob 3.14: 2 from each attack
+	const b = put(e.g, '39055', 'engaged')
+	e.g.insts[e.me].bonus = { atk: 5 }
+	assert.equal(settle(hit(e.g, b)).insts[b].dmg, 2)
+})
+
+test('threat that cannot be removed: at all, by thwarting, or except by somebody', () => {
+	const { g, me } = fight()
+	const s = put(g, '31030', 'side') // while a Criminal minion is in play
+	g.insts[s].thr = 4
+	assert.ok(thwartTargets(g, 0).includes(s))
+	const c = put(g, CARDS.find((q) => q.t === 'minion' && /criminal/i.test(q.tr ?? ''))!.c, 'engaged')
+	assert.ok(!thwartTargets(g, 0).includes(s))
+	delete g.insts[c]
+	assert.equal(apply(g, { t: 'basic', player: 0, power: 'thwart', target: s }).insts[s].thr, 4 - stat(g, me, 'thw'))
+	// Technovirus Purge: only Cable
+	const t = put(g, '40006', 'side')
+	g.insts[t].thr = 3
+	assert.ok(!thwartTargets(g, 0).includes(t))
+	const cable = fight('cable')
+	const u = put(cable.g, '40006', 'side')
+	cable.g.insts[u].thr = 3
+	assert.ok(thwartTargets(cable.g, 0).includes(u))
+	// Retinal Display: only the scheme with the most threat
+	const r = fight()
+	const [a, b] = [put(r.g, '57016', 'side'), put(r.g, '31030', 'side')]
+	r.g.insts[a].thr = 90
+	r.g.insts[b].thr = 91
+	assert.equal(thwartTargets(r.g, 0).length > 1, true)
+	put(r.g, '27186a', 'attached', -1, r.me)
+	assert.deepEqual(thwartTargets(r.g, 0), [b])
+})
+
+test('cannot be defeated until the other one is gone; cannot leave play', () => {
+	const { g } = fight()
+	const s = put(g, '10027', 'side') // no threat may go while Abomination is there
+	const day = put(g, '04140', 'side') // cannot leave play while The Sleeper is in play
+	const sleeper = put(g, CARDS.find((c) => c.n === 'The Sleeper' && c.t === 'minion')!.c, 'engaged')
+	g.insts[s].thr = 1
+	g.insts[day].thr = 1
+	const a = settle(apply(g, { t: 'basic', player: 0, power: 'thwart', target: day }))
+	assert.equal(a.insts[day].zone, 'side')
+	const b = structuredClone(g)
+	delete b.insts[sleeper]
+	assert.notEqual(settle(apply(b, { t: 'basic', player: 0, power: 'thwart', target: day })).insts[day].zone, 'side')
+	// Citizen V needs a Thunderbolt minion in the victory display
+	const c = fight()
+	c.g.insts[c.v].code = '50129a'
+	c.g.areas[0].villainSeq = ['50129a']
+	c.g.areas[0].vStage = 0
+	c.g.insts[c.v].dmg = 500
+	const kept = settle(hit(c.g, c.v))
+	assert.equal(kept.phase === 'over', false)
+	const m = put(kept, CARDS.find((q) => q.t === 'minion' && /thunderbolt/i.test(q.tr ?? ''))!.c, 'engaged')
+	kept.insts[m].zone = 'victory'
+	assert.equal(settle(apply(kept, { t: 'draw', player: 0 })).winner, 'heroes')
+})
+
+test('cannot ready, attack, thwart, change form, activate or defend', () => {
+	const { g, me } = fight()
+	put(g, '21083', 'attached', -1, me) // Restrained
+	g.insts[me].ex = true
+	const r = resolveSteps(structuredClone(g), [{ k: 'ready', who: 'hero' } as never], { area: 0, player: 0, src: me })
+	assert.equal(r.insts[me].ex, true)
+	// Imprisoned: no thwart, no attack, no alter-ego
+	const p = fight()
+	put(p.g, '60150', 'attached', -1, p.me)
+	p.g.players[0].flippedThisRound = false
+	for (const l of [/^Attack/, /^Thwart/, /^Flip/]) assert.match(why(p.g, p.me, l) ?? '', /Imprisoned/)
+	assert.throws(() => hit(p.g, p.v))
+	// Mental Paralysis: that minion does nothing in the villain phase
+	const n = fight()
+	const thug = put(n.g, '01101', 'engaged')
+	put(n.g, '34008', 'attached', 0, thug)
+	const done = settle(resolveSteps(structuredClone(n.g), [{ k: 'enemyAttacks', who: 'eachMinion' } as never], { area: 0, player: 0, src: thug }))
+	assert.equal(done.insts[n.me].dmg, n.g.insts[n.me].dmg)
+	// Drax cannot attack minions
+	const d = fight('spider_man')
+	const drax = put(d.g, '18019', 'play')
+	const min = put(d.g, '01102', 'engaged')
+	assert.ok(!attackTargets(d.g, 0, drax).includes(min))
+	assert.ok(attackTargets(d.g, 0).includes(min))
+})
+
+test('Melter: an ally must defend, if able', () => {
+	const { g } = fight()
+	const mel = put(g, '01132', 'engaged')
+	const ally = put(g, CARDS.find((c) => c.t === 'ally' && c.hp === 3 && !c.x?.includes('defend'))!.c, 'play')
+	const step = [{ k: 'enemyAttacks', who: 'thisCard' } as never]
+	let a = resolveSteps(structuredClone(g), step, { area: 0, player: 0, src: mel })
+	let q = a.queue[0]
+	assert.ok(q.kind === 'defend' && q.must)
+	assert.deepEqual(q.kind === 'defend' && q.options, [ally])
+	assert.throws(() => answer(a, null))
+	g.insts[ally].ex = true
+	a = resolveSteps(structuredClone(g), step, { area: 0, player: 0, src: mel })
+	q = a.queue[0]
+	assert.ok(q.kind === 'defend' && !q.must)
+})

@@ -177,7 +177,7 @@ export function Board({
 			return setAim({ label: it.power === 'attack' ? 'Attack: tap an enemy' : 'Thwart: tap a scheme', options: opts, make: (t) => ({ ...it, target: t }) })
 		}
 		if (it.t === 'ally') {
-			const opts = it.power === 'attack' ? attackTargets(g, me) : thwartTargets(g, me)
+			const opts = it.power === 'attack' ? attackTargets(g, me, it.uid) : thwartTargets(g, me, it.uid)
 			if (!opts.length) return setErr('Nothing to target.')
 			if (opts.length === 1) return send({ ...it, target: opts[0] })
 			setSel(null)
@@ -276,8 +276,9 @@ export function Board({
 			return send({ t: 'play', player: me, uid, pay: [], target: target === uid ? undefined : target })
 		}
 		if (target === undefined) return
-		const isEnemy = attackTargets(g, me).includes(target)
-		const isScheme = thwartTargets(g, me).includes(target)
+		const by = x.zone === 'play' && card(x.code).t === 'ally' ? uid : undefined
+		const isEnemy = attackTargets(g, me, by).includes(target)
+		const isScheme = thwartTargets(g, me, by).includes(target)
 		if (x.zone === 'identity') {
 			if (isEnemy) return send({ t: 'basic', player: me, power: 'attack', target })
 			if (isScheme) return send({ t: 'basic', player: me, power: 'thwart', target })
@@ -1196,7 +1197,7 @@ function PromptBox({ g, p, me, marked, send, onHide }: { g: Game; p: Prompt; me:
 								{g.insts[u].zone === 'identity' ? `Defend with ${nm(u)} (DEF ${stat(g, u, 'def')})` : `${nm(u)} defends (takes the hit)`}
 							</button>
 						))}
-						<button onClick={() => send({ t: 'answer', player: me, value: null })}>Don't defend</button>
+						{!p.must && <button onClick={() => send({ t: 'answer', player: me, value: null })}>Don't defend</button>}
 					</div>
 				)
 			case 'choose':

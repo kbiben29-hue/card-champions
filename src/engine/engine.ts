@@ -3,7 +3,7 @@
 // Effects run as jobs in g.jobs (a stack); a job that needs a decision pushes a Prompt to g.queue
 // and stops. Answering the prompt (intent 'answer') resumes the job.
 import { card, CARDS, has, heroes, scenarioById, setCards, type CardData } from '../data/data'
-import { plainTrait, type Cond, type Each, type Grant, type Mod, type Rule, type Stat } from './constants'
+import { plainTrait, type Act, type By, type Cond, type Each, type Grant, type Mod, type Rule, type Stat, type Whom } from './constants'
 import { ARMOUR, effect, isCardMoment, momentOf, NAMES, parse, type Ability, type Cost, type Match, type Moment, type Noun, type PowerMoment, type Step, type Who, type Window } from './text'
 import type { Area, Ctx, Ev, Game, Inst, Intent, Job, Player, PowerJob, Prompt, Zone } from './types'
 
@@ -382,6 +382,26 @@ function standing(g: Game, x: Inst, c: Cond, p: number, who = x.uid): boolean {
 			return !!pl && pl.form === 'hero' && hasAny(g, pl.ident, traitsOf(g, x.uid))
 		case 'foeTrait':
 			return x.zone === 'engaged' && hasAny(g, g.players[x.ctrl].ident, [c.trait])
+		case 'present': {
+			const all = c.kind === 'side scheme' ? sides(g, x.area) : c.kind === 'minion' ? minions(g, x.area) : enemies(g, x.area).map((u) => I(g, u))
+			return all.some((y) => !(c.other && y.uid === x.uid) && (!c.mine || y.ctrl === p) && (!c.trait || (y.facedown ? c.trait === 'drone' : hasAny(g, y.uid, [c.trait]) || plainTrait(card(y.code).n) === c.trait)))
+		}
+		case 'alive':
+			return named(g, x.area, c.name).some((u) => left(u) > 0)
+		case 'isOn':
+			return named(g, x.area, c.name).some((u) => I(g, u).host !== undefined && sameName(C(g, I(g, u).host!), c.host))
+		case 'nowDefending': {
+			const j = current(g)
+			return j?.k === 'activate' && j.mode === 'attack' && j.defender === (x.zone === 'identity' ? x.uid : who)
+		}
+		case 'named':
+			return named(g, x.area, c.name).some((u) => hasAny(g, u, [c.trait]))
+		case 'firstControls':
+			return named(g, x.area, c.name).some((u) => I(g, u).ctrl === firstPlayer(g, x.area))
+		case 'wonMinions':
+			return Object.values(g.insts).filter((y) => y.area === x.area && y.zone === 'victory' && card(y.code).t === 'minion' && traitWords(card(y.code)).includes(c.trait)).length >= c.n * perHero(g, x.area)
+		case 'not':
+			return !standing(g, x, c.c, p, who)
 	}
 }
 
@@ -496,6 +516,69 @@ function bonusOf(g: Game, uid: number, s: Stat, base: number): number {
 	}
 	return sum
 }
+/** Is `t` one of the cards a "cannot" is about? */
+function isWhom(g: Game, x: Inst, t: Inst, w: Whom, p: number): boolean {
+	if (typeof w === 'object' && 'scheme' in w) return t.area === x.area && (w.scheme === 'main' ? t.zone === 'main' : (t.zone === 'side' || (w.scheme === 'other' && t.zone === 'main')) && !(w.scheme !== 'side' && t.uid === x.uid))
+	if (typeof w === 'object' && 'support' in w) return t.zone === 'play' && card(t.code).t === 'support' && (!w.mine || t.ctrl === p) && (!w.support || hasAny(g, t.uid, [w.support]))
+	// "you" on a scheme or environment: every player
+	if (w === 'hero' && p < 0) return t.zone === 'identity'
+	return getsIt(g, x, t, w, p)
+}
+/** Does this damage, threat removal, ready… come from where the rule says? */
+function comesFrom(g: Game, by: By, p: number, ctx?: Partial<Ctx>): boolean {
+	const src = ctx?.src !== undefined ? g.insts[ctx.src] : undefined
+	const c = src && card(src.code)
+	if (by.you) return ctx?.player === p && !!src && src.owner >= 0
+	if (by.not) {
+		const pl = ctx?.player !== undefined && src && src.owner >= 0 ? g.players[ctx.player] : undefined
+		return !(pl && [pl.hero, pl.alter].some((k) => by.not!.includes(card(k).n.toLowerCase())) && (!by.how || ctx?.how === by.how))
+	}
+	if (by.how) return ctx?.how === by.how
+	if (by.friendly) return !!src && (src.zone === 'identity' || c!.t === 'ally')
+	if (by.playerCard) return !!src && src.owner >= 0
+	if (by.upgradesOf) return c?.t === 'upgrade' && traitWords(c).includes(by.upgradesOf)
+	if (by.res) return !(c?.res ?? '').includes(by.res)
+	return true
+}
+/** "… cannot …": the card that says this can't happen to (or be done by) `uid` right now. at: what the attack, thwart or defense is aimed at. */
+export function banned(g: Game, act: Act, uid: number, ctx?: Partial<Ctx>, at?: number): Inst | undefined {
+	const t = g.insts[uid]
+	if (!t) return undefined
+	for (const x of Object.values(g.insts)) {
+		if (x.area !== t.area || x.facedown || !(IN_PLAY.includes(x.zone) || (act === 'cancel' && x.uid === uid))) continue
+		const rules = parse(card(x.code)).rules
+		if (!rules.some((r) => r.k === 'no' && r.act === act)) continue
+		const p = youOf(g, x)
+		for (const r of rules) {
+			if (r.k !== 'no' || r.act !== act || !isWhom(g, x, t, r.who, p) || (r.by && !comesFrom(g, r.by, p, ctx))) continue
+			if (r.at) {
+				const o = at !== undefined ? g.insts[at] : undefined
+				if (!o || !{ self: o.uid === x.uid, attached: o.uid === x.host, villain: o.zone === 'villain', minion: o.zone === 'engaged', side: o.zone === 'side' }[r.at]) continue
+			}
+			if (!r.if || r.if.every((q) => standing(g, x, q, p, uid))) return x
+		}
+	}
+	return undefined
+}
+/** Says so in the log when it is banned. */
+function stopped(g: Game, act: Act, uid: number, what: string, ctx?: Partial<Ctx>): boolean {
+	const x = banned(g, act, uid, ctx)
+	if (x) log(g, `${nameOf(g, uid)} ${what}${x.uid === uid ? '' : ` (${card(x.code).n})`}.`)
+	return !!x
+}
+/** "cannot take more than N damage from a single attack", "cannot have more than N sustained damage" */
+function mostDamage(g: Game, uid: number, n: number, ctx: Ctx): number {
+	const t = I(g, uid)
+	for (const x of table(g, t.area))
+		for (const r of rulesOn(g, x, 'most')) {
+			if (!isWhom(g, x, t, r.who, youOf(g, x))) continue
+			const max = r.n * (r.perHero ? perHero(g, x.area) : 1)
+			const j = current(g)
+			if (r.of === 'total') n = Math.min(n, max - t.dmg)
+			else if (ctx.how === 'attack') n = Math.min(n, max - (j?.k === 'power' ? (j.hits?.[uid] ?? 0) : 0))
+		}
+	return Math.max(0, n)
+}
 /** The rules of one kind on a card that count right now. */
 function rulesOn<K extends Rule['k']>(g: Game, x: Inst, k: K, p = youOf(g, x)): Extract<Rule, { k: K }>[] {
 	return parse(card(x.code)).rules.filter((r): r is Extract<Rule, { k: K }> => r.k === k && (!('if' in r) || !Array.isArray(r.if) || r.if.every((q) => standing(g, x, q, p))))
@@ -556,9 +639,10 @@ function entered(g: Game, uid: number) {
 	tell(g, 'enters', uid)
 }
 /** Ready a card, unless "when it would ready …, instead" says no. */
-function readyCard(g: Game, uid: number) {
+/** ctx: the effect that readies it (none: the end of the player phase). */
+function readyCard(g: Game, uid: number, ctx?: Ctx) {
 	const x = I(g, uid)
-	if (!x.ex) return
+	if (!x.ex || stopped(g, 'ready', uid, "can't ready", ctx)) return
 	if (tell(g, 'readying', uid)) return
 	x.ex = false
 	tell(g, 'readied', uid)
@@ -617,11 +701,13 @@ function moveTo(g: Game, uid: number, zone: Zone, opts: { owner?: number; host?:
 const IN_GAME = new Set<Zone>(['play', 'engaged'])
 
 /** Discard a card from play (and everything attached to it). */
-export function discard(g: Game, uid: number) {
+/** sure: the game itself takes it away (its host is gone, it is defeated). */
+export function discard(g: Game, uid: number, sure = false) {
 	const i = g.insts[uid]
 	if (!i) return
+	if (!sure && IN_PLAY.includes(i.zone) && (stopped(g, 'leave', uid, "can't leave play") || stopped(g, 'discard', uid, "can't be discarded"))) return
 	const gone = IN_GAME.has(i.zone) ? witnesses(g, { on: 'leaves', area: i.area, player: i.ctrl >= 0 ? i.ctrl : undefined, card: uid }) : null
-	for (const a of attachments(g, uid)) discard(g, a.uid)
+	for (const a of attachments(g, uid)) discard(g, a.uid, true)
 	moveTo(g, uid, i.owner >= 0 ? 'discard' : 'encDiscard', { quiet: true })
 	if (gone) announce(g, gone)
 }
@@ -1168,6 +1254,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 	}
 	if (j.step === 0) {
 		if (j.auto) j.mode = pl.form === 'hero' ? 'attack' : 'scheme'
+		if (stopped(g, 'activate', j.enemy, "can't activate") || (j.mode === 'attack' && stopped(g, 'attack', j.enemy, "can't attack"))) return true
 		if (j.mode === 'attack' && e.stun) {
 			e.stun--
 			log(g, `${ename} is stunned: instead of attacking, the stun is removed.`)
@@ -1203,11 +1290,15 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			const opts: number[] = []
 			const h = heroOf(g, j.target)
 			if (j.defender !== undefined) return false // already decided ("it attacks Helpful Bystander instead")
-			if (pl.form === 'hero' && !h.ex) opts.push(h.uid)
-			for (const a of allies(g, j.target)) if (!a.ex) opts.push(a.uid)
+			const may = (u: number) => !banned(g, 'defend', u, undefined, j.enemy)
+			if (pl.form === 'hero' && !h.ex && may(h.uid)) opts.push(h.uid)
+			for (const a of allies(g, j.target)) if (!a.ex && may(a.uid)) opts.push(a.uid)
+			// "must defend … with an ally they control, if able"
+			const must = opts.some((u) => u !== h.uid) && rulesOn(g, e, 'allyMustDefend').length > 0
+			if (must && opts[0] === h.uid) opts.shift()
 			const atk = Math.max(0, stat(g, j.enemy, 'atk') + (j.plus ?? 0))
 			const nb = j.boosts.length
-			const def = pl.form === 'hero' && !h.ex ? stat(g, h.uid, 'def') : 0
+			const def = opts.includes(h.uid) ? stat(g, h.uid, 'def') : 0
 			const hit = `${atk} damage${nb ? ` + ${nb} facedown boost card${nb > 1 ? 's' : ''}` : ''}`
 			if (opts.length)
 				ask(g, {
@@ -1215,7 +1306,8 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 					kind: 'defend',
 					attacker: j.enemy,
 					options: opts,
-					text: `${ename} attacks you: ${hit}.${def ? ` Defending blocks ${def} of it.` : ''} Defend?`,
+					text: `${ename} attacks you: ${hit}.${def ? ` Defending blocks ${def} of it.` : ''} ${must ? 'An ally must defend.' : 'Defend?'}`,
+					...(must ? { must: true as const } : {}),
 				})
 		}
 		return false
@@ -1483,11 +1575,15 @@ const ii = (g: Game, uid: number) => g.insts[uid]
 function attachHost(g: Game, area: number, what?: string): number | null {
 	const ar = g.areas[area]
 	if (!what) return ar.villain
-	const w = what.toLowerCase()
+	const w = what.toLowerCase().replace(/,? if able$/, '')
+	const it = named(g, area, w).find((u) => ['villain', 'engaged'].includes(I(g, u).zone))
+	if (it !== undefined) return it
 	if (/villain/.test(w) || NAMES.villains.has(w)) return ar.villain
 	if (/main scheme/.test(w)) return ar.main
 	if (/minion/.test(w)) {
-		const m = minions(g, area)
+		// "Attach to a Mystic minion"
+		const tr = w.replace(/\[\[|\]\]/g, '').match(/^an? ([\w-]+) minion$/)?.[1]
+		const m = minions(g, area).filter((x) => !tr || !NAMES.traits.has(tr) || hasAny(g, x.uid, [tr]))
 		return m.length ? m.sort((a, b) => stat(g, b.uid, 'hp') - stat(g, a.uid, 'hp'))[0].uid : ar.villain
 	}
 	return ar.villain
@@ -1522,9 +1618,10 @@ function stepPlace(g: Game, j: Extract<Job, { k: 'place' }>): boolean {
 	return true
 }
 
-export function removeThreat(g: Game, uid: number, n: number, ctx: Ctx): number {
+export function removeThreat(g: Game, uid: number, n: number, ctx: Ctx, sure = false): number {
 	const i = g.insts[uid]
 	if (!i || n <= 0) return 0
+	if (!sure && i.thr > 0 && stopped(g, 'threat', uid, 'keeps its threat', ctx)) return 0
 	const before = i.thr
 	const k = Math.min(n, before)
 	i.thr -= k
@@ -1548,6 +1645,7 @@ export function damage(g: Game, uid: number, n: number, ctx: Ctx, sure = false):
 		log(g, `${nameOf(g, uid)} can't take damage this phase.`)
 		return 0
 	}
+	if (stopped(g, 'damage', uid, "can't take damage", ctx)) return 0
 	if (i.tough > 0 && !sure) {
 		log(g, `${nameOf(g, uid)}'s tough status card prevents the damage.`)
 		dropTough(g, uid)
@@ -1569,6 +1667,8 @@ export function damage(g: Game, uid: number, n: number, ctx: Ctx, sure = false):
 			return 0
 		}
 	}
+	n = mostDamage(g, uid, n, ctx)
+	if (!n) return 0
 	i.dmg += n
 	const over = i.dmg - stat(g, uid, 'hp')
 	i.hit = { src: ctx.src, player: ctx.player, how: ctx.how, basic: ctx.basic, excess: Math.max(0, over), exact: over === 0 }
@@ -1622,7 +1722,7 @@ function dropTough(g: Game, uid: number) {
 function setStatus(g: Game, uid: number, s: 'stun' | 'conf' | 'tough') {
 	const i = g.insts[uid]
 	if (!i) return
-	if (s !== 'tough' && kw(g, uid, 'stalwart')) return
+	if (s !== 'tough' && (kw(g, uid, 'stalwart') || stopped(g, s, uid, s === 'stun' ? "can't be stunned" : "can't be confused"))) return
 	const max = s !== 'tough' && kw(g, uid, 'steady') ? 2 : 1
 	const k = s
 	// "When … would be stunned or confused, discard this card instead"
@@ -1813,7 +1913,7 @@ const unbeatable = (c: CardData) => /cannot be defeated\s*(\.|$|<)/i.test((c.x ?
  * True once it really is defeated; false while cards are still being used, or when one of them saved it.
  */
 function falls(g: Game, x: Inst, dead: boolean): boolean {
-	if (!dead) {
+	if (!dead || banned(g, 'defeat', x.uid) || banned(g, 'leave', x.uid)) {
 		if (x.fall) x.fall = undefined
 		return false
 	}
@@ -1843,7 +1943,7 @@ function defeated(g: Game, x: Inst) {
 		log(g, `A Drone is defeated (its card goes back to its owner's discard pile).`, x.ctrl)
 		announce(g, after)
 		x.facedown = false
-		discard(g, uid)
+		discard(g, uid, true)
 		return
 	}
 	log(g, `${card(x.code).n} is defeated.`, player)
@@ -1852,9 +1952,9 @@ function defeated(g: Game, x: Inst) {
 	const own = P(g, uid).abilities.filter((q) => q.timing === 'whenDefeated')
 	if (x.zone === 'engaged') for (const s of givenSteps(g, x)) pushSteps(g, s, { area: x.area, player: x.ctrl, src: uid })
 	if (kw(g, uid, 'victory')) {
-		for (const a of attachments(g, uid)) discard(g, a.uid)
+		for (const a of attachments(g, uid)) discard(g, a.uid, true)
 		moveTo(g, uid, 'victory')
-	} else discard(g, uid)
+	} else discard(g, uid, true)
 	for (const a of own) pushSteps(g, a.steps, ctx)
 }
 
@@ -3040,7 +3140,9 @@ function targetsFor(g: Game, who: Who, ctx: Ctx, attackTag = false): number[] {
 	const p = ctx.player
 	switch (who) {
 		case 'enemy': {
-			const es = enemies(g, ctx.area)
+			// whoever attacks: the ally whose attack this is, else your hero
+			const by = g.insts[ctx.src]?.zone === 'play' && C(g, ctx.src).t === 'ally' ? ctx.src : g.players[p].ident
+			const es = enemies(g, ctx.area).filter((u) => !attackTag || (!banned(g, 'attacked', u) && !banned(g, 'attack', by, ctx, u)))
 			if (attackTag && engaged(g, p).some((m) => kw(g, m.uid, 'guard'))) return es.filter((u) => u !== ar.villain)
 			return es
 		}
@@ -3228,7 +3330,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const t = refs(s.who)
 			if (!t) return false
 			let any = 0
-			for (const u of t) any += heal(g, u, s.n === 'all' ? 'all' : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid))
+			for (const u of t) any += stopped(g, 'heal', u, "can't be healed", ctx) ? 0 : heal(g, u, s.n === 'all' ? 'all' : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid))
 			if (t.length) log(g, `${srcName}: heals ${any} damage from ${t.map((u) => nameOf(g, u)).join(', ')}.`, p)
 			ctx.did = any > 0
 			return next()
@@ -3257,7 +3359,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				const x = I(g, u)
 				if (x.ex !== (s.k === 'exhaust')) any = true
 				if (s.k === 'exhaust') x.ex = true
-				else readyCard(g, u)
+				else readyCard(g, u, ctx)
 			}
 			ctx.did = any
 			return next()
@@ -3874,7 +3976,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'readyKind': {
 			for (const x of Object.values(g.insts))
-				if (x.ctrl === p && x.zone === 'play' && card(x.code).t === s.kind && (card(x.code).tr ?? '').toLowerCase().includes(s.trait.toLowerCase())) readyCard(g, x.uid)
+				if (x.ctrl === p && x.zone === 'play' && card(x.code).t === s.kind && (card(x.code).tr ?? '').toLowerCase().includes(s.trait.toLowerCase())) readyCard(g, x.uid, ctx)
 			return next()
 		}
 		case 'drawTopIf': {
@@ -4373,6 +4475,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'cancel': {
 			const rj = [...g.jobs].reverse().find((x) => x.k === 'reveal') as (Job & { cancelled?: boolean }) | undefined
+			const no = (rj as { uid?: number } | undefined)?.uid
+			if (no !== undefined && stopped(g, 'cancel', no, "can't be canceled")) return next()
 			if (rj) rj.cancelled = true
 			if (rj && s.discard) (rj as { toss?: boolean }).toss = true
 			return next()
@@ -4465,8 +4569,13 @@ export function describe(s: Step): string {
 
 // ───────── player actions ─────────
 
+const cannotFlip = (g: Game, p: number) => {
+	const x = banned(g, 'flip', g.players[p].ident) ?? (g.players[p].form === 'hero' ? banned(g, 'toAlter', g.players[p].ident) : undefined)
+	return x && card(x.code).n
+}
 function flip(g: Game, p: number, free = false) {
 	const pl = g.players[p]
+	if (cannotFlip(g, p)) return log(g, `${pl.name} can't change form (${cannotFlip(g, p)}).`, p)
 	if (!free) pl.flippedThisRound = true
 	const old = formCard(g, p).c
 	pl.form = pl.form === 'hero' ? 'alter' : 'hero'
@@ -4528,6 +4637,11 @@ export function playProblem(g: Game, p: number, uid: number): string | null {
 	if (c.u && Object.values(g.insts).some((x) => x.ctrl === p && ['play', 'identity'].includes(x.zone) && card(x.code).n === c.n)) return 'unique: one is already in play'
 	const no = rulesProblem(g, p, uid)
 	if (no) return no
+	if (c.t === 'event') {
+		const tag = pr.abilities.map((a) => a.tag ?? '').join(' ')
+		const x = (['attack', 'thwart'] as const).map((k) => (tag.includes(k) ? banned(g, k, pl.ident) : undefined)).find(Boolean) ?? (tag.includes('attack') || traitWords(c).includes('attack') ? banned(g, 'attackEvent', pl.ident) : undefined)
+		if (x) return `${card(x.code).n} says you can't`
+	}
 	if (pr.attach && c.t !== 'event' && !attachTargets(g, p, pr.attach, uid).length) return 'nothing to attach it to'
 	const cost = costOf(g, p, uid)
 	if (!affordable(g, p, cost, [uid], uid)) {
@@ -4561,6 +4675,7 @@ export function apply(g0: Game, it: Intent): Game {
 		}
 		case 'answer': {
 			if (!head || (head.who !== p && it.player !== -1)) throw new Error('not your decision')
+			if (head.kind === 'defend' && head.must && typeof it.value !== 'number') throw new Error('an ally must defend')
 			g.queue.shift()
 			const job = g.jobs[g.jobs.length - 1]
 			if (head.kind === 'defend') {
@@ -4620,6 +4735,7 @@ export function apply(g0: Game, it: Intent): Game {
 		case 'flip': {
 			if (!canAct(g, p)) throw new Error('not your turn')
 			if (pl.flippedThisRound) throw new Error('you already changed form this round')
+			if (cannotFlip(g, p)) throw new Error(`you can't change form (${cannotFlip(g, p)})`)
 			const extra = pl.form === 'alter' ? tolls(g, p, 'toHero', pl.ident) : []
 			if (!canToll(g, p, extra)) throw new Error("you can't pay the additional cost")
 			flip(g, p)
@@ -4632,6 +4748,7 @@ export function apply(g0: Game, it: Intent): Game {
 			if (h.ex) throw new Error('your identity is exhausted')
 			if (it.power === 'recover') {
 				if (pl.form !== 'alter') throw new Error('recover is an alter-ego power')
+				if (banned(g, 'recover', h.uid)) throw new Error("you can't recover")
 				h.ex = true
 				const n = heal(g, h.uid, stat(g, h.uid, 'rec'))
 				log(g, `${pl.name} recovers ${n} damage.`, p)
@@ -4734,12 +4851,18 @@ export function apply(g0: Game, it: Intent): Game {
 }
 
 /** Your hero or an ally uses its basic attack or thwart (already exhausted). */
+/** The card that keeps this character from attacking / thwarting at all. */
+const cannotBasic = (g: Game, uid: number, mode: 'attack' | 'thwart') => {
+	const x = banned(g, mode, uid) ?? (mode === 'attack' ? banned(g, 'basicAttack', uid) : undefined)
+	return x && card(x.code).n
+}
 function startBasic(g: Game, p: number, uid: number, mode: 'attack' | 'thwart', target?: number) {
 	const x = I(g, uid)
 	const ctx: Ctx = { area: g.players[p].area, player: p, src: uid, how: mode, basic: true }
+	if (cannotBasic(g, uid, mode)) throw new Error(`${nameOf(g, uid)} can't ${mode} (${cannotBasic(g, uid, mode)})`)
 	// a stunned attacker (or confused thwarter) only loses the status card, so it needs no target
 	if (!(mode === 'attack' ? x.stun : x.conf)) {
-		const opts = mode === 'attack' ? targetsFor(g, 'enemy', ctx, true) : thwartTargets(g, p)
+		const opts = mode === 'attack' ? targetsFor(g, 'enemy', ctx, true) : thwartTargets(g, p, uid)
 		if (target === undefined || !opts.includes(target)) throw new Error(mode === 'attack' ? 'choose an enemy you can attack' : 'choose a scheme you can thwart')
 	}
 	const extra = basicTolls(g, p, uid, mode)
@@ -4748,18 +4871,25 @@ function startBasic(g: Game, p: number, uid: number, mode: 'attack' | 'thwart', 
 	payTolls(g, p, extra)
 }
 
-export function thwartTargets(g: Game, p: number): number[] {
+/** by: who thwarts (your hero unless told). */
+export function thwartTargets(g: Game, p: number, by = g.players[p].ident): number[] {
 	const area = g.players[p].area
 	const ar = g.areas[area]
 	const patrol = engaged(g, p).some((m) => kw(g, m.uid, 'patrol'))
-	return schemes(g, area).filter((u) => !(u === ar.main && (crisis(g, area) || patrol)))
+	const ctx: Ctx = { area, player: p, src: by, how: 'thwart', basic: true }
+	const all = schemes(g, area).filter((u) => !(u === ar.main && (crisis(g, area) || patrol)) && !banned(g, 'threat', u, ctx) && !banned(g, 'thwart', by, ctx, u))
+	// "can only remove threat from the scheme with the most threat"
+	if (by !== g.players[p].ident || !table(g, area).some((x) => youOf(g, x) === p && rulesOn(g, x, 'thwartMost').length)) return all
+	const top = Math.max(...schemes(g, area).map((u) => I(g, u).thr))
+	return all.filter((u) => I(g, u).thr === top)
 }
-export function attackTargets(g: Game, p: number): number[] {
-	return targetsFor(g, 'enemy', { area: g.players[p].area, player: p, src: g.players[p].ident }, true)
+export function attackTargets(g: Game, p: number, by = g.players[p].ident): number[] {
+	return targetsFor(g, 'enemy', { area: g.players[p].area, player: p, src: by }, true)
 }
 /** Where a card may go; `uid`: the card, for "Max 1 per ally". */
 export function attachTargets(g: Game, p: number, what: string, uid?: number): number[] {
-	const all = attachable(g, p, what)
+	const c = uid !== undefined ? C(g, uid) : undefined
+	const all = attachable(g, p, what).filter((h) => !(c?.t === 'upgrade' && banned(g, 'upgrades', h)) && !(c && banned(g, 'playerCards', h)))
 	if (uid === undefined) return all
 	const max = parse(C(g, uid)).rules.find((r): r is Extract<Rule, { k: 'max' }> => r.k === 'max' && r.per === 'host')
 	return max ? all.filter((h) => attachments(g, h).filter((a) => a.uid !== uid && card(a.code).n === nameOf(g, uid)).length < max.n) : all
@@ -4795,7 +4925,7 @@ function tool(g: Game, p: number, uid: number, op: string) {
 			x.thr++
 			break
 		case 'thr-':
-			if (x.zone === 'side' && x.thr === 1) removeThreat(g, uid, 1, { area: x.area, player: p, src: uid })
+			if (x.zone === 'side' && x.thr === 1) removeThreat(g, uid, 1, { area: x.area, player: p, src: uid }, true)
 			else x.thr = Math.max(0, x.thr - 1)
 			break
 		case 'ctr+':
@@ -4855,14 +4985,14 @@ export function actionsFor(g: Game, p: number, uid: number): { label: string; in
 	const my = canAct(g, p)
 	if (x.zone === 'identity' && x.owner === p) {
 		if (pl.form === 'hero') {
-			out.push({ label: `Attack (${stat(g, uid, 'atk')})`, intent: { t: 'basic', player: p, power: 'attack' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : !canToll(g, p, basicTolls(g, p, uid, 'attack')) ? "can't pay the additional cost" : undefined })
-			out.push({ label: `Thwart (${stat(g, uid, 'thw')})`, intent: { t: 'basic', player: p, power: 'thwart' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : undefined })
-		} else out.push({ label: `Recover (${stat(g, uid, 'rec')})`, intent: { t: 'basic', player: p, power: 'recover' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : undefined })
-		out.push({ label: pl.form === 'hero' ? `Flip to ${card(pl.alter).n}` : `Flip to ${card(pl.hero).n}`, intent: { t: 'flip', player: p }, why: !my ? 'not your turn' : pl.flippedThisRound ? 'already flipped this round' : pl.form === 'alter' && !canToll(g, p, tolls(g, p, 'toHero', uid)) ? "can't pay the additional cost" : undefined })
+			out.push({ label: `Attack (${stat(g, uid, 'atk')})`, intent: { t: 'basic', player: p, power: 'attack' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : cannotBasic(g, uid, 'attack') ? `can't (${cannotBasic(g, uid, 'attack')})` : !canToll(g, p, basicTolls(g, p, uid, 'attack')) ? "can't pay the additional cost" : undefined })
+			out.push({ label: `Thwart (${stat(g, uid, 'thw')})`, intent: { t: 'basic', player: p, power: 'thwart' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : cannotBasic(g, uid, 'thwart') ? `can't (${cannotBasic(g, uid, 'thwart')})` : undefined })
+		} else out.push({ label: `Recover (${stat(g, uid, 'rec')})`, intent: { t: 'basic', player: p, power: 'recover' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : banned(g, 'recover', uid) ? "can't" : undefined })
+		out.push({ label: pl.form === 'hero' ? `Flip to ${card(pl.alter).n}` : `Flip to ${card(pl.hero).n}`, intent: { t: 'flip', player: p }, why: !my ? 'not your turn' : pl.flippedThisRound ? 'already flipped this round' : cannotFlip(g, p) ? `can't (${cannotFlip(g, p)})` : pl.form === 'alter' && !canToll(g, p, tolls(g, p, 'toHero', uid)) ? "can't pay the additional cost" : undefined })
 	}
 	if (x.zone === 'play' && x.ctrl === p && card(x.code).t === 'ally') {
-		out.push({ label: `Attack (${stat(g, uid, 'atk')})${card(x.code).ac ? ` · takes ${card(x.code).ac}` : ''}`, intent: { t: 'ally', player: p, uid, power: 'attack' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : !canToll(g, p, basicTolls(g, p, uid, 'attack')) ? "can't pay the additional cost" : undefined })
-		out.push({ label: `Thwart (${stat(g, uid, 'thw')})${card(x.code).tc ? ` · takes ${card(x.code).tc}` : ''}`, intent: { t: 'ally', player: p, uid, power: 'thwart' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : undefined })
+		out.push({ label: `Attack (${stat(g, uid, 'atk')})${card(x.code).ac ? ` · takes ${card(x.code).ac}` : ''}`, intent: { t: 'ally', player: p, uid, power: 'attack' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : cannotBasic(g, uid, 'attack') ? `can't (${cannotBasic(g, uid, 'attack')})` : !canToll(g, p, basicTolls(g, p, uid, 'attack')) ? "can't pay the additional cost" : undefined })
+		out.push({ label: `Thwart (${stat(g, uid, 'thw')})${card(x.code).tc ? ` · takes ${card(x.code).tc}` : ''}`, intent: { t: 'ally', player: p, uid, power: 'thwart' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : cannotBasic(g, uid, 'thwart') ? `can't (${cannotBasic(g, uid, 'thwart')})` : undefined })
 	}
 	// encounter cards in play with an Action ("Hero Action: Spend [physical][physical][physical] → discard this card")
 	if (x.owner < 0 && ['main', 'side', 'env', 'attached', 'villain', 'engaged'].includes(x.zone) && x.area === pl.area) {

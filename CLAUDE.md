@@ -111,6 +111,10 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   = encounter cards while they are revealed ("each Tech attachment gains surge"). Special names in `Grant.kw`: `basic:piercing` (basic attacks), `arrow:ranged` (attacks from Arrow cards),
   `against:overkill` / `against:plus` / `against:blunt` (attacks aimed at it, `gainsOn()`), `lose:ranged`, `icon:acc|haz|cri|amp`. `per` = retaliate X, `copy` = somebody else's keywords / traits.
   Always count icons with `icons()`, never `card.ic`. Teamwork (`Parsed.team`) activates only the new minion, from `entered()` (Rules Reference 1.6). `firstSurge` uses `g.shown`.
+  **"Cannot"** (R16; `readBan()` in constants.ts → `Rule` `no` {act, who, by, at, if} ↔ `banned(g, act, uid, ctx, at)`, `stopped()` = the same with a log line): asked in `damage()`,
+  `removeThreat()`, `readyCard()`, `discard()` (`sure` = the game takes it away), `falls()`, `setStatus()`, `cancel`, `stepActivate()`, `attackTargets()` / `thwartTargets()` (pass the ally as `by`),
+  `cannotBasic()`, `cannotFlip()`, `playProblem()`. `by` = where it comes from (thwart, player cards, everybody but Cable…), `at` = what the attack / defense is aimed at. `most` = damage
+  limit per attack or in total; `allyMustDefend` → `must` on the defend prompt. New conditions: `present`, `alive`, `not` ("unless").
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).

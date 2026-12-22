@@ -2063,7 +2063,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			}
 			out.mods.push(...r.mods)
 			out.rules.push(...r.rules)
-			out.notes.push(...r.rest.filter((s) => !given(s)))
+			for (const s of r.rest.filter((s) => !given(s))) {
+				const q = /\bcannot\b/i.test(s) ? readConstant(s, c, known) : null
+				if (q && !q.rest.length) out.rules.push(...q.rules)
+				else out.notes.push(s)
+			}
 		}
 	}
 	/** one printed keyword: "Guard", "Retaliate 1", "Uses (3 web counters)" */
