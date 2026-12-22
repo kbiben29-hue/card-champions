@@ -5620,3 +5620,19 @@ div.textcard.f-bas {
 	border-radius: 6px;
 	padding-inline: 14px;
 }
+/* a card you may play from somewhere else as if it were in your hand (Hawkeye's Quiver) */
+.from-tag {
+	position: absolute;
+	left: 4px;
+	right: 4px;
+	top: 30%;
+	background: var(--gold);
+	color: #000;
+	border: 2px solid #000;
+	font-family: 'Bangers', Impact, sans-serif;
+	font-size: 0.68rem;
+	line-height: 1.1;
+	text-align: center;
+	padding: 1px 2px;
+	pointer-events: none;
+}

@@ -81,6 +81,8 @@ export interface Hit {
 
 export interface Player {
 	id: number
+	/** Schadenfreude: heals this much whenever they damage an enemy, until the end of their turn */
+	leech?: number
 	/** traits gained until the end of the phase (Rocket Boots: Aerial) */
 	gained?: string[]
 	name: string

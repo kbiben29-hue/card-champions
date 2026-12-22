@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios } from '../data/data'
-import { actionsFor, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
+import { actionsFor, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -2669,4 +2669,98 @@ test("Miles Morales's obligation and nemesis: Keeping Secrets, Tracking Prey, Sl
 	assert.equal(surges(k), k.insts[ally].zone === 'play' ? 0 : 1)
 	g.insts[prowler].stun = 1
 	assert.equal(surges(revealCard(g, slice)), 1)
+})
+
+test("Hawkeye's Quiver holds Arrow events you can play as if they were in your hand; Marked for Death takes Mockingbird until it is defeated", () => {
+	const { g, ids, v, main } = fight('hawkeye', ['01088', '01089', '01090'], ['04002', '04003'])
+	const quiver = ids[4]
+	// only Arrow events among the top 5
+	const top = g.players[0].deck.slice(0, 5)
+	top.forEach((u) => (g.insts[u].code = '01088'))
+	g.insts[top[3]].code = '04009' // Vibranium Arrow
+	const arrow = top[3]
+	const i = actionsFor(g, 0, quiver).findIndex((x) => !x.why)
+	const a = settle(apply(g, actionsFor(g, 0, quiver)[i].intent))
+	assert.deepEqual([a.insts[arrow].zone, a.insts[arrow].host, a.players[0].hand.length, a.insts[quiver].ex], ['removed', quiver, 3, true])
+	assert.deepEqual(asIfInHand(a, 0), [arrow])
+	const b = settle(apply(a, { t: 'play', player: 0, uid: arrow, pay: [], target: v }))
+	assert.equal(b.insts[v].dmg, 6)
+	assert.deepEqual([b.insts[arrow].zone, b.insts[arrow].host, asIfInHand(b, 0).length], ['discard', undefined, 0])
+	// the Quiver is gone: so are its arrows
+	a.insts[quiver].ctrl = 0
+	discard(a, quiver)
+	assert.equal(a.insts[arrow].zone, 'discard')
+
+	const mock = () => Object.values(g.insts).filter((x) => card(x.code).n === 'Mockingbird')
+	const bird = mock()[0]?.uid ?? put(g, '04004', 'hand')
+	const marked = encCard(g, '04028')
+	const c = settle(revealCard(g, marked))
+	assert.deepEqual([c.insts[bird].zone, c.insts[bird].host, c.insts[marked].zone], ['removed', marked, 'side'])
+	c.insts[marked].thr = 1
+	const d = settle(apply(c, { t: 'basic', player: 0, power: 'thwart', target: marked }))
+	assert.equal(d.insts[bird].zone, 'hand')
+	void main
+
+	const past = encCard(g, '04026')
+	const e = settle(answer(revealCard(g, past), 1))
+	assert.deepEqual([e.insts[ids[3]].zone, e.insts[past].zone], ['discard', 'encDiscard'])
+})
+
+test('cards that enter play with counters have them, and stay in play when they run out (Rocket Raccoon, Hawkeye the ally)', () => {
+	const { g, ids, me, v } = fight('rocket', ['16034', '16038', '16032', '01088', '01088', '01088', '01088'])
+	let a = settle(apply(g, { t: 'play', player: 0, uid: ids[1], pay: [] }))
+	assert.equal(a.insts[ids[1]].ctr, 3)
+	a = settle(apply(a, { t: 'play', player: 0, uid: ids[0], pay: [] }))
+	assert.equal(a.insts[ids[0]].ctr, 2)
+	a = settle(apply(a, actionsFor(a, 0, ids[0]).find((x) => !x.why)!.intent))
+	assert.deepEqual([a.insts[ids[0]].ctr, a.insts[ids[1]].ctr], [1, 4])
+	a.insts[ids[1]].ctr = 1
+	a.insts[me].dmg = 5
+	a = settle(apply(a, { t: 'play', player: 0, uid: ids[2], pay: [] })) // Schadenfreude
+	a = settle(apply(a, actionsFor(a, 0, ids[1]).find((x) => !x.why)!.intent))
+	assert.equal(a.insts[v].dmg, 2)
+	assert.equal(a.insts[me].dmg, 3)
+	assert.deepEqual([a.insts[ids[1]].zone, a.insts[ids[1]].ctr], ['play', 0])
+	const h = fight('captain_america', ['01066', '01088', '01088', '01088'])
+	assert.equal(settle(apply(h.g, { t: 'play', player: 0, uid: h.ids[0], pay: [] })).insts[h.ids[0]].ctr, 4)
+	// Crisis on Halfworld: your most expensive upgrade, or a surge
+	const crisis = encCard(g, '16053')
+	const surges = (x: Game) => x.log.filter((l) => /^Surge: /.test(l.t)).length - g.log.filter((l) => /^Surge: /.test(l.t)).length
+	assert.equal(surges(settle(answer(revealCard(g, crisis), 1))) > 0, true)
+	const cheap = put(g, '16038', 'play')
+	const dear = put(g, '16036', 'play')
+	const c = settle(answer(revealCard(g, crisis), 1))
+	assert.deepEqual([c.insts[cheap].zone, c.insts[dear].zone], ['play', 'discard'])
+})
+
+test('Groot: "We Are Groot" gives tough to as many characters as counters removed; Fan the Flames burns more with his nemesis around', () => {
+	const { g, ids, me } = fight('groot', ['16006', '01088'], ['01066', '01083'])
+	g.insts[me].ctr = 2
+	const a = settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] }))
+	const n = 2 - a.insts[me].ctr
+	assert.ok(n > 0)
+	assert.equal([me, ids[2], ids[3]].filter((u) => a.insts[u].tough).length, n)
+	const fan = encCard(g, '16028')
+	g.insts[me].ctr = 0
+	const dmg = (x: Game) => settle(revealCard(x, fan)).insts[me].dmg - x.insts[me].dmg
+	assert.equal(dmg(g), 2)
+	put(g, '16027', 'engaged', -1)
+	assert.equal(dmg(g), 3)
+})
+
+test('Venom: Locked and Loaded finds a weapon, the Multi-Gun chooses, Struggle for Control brings an Enraged Symbiote', () => {
+	const { g, ids, me, v } = fight('vnm', ['20004'], ['20008'])
+	const a = apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] })
+	const opts = a.queue[0]?.kind === 'searchPick' ? a.queue[0].options : []
+	assert.ok(opts.every((u) => /Weapon/.test(card(a.insts[u].code).tr ?? '')))
+	assert.ok(settle(a).players[0].hand.length === g.players[0].hand.length)
+	let b = apply(g, actionsFor(g, 0, ids[1]).find((x) => !x.why)!.intent)
+	b = settle(answer(b, 0))
+	assert.equal(b.insts[v].dmg, 2)
+	const obl = encCard(g, '20023')
+	// first: "You may flip to your alter-ego form"
+	const c = settle(answer(answer(revealCard(g, obl), 1), 1))
+	assert.equal(Object.values(c.insts).filter((x) => x.zone === 'engaged' && card(x.code).n === 'Enraged Symbiote' && x.ctrl === 0).length, 1)
+	const d = settle(answer(answer(revealCard(g, obl), 1), 0))
+	assert.deepEqual([d.insts[me].ex, d.insts[me].dmg - g.insts[me].dmg], [true, 2])
 })

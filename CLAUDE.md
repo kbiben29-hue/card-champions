@@ -130,6 +130,8 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   **Special decks** (`Player.special`, `SPECIAL_DECKS`; so far Doctor Strange's Invocation deck, next Storm, Hercules, Daredevil, Elektra…): zones `spDeck` / `spDiscard`, kept by `moveTo()` (its cards discard to their own
   pile, an empty deck refills itself). Step `spell` uses / discards / puts back / stashes the top card; its cost is a `res` cost with `per: 'cost of the top invocation card'`. The top card is a pile on your mat (`Pile onTap`) that offers
   the identity's actions. `Inst.acc` = acceleration tokens on a side scheme (`icons()` counts them). `hunt` + `surgeIfKill` = "X attacks the player with the fewest hit points". "If you are in alter-ego form, …" is a `branch`, never a question.
+  `asIfInHand(g, p)` = cards lying faceup on something of yours that you may play as if in hand (Hawkeye's Quiver: search with `then: 'under'` stashes them); `playProblem()`, the autoplayer and the hand on screen
+  (`from-tag`) all use it. `Parsed.starts` = "Enters play with N counters" (stays in play when empty, unlike `uses`); always `countersOn()`. `Player.leech` = Schadenfreude. `stashNamed` / `setAsideIn` / `moveCounter`.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).

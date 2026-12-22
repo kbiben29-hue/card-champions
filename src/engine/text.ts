@@ -59,7 +59,7 @@ export type Step =
 	| { k: 'noDamage'; steps: Step[] }
 	| { k: 'flipSelf' }
 	| { k: 'choose'; options: { label: string; steps: Step[] }[] }
-	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'shuffle'; top?: number; may?: boolean }
+	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'shuffle' | 'under'; top?: number; may?: boolean }
 	| { k: 'deckUntil'; what: string; then?: 'hand' | 'play' }
 	| { k: 'branch'; mode: 'res' | 'form' | 'ask' | 'name'; rows: { cond: string; steps: Step[] }[] }
 	| { k: 'later'; when: 'phase' | 'round' | 'turn'; steps: Step[] }
@@ -138,6 +138,14 @@ export type Step =
 	/** each player puts a random card from their hand facedown here; those cards go back to their owners' hands */
 	| { k: 'stash' }
 	| { k: 'unstash' }
+	/** find that card of yours wherever it is and put it faceup under this one (Marked for Death) */
+	| { k: 'stashNamed'; name: string }
+	/** 1 set-aside copy of it enters play engaged with the first player */
+	| { k: 'setAsideIn'; name: string }
+	/** move 1 counter from this card to another one of yours with this trait */
+	| { k: 'moveCounter'; trait: string }
+	/** until the end of the turn: heal that much each time you damage an enemy */
+	| { k: 'leech'; n: number }
 	/** a boost ability during an undefended attack (villain: by the villain) */
 	| { k: 'ifUndefended'; villain?: true; steps: Step[] }
 	/** each player no minion attacked with the step before / who has no minion */
@@ -333,6 +341,8 @@ export interface Parsed {
 	attach?: string
 	/** Uses (N counters) */
 	uses?: number
+	/** "Enters play with N counters on it" (stays when they are gone) */
+	starts?: number
 	/** lines we kept as plain notes (rules that just apply, e.g. Hero form only) */
 	notes: string[]
 	grants: Grant[]
@@ -464,6 +474,18 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		.trim()
 	if (!s) return []
 	let m: RegExpMatchArray | null
+	if ((m = s.match(/^search the top (\d+) cards of your deck for (?:an? |1 )?(.+?) and attach it (?:faceup )?to this card$/i))) return [{ k: 'search', what: m[2], zone: 'deck', top: Number(m[1]), then: 'under' }]
+	if ((m = s.match(/^the .+? player searches their hand, deck, discard pile, and play area for (.+?) and places (?:him|her|it|them) faceup beneath this card$/i))) return [{ k: 'stashNamed', name: m[1].toLowerCase() }]
+	if (/^when this scheme is defeated, return .+? to (?:her|his|its|their) owner's hand$/i.test(s)) return [{ k: 'noop' }] // discard() does it
+	if ((m = s.match(/^put 1 set-aside copy of (.+?) into play engaged with the first player$/i))) return [{ k: 'setAsideIn', name: m[1].toLowerCase() }]
+	if ((m = s.match(/^move (?:a|1) [\w-]+ counter from this card to another \[*(\w+)\]* upgrade you control$/i))) return [{ k: 'moveCounter', trait: m[1].toLowerCase() }]
+	if ((m = s.match(/^until the end of the turn, heal (\d+) damage from (.+?) each time you deal any amount of damage to an enemy$/i))) return [{ k: 'leech', n: Number(m[1]) }]
+	if (/^shuffle your deck\.$/i.test(s)) return [{ k: 'noop' }]
+	if ((m = s.match(/^choose that many friendly characters$/i))) return [{ k: 'pickMany', who: 'anyFriendly', max: 'X' }]
+	if ((m = s.match(/^(take|deal) (\d+) additional (indirect )?damage$/i))) s = `${m[1]} ${m[2]} ${m[3] ?? ''}damage`
+	if ((m = s.match(/^discard the highest[- ]cost (upgrade|support|ally) you control$/i))) return [{ k: 'cost', c: { k: 'cards', act: 'discard', from: 'play', mine: true, what: [{ kind: m[1].toLowerCase() as 'upgrade', top: true }], n: 1, text: s } }]
+	if ((m = s.match(/^if no (?:upgrade|support|ally|card) was discarded this way, this card gains surge$/i))) return [{ k: 'surgeIfNot' }]
+	if ((m = s.match(/^discard (.+) from play$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'dropAll', names: [m[1].toLowerCase()] }]
 	// what powerBody() already understood
 	if ((m = s.match(/^⟪plus (-?\d+)(?:\|(.+))?⟫$/))) return [{ k: 'powerPlus', n: m[2] ? eachNum(m[2], Number(m[1]))! : Number(m[1]) }]
 	if ((m = s.match(/^⟪cons (none|-?\d+)(?:\|(.+))?⟫$/))) return [{ k: 'powerCons', n: m[1] === 'none' ? 'none' : m[2] ? eachNum(m[2], Number(m[1]))! : Number(m[1]) }]
@@ -1244,7 +1266,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 				if (ar.length > 1) {
 					const cost = ar[0].trim()
 					const sp = spendOf(cost)
-					const pre: Step[] = cost.toLowerCase() === `exhaust ${names[2]?.toLowerCase()}` && names[0] === '\u0000' ? [{ k: 'exhaust', who: 'thisCard' }] : /^exhaust a player's identity$/i.test(cost) ? [{ k: 'choosePlayer', ready: true }, { k: 'exhaustHeroCost' }] : /^exhaust /i.test(cost) ? [{ k: 'exhaustHeroCost' }] : /^place \d+ acceleration tokens? on the main scheme$/i.test(cost) ? effect(cost, names, villainNames) : sp ? [sp] : [{ k: 'manual', text: cost }]
+					const pre: Step[] = cost.toLowerCase() === `exhaust ${names[2]?.toLowerCase()}` && names[0] === '\u0000' ? [{ k: 'exhaust', who: 'thisCard' }] : /^exhaust a player's identity$/i.test(cost) ? [{ k: 'choosePlayer', ready: true }, { k: 'exhaustHeroCost' }] : /^exhaust .+ and take \d+ damage$/i.test(cost) ? [{ k: 'exhaustHeroCost' }, { k: 'dmg', n: Number(cost.match(/(\d+) damage$/i)![1]), to: 'hero' }] : /^exhaust /i.test(cost) ? [{ k: 'exhaustHeroCost' }] : /^place \d+ acceleration tokens? on the main scheme$/i.test(cost) ? effect(cost, names, villainNames) : sp ? [sp] : [{ k: 'manual', text: cost }]
 					return { label: o.replace(/\.$/, ''), steps: [...pre, ...effect(ar.slice(1).join('→'), names, villainNames)] }
 				}
 				return { label: o.replace(/\.$/, ''), steps: effect(o, names, villainNames) }
@@ -2229,6 +2251,10 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	const raw = (c.x ?? '')
 		.replace(/^([^<\n—]{2,40}?)\s*—\s*(<b>Special<\/b>)\s*:/gm, '<i>$1</i> — $2:')
 		.replace(/Alter_Ego/g, 'Alter-Ego')
+		// "<b>Hero Action</b> Deal yourself…": the colon is missing
+		.replace(/^(<b>(?:Hero |Alter-Ego )?(?:Action|Interrupt|Response|Resource)<\/b>) (?=[A-Z])/gm, '$1: ')
+		// choices printed as plain lines
+		.replace(/(choose one) of the following:\n([^•]+)$/i, (_w, q: string, l: string) => `${q}:\n${l.split('\n').filter((x) => x.trim()).map((x) => `• ${x.trim()}`).join('\n')}`)
 		.replace(/<b>(Forced (?:Interrupt|Response))<\/b> (?=When|After)/g, '<b>$1</b>: ')
 		.replace(/^Restricted\.? (?:<i>)?\(Max 2[^)]*\)\.?(?:<\/i>)?/gm, 'Restricted.')
 		.replace(/When Reveled/g, 'When Revealed')
@@ -2415,6 +2441,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			else out.abilities.push(ab)
 			continue
 		}
+		line = line.replace(/(^|\. )(?:[A-Z][^.]*? )?enters play with (\d+) [\w-]+ counters on (?:it|him|her|this card)\.?/i, (_w, q, n) => ((out.starts = Number(n)), q)).trim()
+		if (!line) continue
 		// keyword line(s): "Guard. Toughness." "Retaliate 1." "Uses (3 web counters)."
 		const words = line.split(/\.\s*/).filter(Boolean)
 		let allKw = words.length > 0

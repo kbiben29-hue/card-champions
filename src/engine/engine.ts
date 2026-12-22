@@ -733,6 +733,7 @@ function tell(g: Game, on: Ev['on'], uid?: number, more: Partial<Ev> = {}): bool
 /** A card is in play now: it entered play, engaged somebody, or was attached. The last one pushed resolves first. */
 function entered(g: Game, uid: number) {
 	const x = I(g, uid)
+	if (x.owner < 0 && !x.ctr && !x.facedown) x.ctr = P(g, uid).starts ?? 0
 	// Teamwork: if another minion with that trait is in play, the new one activates (FFG's 2024 wording: only the new one)
 	const team = x.zone === 'engaged' && !x.facedown && g.phase !== 'setup' ? P(g, uid).team : undefined
 	if (team && minions(g, x.area).some((m) => m.uid !== uid && hasAny(g, m.uid, [team]))) {
@@ -832,7 +833,9 @@ export function discard(g: Game, uid: number, sure = false) {
 	if (!sure && IN_PLAY.includes(i.zone) && (stopped(g, 'leave', uid, "can't leave play") || stopped(g, 'discard', uid, "can't be discarded"))) return
 	const gone = IN_GAME.has(i.zone) ? witnesses(g, { on: 'leaves', area: i.area, player: i.ctrl >= 0 ? i.ctrl : undefined, card: uid }) : null
 	for (const a of attachments(g, uid)) discard(g, a.uid, true)
-	for (const x of stashed(g, uid)) moveTo(g, x.uid, 'discard')
+	// Marked for Death: "When this scheme is defeated, return Mockingbird to her owner's hand."
+	const back = /when this scheme is defeated, return .+? to (?:her|his|its|their) owner's hand/i.test(face(i).x ?? '') && i.thr <= 0
+	for (const x of stashed(g, uid)) moveTo(g, x.uid, back ? 'hand' : 'discard')
 	moveTo(g, uid, i.owner >= 0 ? 'discard' : 'encDiscard', { quiet: true })
 	if (gone) announce(g, gone)
 }
@@ -1141,7 +1144,7 @@ function putIntoPlay(g: Game, u: number, p: number) {
 	x.ex = false
 	layScheme(g, x)
 	const c = face(x)
-	if (!x.ctr && parse(c).uses) x.ctr = parse(c).uses!
+	if (!x.ctr) x.ctr = countersOn(c)
 	if (c.t === 'upgrade' || c.t === 'support') {
 		const at = parse(c).attach
 		if (at) x.host = attachHost(g, x.area, at) ?? undefined
@@ -1255,6 +1258,7 @@ function endRound(g: Game) {
 	}
 	for (const p of g.players) {
 		p.flippedThisRound = false
+		p.leech = undefined
 		p.done = false
 		for (const x of Object.values(g.insts)) if (x.ctrl === p.id) x.used = undefined
 	}
@@ -1836,6 +1840,12 @@ export function damage(g: Game, uid: number, n: number, ctx: Ctx, sure = false):
 	n = mostDamage(g, uid, n, ctx)
 	if (!n) return 0
 	i.dmg += n
+	// Schadenfreude
+	const leech = i.owner < 0 && (i.zone === 'villain' || i.zone === 'engaged') && (g.insts[ctx.src]?.owner ?? -1) >= 0 ? g.players[ctx.player] : undefined
+	if (leech?.leech) {
+		const k = heal(g, leech.ident, leech.leech)
+		if (k) log(g, `${leech.name} heals ${k}.`, leech.id)
+	}
 	const over = i.dmg - stat(g, uid, 'hp')
 	i.hit = { src: ctx.src, player: ctx.player, how: ctx.how, basic: ctx.basic, excess: Math.max(0, over), exact: over === 0 }
 	return n
@@ -1899,6 +1909,9 @@ function setStatus(g: Game, uid: number, s: 'stun' | 'conf' | 'tough') {
 	}
 	if (s !== 'tough' && kw(g, uid, 'vulnerable')) discard(g, uid)
 }
+
+/** Counters it enters play with. */
+const countersOn = (c: CardData) => parse(c).uses ?? parse(c).starts ?? 0
 
 function heal(g: Game, uid: number, n: number | 'all'): number {
 	const i = g.insts[uid]
@@ -4307,6 +4320,49 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'surgeIfKill':
 			if (!ctx.attacked?.length) markSurge(g, src)
 			return next()
+		case 'stashNamed': {
+			// where it is best kept safe comes first: hand, deck, discard pile, then play
+			const q = g.players.find((x) => C(g, src).st?.startsWith(x.set))?.id ?? p
+			const x = (['hand', 'deck', 'discard', 'play'] as Zone[]).flatMap((z) => Object.values(g.insts).filter((x) => x.zone === z && x.owner === q && face(x).n.toLowerCase() === s.name))[0]
+			ctx.did = !!x
+			if (!x) return next()
+			for (const a of attachments(g, x.uid)) discard(g, a.uid, true)
+			moveTo(g, x.uid, 'removed', { host: src })
+			g.players[q].deck = shuffle(g, g.players[q].deck)
+			log(g, `${nameOf(g, x.uid)} is held under ${srcName} until it is defeated.`, q)
+			return next()
+		}
+		case 'setAsideIn': {
+			const x = Object.values(g.insts).find((x) => x.zone === 'setAside' && face(x).n.toLowerCase() === s.name)
+			ctx.did = !!x
+			if (!x) return next()
+			j.i++
+			moveTo(g, x.uid, 'engaged')
+			x.ctrl = g.areas[area].players[g.areas[area].first]
+			x.area = area
+			log(g, `${nameOf(g, x.uid)} enters play engaged with ${g.players[x.ctrl].name}.`, x.ctrl)
+			entered(g, x.uid)
+			return false
+		}
+		case 'moveCounter': {
+			const to = Object.values(g.insts).filter((x) => x.zone === 'play' && x.ctrl === p && x.uid !== src && face(x).t === 'upgrade' && hasAny(g, x.uid, [s.trait])).map((x) => x.uid)
+			if (!to.length || !(g.insts[src]?.ctr > 0)) {
+				log(g, `${srcName}: there is no counter to move.`, p)
+				return next()
+			}
+			if (to.length > 1 && (j.pick === undefined || !to.includes(j.pick))) {
+				ask(g, { who: p, kind: 'target', options: to, text: `${srcName}: move a counter to…`, card: src, why: 'pick' })
+				return false
+			}
+			const u = to.length > 1 ? j.pick! : to[0]
+			bump(g, src, -1)
+			bump(g, u, 1)
+			log(g, `A counter moves from ${srcName} to ${nameOf(g, u)}.`, p)
+			return next()
+		}
+		case 'leech':
+			g.players[p].leech = (g.players[p].leech ?? 0) + s.n
+			return next()
 		case 'unstash': {
 			for (const x of stashed(g, src)) {
 				moveTo(g, x.uid, 'hand')
@@ -4779,7 +4835,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (j.pick === undefined || !match.includes(j.pick)) {
 				if (match.length === 1) j.pick = match[0]
 				else {
-					const verb = s.then === 'play' ? 'put into play' : s.then === 'top' ? 'put on top of your deck' : s.then === 'shuffle' ? 'shuffle into your deck' : 'add to your hand'
+					const verb = s.then === 'play' ? 'put into play' : s.then === 'top' ? 'put on top of your deck' : s.then === 'shuffle' ? 'shuffle into your deck' : s.then === 'under' ? `attach to ${srcName}` : 'add to your hand'
 					ask(g, { who: p, kind: 'searchPick', options: match, text: `${srcName}: choose a card to ${verb}.`, card: src })
 					return false
 				}
@@ -4789,12 +4845,14 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (s.then === 'play') putIntoPlay(g, u, p)
 			else if (s.then === 'top') {
 				moveTo(g, u, 'deck')
+			} else if (s.then === 'under') {
+				moveTo(g, u, 'removed', { host: src })
 			} else if (s.then === 'shuffle') {
 				moveTo(g, u, 'deck')
 				pl.deck = shuffle(g, pl.deck)
 			} else moveTo(g, u, 'hand')
 			if (s.zone !== 'discard' && s.then !== 'top') pl.deck = shuffle(g, pl.deck)
-			log(g, `${pl.name}: ${nameOf(g, u)} ${s.then === 'play' ? 'enters play' : s.then === 'top' ? 'goes on top of the deck' : s.then === 'shuffle' ? 'is shuffled into the deck' : 'goes to their hand'}.`, p)
+			log(g, `${pl.name}: ${nameOf(g, u)} ${s.then === 'play' ? 'enters play' : s.then === 'top' ? 'goes on top of the deck' : s.then === 'shuffle' ? 'is shuffled into the deck' : s.then === 'under' ? `is attached to ${srcName}` : 'goes to their hand'}.`, p)
 			ctx.did = true
 			return next()
 		}
@@ -5040,7 +5098,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			moveTo(g, mine.uid, 'removed', { host: src })
 			moveTo(g, under.uid, 'play', { host: hosts.length > 1 ? j.pick : hosts[0] })
 			under.ctrl = p
-			under.ctr = parse(face(under)).uses ?? 0
+			under.ctr = countersOn(face(under))
 			log(g, `${nameOf(g, under.uid)} enters play; ${nameOf(g, mine.uid)} goes facedown under ${srcName}.`, p)
 			entered(g, under.uid)
 			return next()
@@ -5156,10 +5214,17 @@ function payTolls(g: Game, p: number, ts: { src: number; cost: Cost }[]) {
 	for (const t of ts) g.jobs.push({ k: 'steps', cost: true, steps: charge([t.cost]), ctx: { area: g.players[p].area, player: p, src: t.src }, i: 0 })
 }
 /** Why a card can't be played right now (null = it can). free: something else pays its printed cost. */
+/** Cards lying faceup on something of yours that lets you play them "as if they were in your hand" (Hawkeye's Quiver). */
+export function asIfInHand(g: Game, p: number): number[] {
+	return Object.values(g.insts)
+		.filter((x) => x.zone === 'removed' && x.owner === p && x.host !== undefined && g.insts[x.host]?.zone === 'play' && g.insts[x.host].ctrl === p && /may play .+? attached to this card as if they were in your hand/i.test(C(g, x.host).x ?? ''))
+		.map((x) => x.uid)
+}
+
 export function playProblem(g: Game, p: number, uid: number, free = false): string | null {
 	const pl = g.players[p]
 	const i = g.insts[uid]
-	if (!i || !pl.hand.includes(uid)) return 'not in your hand'
+	if (!i || (!pl.hand.includes(uid) && !asIfInHand(g, p).includes(uid))) return 'not in your hand'
 	const c = face(i)
 	if (c.t === 'resource') return 'resource cards are only used to pay for other cards'
 	const pr = parse(c, card(pl.alter).n)
@@ -5326,7 +5391,7 @@ export function apply(g0: Game, it: Intent): Game {
 				moveTo(g, it.uid, 'play')
 				i.ctrl = p
 				layScheme(g, i)
-				if (pr.uses) i.ctr = pr.uses
+				i.ctr = countersOn(c) || i.ctr
 				if (pr.attach) {
 					const opts = attachTargets(g, p, pr.attach, it.uid)
 					const host = it.target !== undefined && opts.includes(it.target) ? it.target : opts.length === 1 ? opts[0] : undefined

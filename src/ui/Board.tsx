@@ -29,6 +29,7 @@ import {
 	minions,
 	nameOf,
 	playArea,
+	asIfInHand,
 	playProblem,
 	forcedLeft,
 	sides,
@@ -266,11 +267,13 @@ export function Board({
 			window.removeEventListener('touchmove', noScroll)
 		}
 	}
+	/** your hand, then what you can play "as if it were in your hand" (Hawkeye's Quiver) */
+	const hand = [...pl.hand, ...asIfInHand(g, me)]
 	const drop = (uid: number, cx: number, cy: number) => {
 		const { target, onTable } = dropAt(cx, cy)
 		const x = g.insts[uid]
 		if (!x) return
-		if (pl.hand.includes(uid)) {
+		if (hand.includes(uid)) {
 			if (!onTable) return
 			const why = playProblem(g, me, uid)
 			if (why) return setErr(why)
@@ -617,9 +620,9 @@ export function Board({
 					Your hand · {pl.hand.length}
 					{myTurn ? ' · glowing cards can be played' : ''}
 				</Caption>
-				<div className="hand" data-anchor="hand" style={{ ['--n' as string]: Math.max(1, pl.hand.length) }}>
-					{pl.hand.map((u, k) => {
-						const n = pl.hand.length
+				<div className="hand" data-anchor="hand" style={{ ['--n' as string]: Math.max(1, hand.length) }}>
+					{hand.map((u, k) => {
+						const n = hand.length
 						const mid = (n - 1) / 2
 						const rot = (k - mid) * Math.min(portrait ? 2.5 : 4, 22 / Math.max(1, n))
 						const lift = Math.abs(k - mid) * Math.abs(k - mid) * 1.2
@@ -633,10 +636,11 @@ export function Board({
 							>
 								<CardImg code={g.insts[u].code} />
 								{(card(g.insts[u].code).res?.length ?? 0) > 0 && <span className="res-count">{card(g.insts[u].code).res!.length}</span>}
+								{g.insts[u].zone !== 'hand' && <span className="from-tag">{nameOf(g, g.insts[u].host!)}</span>}
 							</div>
 						)
 					})}
-					{!pl.hand.length && <div className="empty">No cards in hand</div>}
+					{!hand.length && <div className="empty">No cards in hand</div>}
 				</div>
 			</section>
 		</div>
@@ -915,8 +919,8 @@ export function Board({
 				{!myTurn && !head && g.phase === 'player' && <span className="hint">{g.players[g.active].name} is taking their turn…</span>}
 			</div>
 			<div className="hand fan" data-anchor="hand">
-				{pl.hand.map((u, k) => {
-					const n = pl.hand.length
+				{hand.map((u, k) => {
+					const n = hand.length
 					const mid = (n - 1) / 2
 					return (
 						<div
@@ -928,10 +932,11 @@ export function Board({
 						>
 							<CardImg code={g.insts[u].code} />
 							{(card(g.insts[u].code).res?.length ?? 0) > 0 && <span className="res-count">{card(g.insts[u].code).res!.length}</span>}
+								{g.insts[u].zone !== 'hand' && <span className="from-tag">{nameOf(g, g.insts[u].host!)}</span>}
 						</div>
 					)
 				})}
-				{!pl.hand.length && <span className="quiet">no cards in hand</span>}
+				{!hand.length && <span className="quiet">no cards in hand</span>}
 			</div>
 		</section>
 	)
@@ -1354,7 +1359,7 @@ function Viewer({
 	const c = card(x.code)
 	const pl = g.players[me]
 	const [tools, setTools] = useState(false)
-	const inHand = pl.hand.includes(uid)
+	const inHand = pl.hand.includes(uid) || asIfInHand(g, me).includes(uid)
 	const why = inHand ? playProblem(g, me, uid) : null
 	const acts = useMemo(() => (canControl ? actionsFor(g, me, uid) : []), [g, me, uid, canControl])
 	const pr = parse(c)

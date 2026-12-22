@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**31 of 209 jobs done. 2221 of 4187 cards (53%) need nothing more.**
+**35 of 209 jobs done. 2260 of 4187 cards (54%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (12/71)
+## 2. Heroes (16/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -58,12 +58,12 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-doctor_strange** ~~Doctor Strange (Stephen Strange)~~
 - [x] **H-captain_marvel** ~~Captain Marvel (Carol Danvers)~~
 - [x] **H-spider_man_morales** ~~Spider-Man (Miles Morales)~~
-- [ ] **H-hawkeye** Hawkeye (Clint Barton) · 7
+- [x] **H-hawkeye** ~~Hawkeye (Clint Barton)~~
 - [ ] **H-scw** Scarlet Witch (Wanda Maximoff) · 17
-- [ ] **H-vnm** Venom (Flash Thompson) · 8
-- [ ] **H-groot** Groot (Groot) · 3
-- [ ] **H-rocket** Rocket Raccoon (Rocket Raccoon) · 7
-- [ ] **H-stld** Star-Lord (Peter Quill) · 8
+- [x] **H-vnm** ~~Venom (Flash Thompson)~~
+- [x] **H-groot** ~~Groot (Groot)~~
+- [x] **H-rocket** ~~Rocket Raccoon (Rocket Raccoon)~~
+- [ ] **H-stld** Star-Lord (Peter Quill) · 6
 - [ ] **H-gam** Gamora (Gamora) · 6
 - [ ] **H-drax** Drax (Drax) · 2
 - [ ] **H-storm** Storm (Ororo Munroe) · 15
@@ -73,14 +73,14 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-daredevil** Daredevil (Matt Murdock) · 14
 - [ ] **H-vision** Vision (Vision) · 10
 - [ ] **H-falcon** Falcon (Sam Wilson) · 18
-- [ ] **H-winter_soldier** Winter Soldier (Bucky Barnes) · 4
+- [ ] **H-winter_soldier** Winter Soldier (Bucky Barnes) · 3
 - [ ] **H-ms_marvel** Ms. Marvel (Kamala Khan) · 10
 - [ ] **H-she_hulk** She-Hulk (Jennifer Walters) · 3
 - [ ] **H-nick_fury** Nick Fury (Nick Fury) · 23
 - [ ] **H-gambit** Gambit (Remy LeBeau) · 8
-- [ ] **H-rogue** Rogue (Anna Marie) · 11
+- [ ] **H-rogue** Rogue (Anna Marie) · 10
 - [ ] **H-magneto** Magneto (Erik Lehnsherr) · 10
-- [ ] **H-nightcrawler** Nightcrawler (Kurt Wagner) · 14
+- [ ] **H-nightcrawler** Nightcrawler (Kurt Wagner) · 13
 - [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 9
 - [ ] **H-wsp** Wasp (Nadia Van Dyne) · 8
 - [ ] **H-qsv** Quicksilver (Pietro Maximoff) · 6
@@ -89,14 +89,14 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-warm** War Machine (James Rhodes) · 4
 - [ ] **H-iceman** Iceman (Bobby Drake) · 14
 - [ ] **H-colossus** Colossus (Piotr Rasputin) · 9
-- [ ] **H-cable** Cable (Nathan Summers) · 14
+- [ ] **H-cable** Cable (Nathan Summers) · 12
 - [ ] **H-psylocke** Psylocke (Betsy Braddock) · 18
 - [ ] **H-jubilee** Jubilee (Jubilation Lee) · 5
 - [ ] **H-x23** X-23 (Laura Kinney) · 13
 - [ ] **H-shadowcat** Shadowcat (Kitty Pryde) · 14
 - [ ] **H-angel** Angel (Warren Worthington III) · 10
-- [ ] **H-elektra** Elektra (Elektra Natchios) · 22
-- [ ] **H-luke_cage** Luke Cage (Luke Cage) · 14
+- [ ] **H-elektra** Elektra (Elektra Natchios) · 21
+- [ ] **H-luke_cage** Luke Cage (Luke Cage) · 13
 - [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 20
 - [ ] **H-iron_fist** Iron Fist (Danny Rand) · 16
 - [ ] **H-warlock** Adam Warlock (Adam Warlock) · 8
@@ -105,13 +105,13 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-black_panther_shuri** Black Panther (Shuri) · 11
 - [ ] **H-silk** Silk (Cindy Moon) · 28
 - [ ] **H-ironheart** Ironheart (Riri Williams) · 13
-- [ ] **H-hercules** Hercules (Hercules) · 18
+- [ ] **H-hercules** Hercules (Hercules) · 17
 - [ ] **H-bishop** Bishop (Lucas Bishop) · 7
 - [ ] **H-domino** Domino (Neena Thurman) · 16
 - [ ] **H-magik** Magik (Illyana Rasputin) · 11
 - [ ] **H-spectrum** Spectrum (Monica Rambeau) · 22
 - [ ] **H-maria_hill** Maria Hill (Maria Hill) · 24
-- [ ] **H-tigra** Tigra (Greer Nelson) · 10
+- [ ] **H-tigra** Tigra (Greer Nelson) · 9
 - [ ] **H-hulkling** Hulkling (Teddy Altman) · 9
 - [ ] **H-wonder_man** Wonder Man (Simon Williams) · 21
 - [ ] **H-echo** Echo (Maya Lopez) · 13
@@ -124,22 +124,22 @@ The cards any hero can put in a deck.
 
 - [ ] **A-aggression-a-c** Aggression A-C · 15
 - [ ] **A-aggression-d-h** Aggression D-H · 10
-- [ ] **A-aggression-i-p** Aggression I-P · 11
-- [ ] **A-aggression-q-s** Aggression Q-S · 7
+- [ ] **A-aggression-i-p** Aggression I-P · 10
+- [ ] **A-aggression-q-s** Aggression Q-S · 6
 - [ ] **A-aggression-t-z** Aggression T-Z · 7
 - [ ] **A-justice-a-c** Justice A-C · 11
-- [ ] **A-justice-d-h** Justice D-H · 19
+- [ ] **A-justice-d-h** Justice D-H · 18
 - [ ] **A-justice-i-p** Justice I-P · 17
 - [ ] **A-justice-q-s** Justice Q-S · 16
 - [ ] **A-justice-t-z** Justice T-Z · 7
 - [ ] **A-leadership-a-c** Leadership A-C · 18
-- [ ] **A-leadership-d-h** Leadership D-H · 13
-- [ ] **A-leadership-i-p** Leadership I-P · 28
+- [ ] **A-leadership-d-h** Leadership D-H · 12
+- [ ] **A-leadership-i-p** Leadership I-P · 27
 - [ ] **A-leadership-q-s** Leadership Q-S · 21
-- [ ] **A-leadership-t-z** Leadership T-Z · 13
+- [ ] **A-leadership-t-z** Leadership T-Z · 14
 - [ ] **A-protection-a-c** Protection A-C · 5
 - [ ] **A-protection-d-h** Protection D-H · 5
-- [ ] **A-protection-i-p** Protection I-P · 28
+- [ ] **A-protection-i-p** Protection I-P · 26
 - [ ] **A-protection-q-s** Protection Q-S · 9
 - [ ] **A-protection-t-z** Protection T-Z · 6
 - [ ] **A-basic-a-c** Basic A-C · 23
@@ -171,10 +171,10 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-escape_the_museum** The Missing Milano (The Galaxy's Most Wanted) · 8
 - [ ] **S-nebula** The Art of Evasion (The Galaxy's Most Wanted) · 11
 - [ ] **S-ronan** Interception Imminent (The Galaxy's Most Wanted) · 5
-- [ ] **S-ebony_maw** Attack on Knowhere (The Mad Titan's Shadow) · 15
+- [ ] **S-ebony_maw** Attack on Knowhere (The Mad Titan's Shadow) · 11
 - [ ] **S-tower_defense** Under Siege (The Mad Titan's Shadow) · 18
 - [ ] **S-thanos** The Infinity Stones (The Mad Titan's Shadow) · 15
-- [ ] **S-hela** Odin's Torment (The Mad Titan's Shadow) · 18
+- [ ] **S-hela** Odin's Torment (The Mad Titan's Shadow) · 17
 - [ ] **S-loki** All Hail King Loki (The Mad Titan's Shadow) · 55
 - [ ] **S-the_hood** Making Connections (The Hood) · 12
 - [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 19
@@ -205,7 +205,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-thunderbolts** Apprehending Rogue Agents (Agents of S.H.I.E.L.D.) · 22
 - [ ] **S-baron_zemo** Zemo's Manipulations (Agents of S.H.I.E.L.D.) · 63
 - [ ] **S-god_of_lies** Mischief and Mayhem (Trickster Takeover) · 74
-- [ ] **S-kingpin** The King's Gambit (Fear No Evil) · 26
+- [ ] **S-kingpin** The King's Gambit (Fear No Evil) · 25
 - [ ] **S-iron_man_leader** Iron Man (Registration) (Civil War) · 9
 - [ ] **S-captain_marvel_leader** Captain Marvel (Registration) (Civil War) · 10
 - [ ] **S-captain_america_leader** Captain America (Resistance) (Civil War) · 9
@@ -225,7 +225,7 @@ By the box they came in.
 - [ ] **M-gmw** The Galaxy's Most Wanted · 38
 - [ ] **M-mts** The Mad Titan's Shadow · 21
 - [ ] **M-hood** The Hood · 31
-- [ ] **M-sm** Sinister Motives · 57
+- [ ] **M-sm** Sinister Motives · 56
 - [ ] **M-nova** Nova · 5
 - [ ] **M-ironheart** Ironheart · 4
 - [ ] **M-spiderham** Spider-Ham · 2
@@ -237,16 +237,16 @@ By the box they came in.
 - [ ] **M-rogue** Rogue · 4
 - [ ] **M-mojo** Mojo Mania · 37
 - [ ] **M-next_evol** NeXt Evolution · 35
-- [ ] **M-deadpool** Deadpool · 7
-- [ ] **M-aoa** Age of Apocalypse · 87
+- [ ] **M-deadpool** Deadpool · 6
+- [ ] **M-aoa** Age of Apocalypse · 86
 - [ ] **M-iceman** Iceman · 3
 - [ ] **M-jubilee** Jubilee · 5
 - [ ] **M-ncrawler** Nightcrawler · 4
 - [ ] **M-magneto** Magneto · 3
-- [ ] **M-aos** Agents of S.H.I.E.L.D. · 61
-- [ ] **M-bp** Black Panther · 4
+- [ ] **M-aos** Agents of S.H.I.E.L.D. · 58
+- [ ] **M-bp** Black Panther · 3
 - [ ] **M-silk** Silk · 5
-- [ ] **M-falcon** Falcon · 8
+- [ ] **M-falcon** Falcon · 6
 - [ ] **M-winter** Winter Soldier · 6
 - [ ] **M-tt** Trickster Takeover · 8
 - [ ] **M-cw** Civil War · 75
