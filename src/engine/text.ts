@@ -34,6 +34,7 @@ export type Who =
 	| 'mostScheme'
 	| 'eachUpgrade' // each upgrade you control
 	| 'anyFriendly' // any player's identity or ally
+	| 'anyone' // any character, friend or foe
 	| 'statused' // a character with a status card
 
 export type Step =
@@ -100,7 +101,18 @@ export type Step =
 	| { k: 'addMilled'; res?: 'energy' | 'mental' | 'physical' | 'wild' }
 	| { k: 'clearStatus'; who: Who; s?: 'stun' | 'conf' | 'tough'; all?: true }
 	| { k: 'discardEnvTrait'; trait: string }
-	| { k: 'encMill'; n: number; until?: string }
+	| { k: 'encMill'; n: Num; until?: string }
+	/** its boost icons are about to be counted / count the top card's instead / count n more or fewer */
+	| { k: 'countThat' }
+	| { k: 'recount' }
+	| { k: 'icons'; n: number }
+	/** if n or more boost icons were discarded; for each card discarded, the row with its number of boost icons (the last row: or more) */
+	| { k: 'ifBoosts'; n: number; steps: Step[] }
+	| { k: 'byBoosts'; rows: { n: number; more?: true; steps: Step[] }[] }
+	/** play a card from your hand for free; "that card" is the one played */
+	| { k: 'playFree' }
+	/** this enemy (not the villain) activates against you */
+	| { k: 'foeActivates'; name: string }
 	| { k: 'deckMill'; n: number; each: boolean }
 	| { k: 'discardHand'; n: number | 'half'; random: boolean; each: boolean }
 	| { k: 'shield' }
@@ -120,7 +132,7 @@ export type Step =
 	| { k: 'enemyAttacks'; who: Who }
 	| { k: 'thatCard'; then: 'reveal' | 'play' | 'engage' | 'engageFirst' | 'hand' }
 	| { k: 'discardAfterAttack' }
-	| { k: 'lookTop'; n: number }
+	| { k: 'lookTop'; n: number; rest?: 'bottom' }
 	| { k: 'manualLook'; n: number }
 	| { k: 'traitAttack'; trait: string; mine: boolean }
 	| { k: 'choosePlayer'; ready?: true }
@@ -528,6 +540,21 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	}
 	if (names[0] !== '\u0000' && (m = s.match(/^heal (\d+) damage$/i))) return [{ k: 'heal', n: Number(m[1]), who: 'hero' }]
 	if (/^play that event, ignoring its resource cost$/i.test(s)) return [{ k: 'playThat' }]
+	if (/^play a card from your hand, ignoring its resource cost$/i.test(s)) return [{ k: 'playFree' }]
+	if ((m = s.match(/^discard cards from the top of the encounter deck equal to (that card's printed resource cost|the number of boost icons on that card)$/i)))
+		return /boost/i.test(m[1]) ? [{ k: 'countThat' }, { k: 'encMill', n: { expr: m[1] } }] : [{ k: 'encMill', n: { expr: m[1] } }]
+	if ((m = s.match(/^for each star icon ?(?:\(\[star\]\) )?in the boost area discarded this way, place (\d+) threat on the main scheme$/i))) return [{ k: 'threat', n: { expr: 'milled:star', mul: Number(m[1]) }, on: 'main' }]
+	if ((m = s.match(/^if (\d+) or more boost icons were discarded this way, (.+)$/i))) {
+		const st = sentence(m[2], names, villainNames)
+		if (st) return [{ k: 'ifBoosts', n: Number(m[1]), steps: st }]
+	}
+	// Hex Bolt: its list is put on one line by parse()
+	if ((m = s.match(/^for each card discarded this way that has boost icons equal to: (.+)$/i))) {
+		const rows = m[1].split(/\s*;\s*/).map((r) => r.match(/^(\d+)(\+?), (.+)$/)).map((r) => r && { n: Number(r[1]), ...(r[2] ? { more: true as const } : {}), steps: sentence(r[3], names, villainNames) })
+		if (rows.every((r) => r?.steps)) return [{ k: 'byBoosts', rows: rows as { n: number; more?: true; steps: Step[] }[] }]
+	}
+	if (/^place a status card on a character$/i.test(s))
+		return [{ k: 'choose', options: ([['Stun a character', 'stun'], ['Confuse a character', 'conf'], ['Give a character a tough status card', 'tough']] as const).map(([label, st]) => ({ label, steps: [{ k: 'status', s: st, who: 'anyone' }] })) }]
 	if ((m = s.match(/^if this attack defeats an enemy, you may take (\d+) damage to repeat this ability$/i))) return [{ k: 'powerEnd', if: 'killed', steps: [{ k: 'again', hurt: Number(m[1]) }] }]
 	if ((m = s.match(/^until the end of the phase, while (.+?) or (.+?) is making a basic attack against that enemy, they get \+(\d+) ATK for that attack$/i))) return [{ k: 'prey', by: [m[1], m[2]].map((x) => x.toLowerCase()), n: Number(m[3]) }]
 	if ((m = s.match(/^discard each stunned and confused status card from (.+)$/i)) && whoOf(m[1], names)) return (['stun', 'conf'] as const).map((k) => ({ k: 'clearStatus', who: whoOf(m![1], names)!, s: k, all: true }))
@@ -863,10 +890,11 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^give (that villain|this enemy|that enemy|the villain|him|her|this minion) (?:a|another) tough status card$/i)))
 		return [{ k: 'status', s: 'tough', who: /villain/i.test(m[1]) ? 'villain' : /that/i.test(m[1]) ? 'that' : 'thisCard' }]
 	if ((m = s.match(/^deal (\d+) damage to that (hero|character|enemy|minion|ally)$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'that' }]
-	if (/^you may flip to your alter-ego form$/i.test(s)) return [{ k: 'choose', options: [{ label: 'Flip to alter-ego', steps: [{ k: 'flip' }] }, { label: 'No', steps: [] }] }]
+	// only a question while you are in hero form
+	if (/^you may flip to (?:your )?alter-ego form$/i.test(s)) return [{ k: 'branch', mode: 'form', rows: [{ cond: 'hero form', steps: [{ k: 'choose', options: [{ label: 'Flip to alter-ego', steps: [{ k: 'flip' }] }, { label: 'No', steps: [] }] }] }] }]
 	if (/^(?:that attack does not get a boost card|do not give it a boost card for this activation)$/i.test(s)) return [{ k: 'extraBoost', n: -1 }]
 	if (/^give (?:this enemy|him|her|it) another boost card$/i.test(s)) return [{ k: 'extraBoost', n: 1 }]
-	if ((m = s.match(/^deal yourself (\d+|an?) facedown encounter cards?$/i)))
+	if ((m = s.match(/^deal yourself (\d+|an?) (?:facedown )?encounter cards?$/i)))
 		return Array.from({ length: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 }, () => ({ k: 'dealEncounter', each: false }) as Step)
 	if ((m = s.match(/^deal damage to an enemy equal to your (ATK|THW)$/i))) return [{ k: 'dmg', n: 'X', to: 'enemy' }]
 	if ((m = s.match(/^remove (\d+) threat from among schemes in play$/i))) return [{ k: 'thwart', n: Number(m[1]), from: 'scheme' }]
@@ -1025,6 +1053,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	const vn = ['the villain', 'the enemy leader', 'your leader', ...villainNames.map((v) => v.toLowerCase())]
 	if ((m = s.match(/^(.+?) (attacks|schemes|activates)(?: against)?(?: you)?$/i)) && vn.includes(m[1].toLowerCase()))
 		return [{ k: 'activate', mode: m[2].toLowerCase() === 'attacks' ? 'attack' : m[2].toLowerCase() === 'schemes' ? 'scheme' : 'activate' }]
+	if ((m = s.match(/^(.+?) activates against you$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'foeActivates', name: m[1].toLowerCase() }]
 	if (/^the villain and each minion engaged with you attacks? you$/i.test(s)) return [{ k: 'activate', mode: 'attack', minions: true }]
 	if ((m = s.match(/^discard (\d+|a) cards? at random from (your|each player's) hand$/i)))
 		return [{ k: 'discardRandom', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1, each: m[2].toLowerCase() !== 'your' }]
@@ -1073,7 +1102,6 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^resolve this card's "?when revealed"? ability$/i.test(s)) return [{ k: 'resolveRevealed' }]
 	if (/^discard this (obligation|card|upgrade|support|attachment)$/i.test(s)) return [{ k: 'discardSelf' }]
 	if ((m = s.match(/^remove (.+?) from the game$/i)) && (/^this card$/i.test(m[1]) || whoOf(m[1], names) === 'thisCard')) return [{ k: 'removeSelf' }]
-	if (/^you may flip to alter-ego form$/i.test(s)) return []
 	if (/^shuffle your deck$/i.test(s) || /^shuffle the encounter deck$/i.test(s)) return []
 	if ((m = s.match(/^return (.+?) to your hand$/i)) && whoOf(m[1], names) === 'thisCard') return [{ k: 'returnHand' }]
 	if ((m = s.match(/^discard (.+)$/i)) && (whoOf(m[1], names) === 'thisCard' || /^(this card|this upgrade|this support)$/i.test(m[1]))) return [{ k: 'discardSelf' }]
@@ -1325,6 +1353,10 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 			out[out.length - 1] = { k: 'drawTopIf', what: m2[1] }
 			continue
 		}
+		if (!st && /^add (?:one|1) of (?:those|them) to your hand and place the rest on the bottom of your deck in any order/i.test(p) && prev?.k === 'manualLook') {
+			out[out.length - 1] = { k: 'lookTop', n: (prev as { n: number }).n, rest: 'bottom' }
+			continue
+		}
 		if (!st && /^add (\d+|one|1) (?:of them )?to your hand and discard the (?:others|rest)/i.test(p) && prev?.k === 'manualLook') {
 			out[out.length - 1] = { k: 'lookTop', n: (prev as { n: number }).n }
 			continue
@@ -1385,7 +1417,7 @@ function windowOf(trigger: string): Window | undefined {
 }
 
 /** what happens to a card: played, entering play, engaging, revealed, spent, dealt, discarded from a deck, counters, attached, readied… */
-export type CardMoment = 'enters' | 'played' | 'playingAny' | 'engages' | 'revealing' | 'revealed' | 'inHand' | 'spent' | 'dealing' | 'dealtTo' | 'milled' | 'countUp' | 'countOut' | 'accel' | 'attachedTo' | 'readying' | 'readied' | 'encReset' | 'deckReset' | 'abUsed' | 'surging'
+export type CardMoment = 'enters' | 'played' | 'playingAny' | 'engages' | 'revealing' | 'revealed' | 'inHand' | 'spent' | 'dealing' | 'dealtTo' | 'milled' | 'countUp' | 'countOut' | 'accel' | 'attachedTo' | 'readying' | 'readied' | 'encReset' | 'deckReset' | 'abUsed' | 'surging' | 'counting'
 /** A moment in the game that triggers an ability; the engine's emit() announces the same ones. */
 export interface Moment {
 	on: 'villainPhaseBegins' | 'recovering' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'boosting' | 'boosted' | 'hurting' | 'hurt' | 'statusing' | 'statusOn' | 'toughOff' | 'threatening' | 'threatened' | 'lifted' | 'completing' | CardMoment
@@ -1990,6 +2022,7 @@ function cardMoment(c: CardData, ab: Ability, t0: string): Moment | null {
 	}
 	if (/^when the surge keyword on an encounter card would be resolved$/.test(t)) return { on: 'surging', ...you }
 	if (/^after a player is dealt an? (facedown )?encounter card$/.test(t)) return { on: 'dealtTo' }
+	if (/^when boost icons on an encounter card (?:would be|are) counted$/.test(t)) return { on: 'counting' }
 	if (/^when a player would be dealt an encounter card$/.test(t)) return { on: 'dealing' }
 	// your hand and deck
 	if ((m = t.match(/^after (.+) enters your hand$/)) && mine(m[1])) return { on: 'inHand', self: true }
@@ -2021,7 +2054,7 @@ function cardMoment(c: CardData, ab: Ability, t0: string): Moment | null {
 	if (/^after you resolve an ability on your identity or an identity-specific card$/.test(t)) return { on: 'abUsed', kit: true, ...you }
 	return null
 }
-const CARD_MOMENTS = new Set(['enters', 'played', 'playingAny', 'engages', 'revealing', 'revealed', 'inHand', 'spent', 'dealing', 'dealtTo', 'milled', 'countUp', 'countOut', 'accel', 'attachedTo', 'readying', 'readied', 'encReset', 'deckReset', 'abUsed', 'surging'])
+const CARD_MOMENTS = new Set(['enters', 'played', 'playingAny', 'engages', 'revealing', 'revealed', 'inHand', 'spent', 'dealing', 'dealtTo', 'milled', 'countUp', 'countOut', 'accel', 'attachedTo', 'readying', 'readied', 'counting', 'encReset', 'deckReset', 'abUsed', 'surging'])
 export const isCardMoment = (on: string): on is CardMoment => CARD_MOMENTS.has(on)
 function cardBody(c: CardData, m: Moment, body: string): string {
 	const D = (...s: Step[]) => s.map((x) => `⟪do ${JSON.stringify(x)}⟫`).join('. ')
@@ -2037,6 +2070,10 @@ function cardBody(c: CardData, m: Moment, body: string): string {
 	b = b
 		.replace(/take 1 damage for each icon \([^)]*\) in that card's boost area/i, D({ k: 'dmg', n: { expr: "the number of icons in that card's boost area" }, to: 'hero' }))
 		.replace(/^take 1 damage for each card discarded by it/i, (w) => D({ k: 'manual', text: `${w}.` }))
+	if (m.on === 'counting')
+		b = b
+			.replace(/discard the top card of the encounter deck and count the number of boost icons on that card instead/i, D({ k: 'recount' }))
+			.replace(/increase or decrease the number of boost icons on that card by 1 for this count/i, D({ k: 'choose', options: [{ label: '1 boost icon fewer', steps: [{ k: 'icons', n: -1 }] }, { label: '1 boost icon more', steps: [{ k: 'icons', n: 1 }] }] }))
 	if (m.on === 'playingAny') b = b.replace(/cancel (?:its effects|the effects of that event)(?: and discard it)?/i, D({ k: 'cancelPlay' })).replace(/⟫ and d/i, '⟫. D')
 	if (m.on === 'milled' && m.self) b = b.replace(/shuffle it back into your deck/i, D({ k: 'thatTo', to: 'deckShuffle' })).replace(/put (?:him|her|it) into play under your control/i, D({ k: 'putThat' })).replace(/add it to your hand/i, D({ k: 'thatTo', to: 'hand' }))
 	if (m.on === 'played' || m.on === 'spent') b = b.replace(/return that event to your hand(?: from your discard pile| after resolving its effects)?/i, D({ k: 'thatTo', to: 'hand' }))
@@ -2253,6 +2290,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		.replace(/Alter_Ego/g, 'Alter-Ego')
 		// "<b>Hero Action</b> Deal yourself…": the colon is missing
 		.replace(/^(<b>(?:Hero |Alter-Ego )?(?:Action|Interrupt|Response|Resource)<\/b>) (?=[A-Z])/gm, '$1: ')
+		.replace(/(has boost icons equal to:)((?:\n- \d+\+?, .+)+)/i, (_w, q: string, l: string) => `${q} ${l.trim().split('\n').map((x) => x.replace(/^- |\.$/g, '')).join('; ')}.`)
 		// choices printed as plain lines
 		.replace(/(choose one) of the following:\n([^•]+)$/i, (_w, q: string, l: string) => `${q}:\n${l.split('\n').filter((x) => x.trim()).map((x) => `• ${x.trim()}`).join('\n')}`)
 		.replace(/<b>(Forced (?:Interrupt|Response))<\/b> (?=When|After)/g, '<b>$1</b>: ')

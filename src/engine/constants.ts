@@ -124,6 +124,8 @@ export type Rule =
 	| { k: 'raise'; n: number }
 	/** other players can't use player card abilities during your turn */
 	| { k: 'quiet' }
+	/** each encounter card has n more boost icons */
+	| { k: 'moreBoost'; n: number }
 	/** "Your hero's basic thwart power can only remove threat from the scheme with the most threat" */
 	| { k: 'thwartMost' }
 	/** "Reduce the damage X takes from each attack by 1": n, or your hero's DEF. foe / card / ranged: not when the attacker (or the attack card) has this trait, or the attack is ranged */
@@ -423,6 +425,7 @@ function readRule(s: string): Rule[] | null {
 	if ((m = t.match(/^spend this card only in (hero|alter-ego) form$/))) return [{ k: 'spendIn', form: m[1] === 'hero' ? 'hero' : 'alter' }]
 	if (/^this card does not count toward your hand size$/.test(t)) return [{ k: 'light' }]
 	if ((m = t.match(/^increase the target threat value of attached scheme by (\d+) for each acceleration token on it$/))) return [{ k: 'raise', n: Number(m[1]) }]
+	if ((m = t.match(/^increase the number of boost icons on each encounter card by (\d+)$/))) return [{ k: 'moreBoost', n: Number(m[1]) }]
 	if (/^other players cannot resolve player card abilities during your turn$/.test(t)) return [{ k: 'quiet' }]
 	if (/^(?:(?:this card|he|she|it) )?does not count against (?:your |the )?ally limit$/.test(t)) return [{ k: 'free' }]
 	if (/^this scheme does not count against the player side scheme limit$/.test(t)) return [{ k: 'freeScheme' }]

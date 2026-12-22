@@ -2139,9 +2139,11 @@ test('free for the right trait, Haywire, Radiation Exposure, secret counters, Ma
 })
 
 /** reveal an encounter card to the first player */
+/** obligations first ask "flip to alter-ego?": no, unless told */
+const noFlip = (a: Game, flip = false) => (a.queue[0]?.kind === 'choose' && (a.queue[0] as { options: string[] }).options[0] === 'Flip to alter-ego' ? answer(a, flip ? 0 : 1) : a)
 const turnUp = (g: Game, code: string) => {
 	const uid = put(g, code, 'side', -1)
-	return { uid, g: resolveSteps(g, [{ k: 'revealThis' }], { area: 0, player: 0, src: uid }) }
+	return { uid, g: noFlip(resolveSteps(g, [{ k: 'revealThis' }], { area: 0, player: 0, src: uid })) }
 }
 
 test('Spider-Man, Iron Man: what was discarded counts (types, resources); cards lie facedown under Highway Robbery', () => {
@@ -2582,7 +2584,7 @@ test('Doctor Strange: Seven Rings and Vapors of Valtorr', () => {
 	assert.equal(settle(strange('09035').cast()).players[0].special!.discard.length, 1)
 })
 
-const revealCard = (g: Game, uid: number) => resolveSteps(g, [{ k: 'thatCard', then: 'reveal' }], { area: 0, player: 0, src: g.areas[0].villain, that: uid })
+const revealCard = (g: Game, uid: number, flip = false) => noFlip(resolveSteps(g, [{ k: 'thatCard', then: 'reveal' }], { area: 0, player: 0, src: g.areas[0].villain, that: uid }), flip)
 /** a card on top of the encounter discard pile, to be revealed */
 const encCard = (g: Game, code: string) => {
 	const u = put(g, code, 'attached', -1)
@@ -2758,9 +2760,126 @@ test('Venom: Locked and Loaded finds a weapon, the Multi-Gun chooses, Struggle f
 	b = settle(answer(b, 0))
 	assert.equal(b.insts[v].dmg, 2)
 	const obl = encCard(g, '20023')
-	// first: "You may flip to your alter-ego form"
-	const c = settle(answer(answer(revealCard(g, obl), 1), 1))
+	const c = settle(answer(revealCard(g, obl), 1))
 	assert.equal(Object.values(c.insts).filter((x) => x.zone === 'engaged' && card(x.code).n === 'Enraged Symbiote' && x.ctrl === 0).length, 1)
-	const d = settle(answer(answer(revealCard(g, obl), 1), 0))
+	const d = settle(answer(revealCard(g, obl), 0))
 	assert.deepEqual([d.insts[me].ex, d.insts[me].dmg - g.insts[me].dmg], [true, 2])
+})
+
+/** these encounter cards on top of the deck, first one first */
+const stack = (g: Game, codes: string[]) => {
+	const us = codes.map((c) => encCard(g, c))
+	for (const u of us) g.insts[u].zone = 'encDeck'
+	g.areas[0].encDeck.unshift(...us)
+	return us
+}
+const BOOSTS = ['01186', '01101', '01102', '01151'] // 0, 1, 2 and 3 boost icons
+/** window prompts: use the named card, or say no */
+const useCard = (g: Game, name: string) => answer(g, (g.queue[0] as { options: { label: string }[] }).options.findIndex((o) => o.label.startsWith(name)))
+const atWindow = (g: Game) => g.queue[0]?.kind === 'window'
+
+test('Scarlet Witch: Chaos Control counts another card instead, once per phase; her Crest adds or takes away one', () => {
+	const { g, ids, me } = fight('scw', [], ['15009'])
+	stack(g, [BOOSTS[3], BOOSTS[1]])
+	const hurt = (x: Game) => settle(x).insts[me].dmg - g.insts[me].dmg
+	let a = resolveSteps(g, [{ k: 'activate', mode: 'attack' }], { area: 0, player: 0, src: me })
+	while (a.queue[0]?.kind === 'defend') a = answer(a, null)
+	const atk = stat(g, g.areas[0].villain, 'atk')
+	assert.ok(atWindow(a))
+	assert.match(a.queue[0].text, /Under Attack has 3/)
+	assert.equal(hurt(answer(a, null)), atk + 3)
+	const chaos = useCard(a, 'Scarlet Witch:')
+	assert.match(chaos.queue[0].text, /has 1/)
+	assert.equal(hurt(answer(chaos, null)), atk + 1)
+	const crest = answer(useCard(chaos, "Scarlet Witch's Crest"), 0)
+	assert.equal(hurt(crest), atk)
+	assert.equal(crest.insts[ids[0]].ex, true)
+	assert.equal(hurt(answer(useCard(chaos, "Scarlet Witch's Crest"), 1)), atk + 2)
+	// used this phase: not offered again
+	const again = resolveSteps(settle(crest), [{ k: 'activate', mode: 'attack' }], { area: 0, player: 0, src: me })
+	assert.equal(atWindow(again.queue[0]?.kind === 'defend' ? answer(again, null) : again), false)
+})
+
+test('Scarlet Witch: Hex Bolt does something for each card by its boost icons, Molecular Decay adds damage, The Next Evolution adds icons', () => {
+	const { g, ids, v, main } = fight('scw', ['15004', '01088', '01088', '15005', '01088', '01088'])
+	const used = (x: Game) => { for (const q of [0, 1]) x.insts[x.players[0].ident].used = [...(x.insts[x.players[0].ident].used ?? []), q]; return x }
+	used(g) // no Chaos Control here
+	g.insts[main].thr = 6
+	stack(g, [BOOSTS[0], BOOSTS[1], BOOSTS[3]])
+	const play = (x: Game, uid: number) => apply(x, { t: 'play', player: 0, uid, pay: [] })
+	let a = play(g, ids[0])
+	const seen: string[] = []
+	while (a.queue.length) {
+		const q = a.queue[0]
+		seen.push(q.text ?? '')
+		a = answer(a, q.kind === 'target' ? (q.options.includes(v) ? v : q.options[0]) : 0)
+	}
+	assert.equal(a.insts[v].dmg, 2, seen.join('|'))
+	assert.equal(a.insts[main].thr, 4)
+	assert.equal(a.insts[v].stun, 1)
+	const b = structuredClone(g)
+	stack(b, [BOOSTS[1], BOOSTS[2]])
+	assert.equal(settle(apply(b, { t: 'play', player: 0, uid: ids[3], pay: [], target: v })).insts[v].dmg, 8)
+	put(b, '15024', 'side', -1)
+	b.insts[Object.values(b.insts).at(-1)!.uid].thr = 3
+	assert.equal(settle(apply(b, { t: 'play', player: 0, uid: ids[3], pay: [], target: v })).insts[v].dmg, 10)
+})
+
+test('Scarlet Witch: Chaos Magic plays any card for free, then discards as many encounter cards as it costs', () => {
+	const { g, ids, v } = fight('scw', ['15003', '15002', '15005', '15009'])
+	g.players[0].pool = ''
+	const gone = (x: Game) => g.areas[0].encDeck.length - x.areas[0].encDeck.length
+	const a = apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] })
+	assert.equal(a.queue[0].kind, 'searchPick')
+	const ally = settle(answer(a, ids[1]))
+	assert.equal(ally.insts[ids[1]].zone, 'play')
+	assert.equal(ally.players[0].hand.length, 2)
+	assert.equal(gone(ally), 4)
+	stack(a, [BOOSTS[0], BOOSTS[0]])
+	const event = settle(answer(a, ids[2]))
+	assert.equal(event.insts[v].dmg, 5)
+	assert.equal(event.insts[ids[2]].zone, 'discard')
+	assert.equal(a.areas[0].encDeck.length - event.areas[0].encDeck.length, 5) // its own 2, then its cost
+})
+
+test('Scarlet Witch: Warp Reality cancels a revealed card and discards by its boost icons; Agatha Harkness finds a card', () => {
+	const { g, ids } = fight('scw', ['15006', '01088'])
+	const [top] = stack(g, [BOOSTS[2]])
+	let a = resolveSteps(g, [{ k: 'revealTop' }], { area: 0, player: 0, src: g.areas[0].villain })
+	assert.ok(atWindow(a))
+	a = useCard(a, 'Play Warp Reality')
+	assert.match(a.queue[0].text, /Counting boost icons/)
+	const b = settle(a)
+	assert.equal(b.insts[top].zone, 'encDiscard')
+	assert.equal(b.insts[ids[0]].zone, 'discard')
+	assert.equal(g.areas[0].encDeck.length - b.areas[0].encDeck.length, 3)
+	const h = fight('scw', [], ['15007'])
+	h.g.players[0].form = 'alter'
+	const [x, y, z] = h.g.players[0].deck
+	let c = apply(h.g, actionsFor(h.g, 0, h.ids[0]).find((q) => !q.why)!.intent)
+	c = answer(answer(c, y), z)
+	assert.ok(c.players[0].hand.includes(y))
+	assert.deepEqual(c.players[0].deck.slice(-2), [z, x])
+	assert.equal(c.queue.length, 0)
+})
+
+test("Scarlet Witch's obligation and nemesis: star icons are threat, Luminous strikes when 2 or more boost icons are discarded", () => {
+	const { g, me, main } = fight('scw')
+	g.insts[me].used = [0, 1]
+	const obl = encCard(g, '15023')
+	stack(g, ['01121', '01101', '01123', '01101', '01101'])
+	const a = settle(answer(revealCard(g, obl), 1))
+	assert.equal(a.insts[main].thr - g.insts[main].thr, 2)
+	assert.equal(a.players[0].form, 'hero')
+	const flipped = settle(answer(revealCard(g, obl, true), 0))
+	assert.deepEqual([flipped.players[0].form, flipped.insts[me].ex, flipped.insts[obl].zone], ['alter', true, 'removed'])
+	// nothing but cards with 1 or 3 boost icons: Luminous is found (the deck is shuffled), and only the second time she activates
+	for (const [code, strikes] of [[BOOSTS[1], false], [BOOSTS[3], true]] as const) {
+		const h = structuredClone(g)
+		h.areas[0].encDeck = []
+		stack(h, [code, code, code, code, code, code])
+		const b = settle(revealCard(h, encCard(h, '15027')))
+		assert.equal(Object.values(b.insts).filter((x) => x.zone === 'engaged' && x.code === '15025').length, 1)
+		assert.equal(b.insts[me].dmg > h.insts[me].dmg, strikes)
+	}
 })

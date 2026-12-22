@@ -78,6 +78,15 @@ const nval = (g: Game, n: NumV, area: number, x = 0, p = -1, src = -1, that?: nu
 					? (n.mul ?? 1) * evalExpr(g, area, p, src, that, n.expr, milled, paid)
 					: (n as { mul: number }).mul * countOf(g, area, p, (n as { count: string }).count, src, paid) * ((n as { per?: boolean }).per ? perHero(g, area) : 1)
 
+/** How many boost icons a card has, for the count going on. */
+const boostOf = (g: Game, u: number): number => g.insts[u].icons ?? (C(g, u).boost ?? 0) + table(g, g.insts[u].area).reduce((a, x) => a + rulesOn(g, x, 'moreBoost').reduce((b, r) => b + r.n, 0), 0)
+/** Announce that the boost icons on these cards are about to be counted, first card first. */
+function counting(g: Game, us: number[]): boolean {
+	for (const u of us) I(g, u).icons = undefined
+	return [...us].reverse().map((u) => tell(g, 'counting', u)).some(Boolean)
+}
+const COUNTS_BOOSTS = /milled:boost|boosts"|number of boost icons|boost icons on/i
+
 /** "your hero's ATK", "that card's printed cost", "the number of boost icons on that card", "the amount of threat on Bomb Scare" */
 export function evalExpr(g: Game, area: number, p: number, src: number, that: number | undefined, expr: string, milled: number[] = [], paid?: Ctx['paid']): number {
 	// "for each printed [energy] resource / card / boost icon discarded this way"
@@ -90,7 +99,8 @@ export function evalExpr(g: Game, area: number, p: number, src: number, that: nu
 		if (k === 'kinds') return new Set(milled.flatMap((u) => [...printedRes(g, u)])).size
 		if (k === 'types') return new Set(milled.map((u) => C(g, u).t)).size
 		if (k === 'treachery') return milled.filter((u) => C(g, u).t === 'treachery').length
-		if (k === 'boost') return milled.reduce((a, u) => a + (C(g, u).boost ?? 0), 0)
+		if (k === 'boost') return milled.reduce((a, u) => a + boostOf(g, u), 0)
+		if (k === 'star') return milled.filter((u) => has(C(g, u), 'boostS')).length
 		if (k === 'resource') return milled.reduce((a, u) => a + printedRes(g, u).length, 0)
 		return milled.reduce((a, u) => a + [...printedRes(g, u)].filter((r) => r === RES[k]).length, 0)
 	}
@@ -114,13 +124,13 @@ export function evalExpr(g: Game, area: number, p: number, src: number, that: nu
 		if ((m = e.match(/^(?:that|the attacking|the defending|the chosen|the attacked) (?:enemy|minion|character|ally|villain)'s (?:base |printed )?(atk|thw|def|sch|rec)$/))) return statOf(that, m[1])
 		if ((m = e.match(/^(?:the )?(?:printed )?(?:resource )?cost of (?:that|the discarded|this) card$/)) || (m = e.match(/^(?:that|its|the discarded|this) (?:card|event|ally|upgrade|support|minion)?'?s? ?(?:printed )?(?:resource )?cost$/)))
 			return that !== undefined && g.insts[that] ? (C(g, that).cost ?? 0) : 0
-		if (/^the number of boost icons\s+discarded this way$/.test(e) && milled.length) return milled.reduce((a, u) => a + (C(g, u).boost ?? 0), 0)
-		if (/^the number of boost icons (?:on (?:that|the discarded|this) card|discarded this way)$/.test(e)) return that !== undefined && g.insts[that] ? (C(g, that).boost ?? 0) : 0
+		if (/^the number of boost icons\s+discarded this way$/.test(e) && milled.length) return milled.reduce((a, u) => a + boostOf(g, u), 0)
+		if (/^the number of boost icons (?:on (?:that|the discarded|this) card|discarded this way)$/.test(e)) return that !== undefined && g.insts[that] ? boostOf(g, that) : 0
 		if (/^the number of (?:printed )?resources on (?:it|that card|the discarded card)$/.test(e)) return that !== undefined && g.insts[that] ? printedRes(g, that).length : 0
 		if ((m = e.match(/^the number of \[(energy|mental|physical)\] resources in your hand$/))) return (pl?.hand ?? []).reduce((a, u) => a + [...printedRes(g, u)].filter((r) => r === m![1][0]).length, 0)
-		if ((m = e.match(/^(\d+) more than the (?:number of )?boost icons on that card$/))) return Number(m[1]) + (that !== undefined && g.insts[that] ? (C(g, that).boost ?? 0) : 0)
-		if ((m = e.match(/^(\d+) more than the number of boost icons on the discarded encounter card$/))) return Number(m[1]) + milled.reduce((a, u) => a + (C(g, u).boost ?? 0), 0)
-		if (/^the number of icons in that card's boost area$/.test(e)) return that !== undefined && g.insts[that] ? (C(g, that).boost ?? 0) + (has(C(g, that), 'boostS') ? 1 : 0) : 0
+		if ((m = e.match(/^(\d+) more than the (?:number of )?boost icons on that card$/))) return Number(m[1]) + (that !== undefined && g.insts[that] ? boostOf(g, that) : 0)
+		if ((m = e.match(/^(\d+) more than the number of boost icons on the discarded encounter card$/))) return Number(m[1]) + milled.reduce((a, u) => a + boostOf(g, u), 0)
+		if (/^the number of icons in that card's boost area$/.test(e)) return that !== undefined && g.insts[that] ? boostOf(g, that) + (has(C(g, that), 'boostS') ? 1 : 0) : 0
 		if (/^(his|her|its) total atk$/.test(e)) return statOf(src, 'atk')
 		if (/^the number of cards in your hand$/.test(e)) return pl?.hand.length ?? 0
 		if (/^the (?:amount|number) of damage (?:on|dealt to) your (?:hero|identity)$/.test(e) || /^the amount of damage you have sustained$/.test(e)) return ident !== undefined ? g.insts[ident].dmg : 0
@@ -852,7 +862,10 @@ function drawEncounter(g: Game, area: number): number | null {
 		tell(g, 'encReset', undefined, { area })
 		log(g, 'The encounter deck is reshuffled: +1 acceleration on the main scheme.')
 	}
-	return ar.encDeck.shift() ?? null
+	const top = ar.encDeck.shift()
+	if (top === undefined) return null
+	I(g, top).icons = undefined
+	return top
 }
 
 function dealTo(g: Game, p: number) {
@@ -1495,7 +1508,11 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			if (emit(g, foeEv('boosting', b))) return false
 		}
 		const off = j.cancelBoost
-		j.peek = false
+		if (!off && !j.counted) {
+			j.counted = true
+			if (counting(g, [b])) return false
+		}
+		j.peek = j.counted = false
 		if (off === 'card') {
 			log(g, `${nameOf(g, b)} is discarded.`, j.target)
 			j.boosts = j.boosts.filter((x) => x !== b)
@@ -1504,7 +1521,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		}
 		j.turn = (j.turn ?? 0) + 1
 		const bc = C(g, b)
-		let boost = off ? 0 : (bc.boost ?? 0) + (j.perBoost ?? 0) + icons(g, j.area, 'amp') // amplify: each boost card gets 1 more
+		let boost = off ? 0 : boostOf(g, b) + (j.perBoost ?? 0) + icons(g, j.area, 'amp') // amplify: each boost card gets 1 more
 		emit(g, foeEv('boosted', b))
 		const ab = has(bc, 'boostS') && off !== 'both' ? P(g, b).abilities.find((a) => a.timing === 'boost') : undefined
 		for (const st of ab?.steps ?? []) {
@@ -1514,7 +1531,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 				for (let k = 0; k < st.n; k++) {
 					const nb = drawEncounter(g, j.area)
 					if (nb !== null) {
-						boost += C(g, nb).boost ?? 0
+						boost += boostOf(g, nb)
 						moveTo(g, nb, 'encDiscard')
 					}
 				}
@@ -2752,7 +2769,8 @@ function momentText(g: Game, ev: Ev): string {
 	if (ev.on === 'foeWould') return `${foe} is about to ${ev.foe}.`
 	if (ev.on === 'foeActs') return `${foe} ${ev.foe}s!`
 	if (ev.on === 'foeActed') return `${foe} ${ev.foe === 'attack' ? 'attacked' : 'schemed'}.`
-	if (ev.on === 'boosting' || ev.on === 'boosted') return `${foe}'s boost card: ${n} (+${g.insts[ev.card!] ? (C(g, ev.card!).boost ?? 0) : 0}).`
+	if (ev.on === 'boosting' || ev.on === 'boosted') return `${foe}'s boost card: ${n} (+${g.insts[ev.card!] ? boostOf(g, ev.card!) : 0}).`
+	if (ev.on === 'counting') return `Counting boost icons: ${n} has ${boostOf(g, ev.card!)}.`
 	if (ev.on === 'hurting') return `${n} is about to take ${ev.dealt} damage${foe ? ` from ${foe}` : ''}.`
 	if (ev.on === 'hurt') return `${n} took ${ev.dealt} damage${foe ? ` from ${foe}` : ''}.`
 	if (ev.on === 'threatening') return `${ev.placed} threat is about to be placed on ${n}.`
@@ -2777,7 +2795,7 @@ function momentText(g: Game, ev: Ev): string {
 	return MOMENT_TEXT[ev.on] ?? ''
 }
 /** Optional abilities that could hurt you, or that you do by hand, are always asked about. */
-const ASK_FIRST = new Set(['manual', 'thatTo', 'flip', 'flipSelf', 'discardSelf', 'removeSelf', 'otherwise', 'shuffleOwnDeck', 'discardHand', 'mill', 'search', 'removeSelf', 'setHp', 'returnHand', 'cancelDeal', 'cancel', 'noRecover'])
+const ASK_FIRST = new Set(['manual', 'thatTo', 'flip', 'flipSelf', 'discardSelf', 'removeSelf', 'otherwise', 'shuffleOwnDeck', 'discardHand', 'mill', 'search', 'removeSelf', 'setHp', 'returnHand', 'cancelDeal', 'cancel', 'noRecover', 'recount'])
 const askFirst = (s: Step) => ASK_FIRST.has(s.k) || (s.k === 'dmg' && ['thisCard', 'hero', 'character'].includes(s.to))
 
 /** Forced abilities first, then each player may use theirs, one at a time. */
@@ -3395,6 +3413,8 @@ function targetsFor(g: Game, who: Who, ctx: Ctx, attackTag = false): number[] {
 			return blocked() ? [] : [ar.main]
 		case 'side':
 			return sides(g, ctx.area).map((s) => s.uid)
+		case 'anyone':
+			return [...enemies(g, ctx.area), ...targetsFor(g, 'anyFriendly', ctx)]
 		case 'character':
 			return [g.players[p].ident, ...allies(g, p).map((a) => a.uid)]
 		case 'ally':
@@ -3488,6 +3508,7 @@ const WHO_TEXT: Partial<Record<Who, string>> = {
 	character: 'a friendly character',
 	ally: 'an ally',
 	anyFriendly: 'a friendly character',
+	anyone: 'any character',
 	statused: 'a character with a status card',
 }
 
@@ -4428,7 +4449,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'lookEnc': {
 			const top = g.areas[area].encDeck[0]
 			ctx.milled = top !== undefined ? [top] : []
-			if (top !== undefined) log(g, `${srcName}: the top encounter card is ${nameOf(g, top)} (${C(g, top).boost ?? 0} boost).`, p)
+			if (top !== undefined) log(g, `${srcName}: the top encounter card is ${nameOf(g, top)} (${boostOf(g, top)} boost).`, p)
 			return next()
 		}
 		case 'cancelAttack': {
@@ -4622,14 +4643,29 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return next()
 		case 'lookTop': {
 			const pl = g.players[p]
-			const top = pl.deck.slice(0, s.n)
+			const top = j.picks ?? pl.deck.slice(0, s.n)
 			if (!top.length) return next()
 			if (j.pick === undefined || !top.includes(j.pick)) {
 				if (top.length === 1) j.pick = top[0]
 				else {
-					ask(g, { who: p, kind: 'searchPick', options: top, text: `${srcName}: pick a card for your hand (the others are discarded).`, card: src })
+					ask(g, { who: p, kind: 'searchPick', options: top, text: j.picks ? `${srcName}: which card goes to the bottom of your deck first? (The last one ends up lowest.)` : `${srcName}: pick a card for your hand (the others ${s.rest === 'bottom' ? 'go to the bottom of your deck' : 'are discarded'}).`, card: src })
 					return false
 				}
+			}
+			if (s.rest === 'bottom') {
+				// the first pick goes to your hand, the others to the bottom, one after the other
+				if (!j.picks) {
+					j.picks = top.filter((u) => u !== j.pick)
+					moveTo(g, j.pick, 'hand')
+				} else {
+					moveTo(g, j.pick, 'deck')
+					pl.deck.push(pl.deck.shift()!)
+					j.picks = j.picks.filter((u) => u !== j.pick)
+				}
+				j.pick = undefined
+				if (j.picks.length) return false
+				j.picks = undefined
+				return next()
 			}
 			moveTo(g, j.pick, 'hand')
 			for (const u of top) if (u !== j.pick && pl.deck.includes(u)) moveTo(g, u, 'discard')
@@ -4703,7 +4739,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			let k = 0
 			let last: number | undefined
 			const out: number[] = []
-			while (k < s.n) {
+			const many = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
+			while (k < many) {
 				const u = drawEncounter(g, area)
 				if (u === null) break
 				moveTo(g, u, 'encDiscard')
@@ -4712,11 +4749,20 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				k++
 				if (s.until && (C(g, u).t === s.until.toLowerCase().replace(' ', '_') || (C(g, u).tr ?? '').toLowerCase().includes(s.until.toLowerCase().replace(/ card$/, '')))) break
 			}
+			// "that enemy" is still the one before the cards were discarded
+			if (ctx.foe === undefined && ctx.that !== undefined && IN_PLAY.includes(g.insts[ctx.that]?.zone)) ctx.foe = ctx.that
 			ctx.that = last
 			ctx.milled = out
 			ctx.did = k > 0
 			if (k) log(g, `${srcName}: ${k} encounter card${k > 1 ? 's' : ''} discarded${last !== undefined ? ` (last: ${nameOf(g, last)})` : ''}.`, p)
 			void ar
+			// somebody is going to count their boost icons: later in this effect, or in the effect this is the cost of
+			if (out.length && COUNTS_BOOSTS.test(JSON.stringify(g.jobs.flatMap((x) => (x === j ? j.steps.slice(j.i + 1) : 'steps' in x && 'ctx' in x && ctx.bill !== undefined && x.ctx.bill === ctx.bill ? x.steps ?? [] : []))))) {
+				const last = next()
+				counting(g, out)
+				if (last) g.jobs = g.jobs.filter((x) => x !== j)
+				return false
+			}
 			return next()
 		}
 		case 'deckMill': {
@@ -5013,6 +5059,63 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return stepCost(g, j, s.c, next)
 		case 'bringIn':
 			return next() // newGame() did it
+		case 'countThat': {
+			const u = ctx.that
+			const last = next()
+			if (u !== undefined && g.insts[u]) counting(g, [u])
+			return last
+		}
+		case 'recount': {
+			const u = drawEncounter(g, area)
+			if (u === null || ctx.that === undefined) return next()
+			moveTo(g, u, 'encDiscard')
+			I(g, ctx.that).icons = boostOf(g, u)
+			log(g, `${srcName}: ${nameOf(g, u)} is counted instead (${boostOf(g, u)} boost icons).`, p)
+			return next()
+		}
+		case 'icons':
+			if (ctx.that !== undefined) I(g, ctx.that).icons = Math.max(0, boostOf(g, ctx.that) + s.n)
+			return next()
+		case 'ifBoosts':
+			j.i++
+			if ((ctx.milled ?? []).reduce((a, u) => a + boostOf(g, u), 0) >= s.n) pushSteps(g, s.steps, ctx)
+			return false
+		case 'byBoosts': {
+			j.i++
+			for (const u of [...(ctx.milled ?? [])].reverse()) {
+				const n = boostOf(g, u)
+				const row = s.rows.find((r) => n === r.n || (r.more && n >= r.n))
+				if (row) pushSteps(g, row.steps, { ...ctx })
+			}
+			return false
+		}
+		case 'foeActivates': {
+			j.i++
+			for (const x of Object.values(g.insts)) if (x.area === area && x.zone === 'engaged' && nameOf(g, x.uid).toLowerCase() === s.name) g.jobs.push(activation(g, area, x.uid, p, g.players[p].form === 'hero' ? 'attack' : 'scheme'))
+			return false
+		}
+		case 'playFree': {
+			const opts = g.players[p].hand.filter((u) => !playProblem(g, p, u, true))
+			if (!opts.length) {
+				log(g, `${srcName}: no card to play.`, p)
+				ctx.that = undefined
+				return next()
+			}
+			if (j.pick === undefined || !opts.includes(j.pick)) {
+				ask(g, { who: p, kind: 'searchPick', options: opts, text: `${srcName}: play a card from your hand for free. The encounter deck then loses as many cards as it costs.`, card: src })
+				return false
+			}
+			const u = j.pick
+			ctx.that = u
+			j.i++
+			j.pick = undefined
+			const c = C(g, u)
+			g.paid = ''
+			g.plays = [...(g.plays ?? []), { player: p, code: c.c, area }]
+			log(g, `${g.players[p].name} plays ${c.n} for free.`, p)
+			lay(g, p, u, undefined, srcName)
+			return false
+		}
 		case 'playThat': {
 			const u = ctx.that
 			j.i++
@@ -5257,6 +5360,34 @@ export function canAct(g: Game, p: number) {
 	return g.phase === 'player' && g.active === p && !g.queue.length && !g.jobs.length
 }
 
+/** A card that was paid for (or is free) leaves the hand: an event resolves, anything else enters play. */
+function lay(g: Game, p: number, uid: number, target?: number, via?: string) {
+	const pl = g.players[p]
+	const c = C(g, uid)
+	const pr = parse(c, card(pl.alter).n)
+	const ab = c.t === 'event' ? playedAbility(pr) : undefined
+	if (pr.rules.some((r) => r.k === 'confuseToPlay' && !hasAny(g, pl.ident, [r.unless]))) setStatus(g, pl.ident, 'conf')
+	if (c.t === 'event') {
+		moveTo(g, uid, 'discard')
+		if (ab) use(g, p, uid, pr.abilities.indexOf(ab), ab, ab.steps, { area: pl.area, player: p, src: uid, ...(via ? { via } : {}) }, target, true)
+	} else {
+		const i = I(g, uid)
+		moveTo(g, uid, 'play')
+		i.ctrl = p
+		layScheme(g, i)
+		i.ctr = countersOn(c) || i.ctr
+		if (pr.attach) {
+			const opts = attachTargets(g, p, pr.attach, uid)
+			const host = target !== undefined && opts.includes(target) ? target : opts.length === 1 ? opts[0] : undefined
+			if (host !== undefined) i.host = host
+			else if (opts.length) ask(g, { who: p, kind: 'target', options: opts, text: `Attach ${c.n} to…`, why: 'attach', card: uid })
+		}
+		if (kw(g, uid, 'toughness')) i.tough = 1
+		// still choosing what it goes on: announced once that is known
+		if (!g.queue.some((q) => q.kind === 'target' && q.why === 'attach' && q.card === uid)) arrived(g, uid)
+	}
+}
+
 export function apply(g0: Game, it: Intent): Game {
 	const g: Game = structuredClone(g0)
 	g.banner = undefined
@@ -5376,32 +5507,12 @@ export function apply(g0: Game, it: Intent): Game {
 			const why = playProblem(g, p, it.uid)
 			if (why) throw new Error(why)
 			const c = C(g, it.uid)
-			const pr = parse(c, card(pl.alter).n)
-			const ab = c.t === 'event' ? playedAbility(pr) : undefined
+			const ab = c.t === 'event' ? playedAbility(parse(c, card(pl.alter).n)) : undefined
 			const cost = costOf(g, p, it.uid)
 			const pay = it.pay.length ? it.pay : (payFor(g, p, it.uid, ab) ?? [])
 			if (!spend(g, p, cost, pay, it.uid)) throw new Error('not enough resources')
 			log(g, `${pl.name} plays ${c.n}${cost ? ` (pays ${cost})` : ''}.`, p)
-			if (pr.rules.some((r) => r.k === 'confuseToPlay' && !hasAny(g, pl.ident, [r.unless]))) setStatus(g, pl.ident, 'conf')
-			if (c.t === 'event') {
-				moveTo(g, it.uid, 'discard')
-				if (ab) use(g, p, it.uid, pr.abilities.indexOf(ab), ab, ab.steps, ctx(it.uid), it.target, true)
-			} else {
-				const i = I(g, it.uid)
-				moveTo(g, it.uid, 'play')
-				i.ctrl = p
-				layScheme(g, i)
-				i.ctr = countersOn(c) || i.ctr
-				if (pr.attach) {
-					const opts = attachTargets(g, p, pr.attach, it.uid)
-					const host = it.target !== undefined && opts.includes(it.target) ? it.target : opts.length === 1 ? opts[0] : undefined
-					if (host !== undefined) i.host = host
-					else if (opts.length) ask(g, { who: p, kind: 'target', options: opts, text: `Attach ${c.n} to…`, why: 'attach', card: it.uid })
-				}
-				if (kw(g, it.uid, 'toughness')) i.tough = 1
-				// still choosing what it goes on: announced once that is known
-				if (!g.queue.some((q) => q.kind === 'target' && q.why === 'attach' && q.card === it.uid)) arrived(g, it.uid)
-			}
+			lay(g, p, it.uid, it.target)
 			break
 		}
 		case 'ability': {

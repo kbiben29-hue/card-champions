@@ -132,6 +132,10 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   the identity's actions. `Inst.acc` = acceleration tokens on a side scheme (`icons()` counts them). `hunt` + `surgeIfKill` = "X attacks the player with the fewest hit points". "If you are in alter-ego form, …" is a `branch`, never a question.
   `asIfInHand(g, p)` = cards lying faceup on something of yours that you may play as if in hand (Hawkeye's Quiver: search with `then: 'under'` stashes them); `playProblem()`, the autoplayer and the hand on screen
   (`from-tag`) all use it. `Parsed.starts` = "Enters play with N counters" (stays in play when empty, unlike `uses`); always `countersOn()`. `Player.leech` = Schadenfreude. `stashNamed` / `setAsideIn` / `moveCounter`.
+  **Boost icons** (Scarlet Witch): always count them with `boostOf()` (rule `moreBoost` = The Next Evolution; `Inst.icons` = changed for this count, gone when the card is drawn again). `counting(g, uids)` announces the moment
+  `counting` before a count: boost cards in `stepActivate()`, `encMill` when a later step counts icons (`COUNTS_BOOSTS`), `countThat`. Steps `recount` / `icons` / `ifBoosts` / `byBoosts` (one row per number of icons). After `encMill`, "that enemy" is
+  still the target from before (`ctx.foe`), "that card" the last one discarded. `playFree` = play any card from hand for free; `lay()` is what happens once a card is paid for. Who `anyone` = friend or foe.
+  "You may flip to alter-ego form" on obligations is a question in hero form (`noFlip()` in the tests says no).
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).

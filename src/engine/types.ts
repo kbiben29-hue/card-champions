@@ -40,6 +40,8 @@ export interface Inst {
 	stun: number
 	conf: number
 	tough: number
+	/** boost icons it counts as, for the count going on (Chaos Control, Scarlet Witch's Crest) */
+	icons?: number
 	/** facedown boost cards waiting for this enemy's next activation */
 	fdBoost?: number
 	/** acceleration tokens on a card other than the main scheme */
@@ -292,6 +294,7 @@ export type Job =
 			/** the boost card being turned faceup (index), announced, and how it is cancelled */
 			turn?: number
 			peek?: boolean
+			counted?: boolean
 			cancelBoost?: 'icons' | 'both' | 'card'
 			boostTotal?: number
 			ends?: { if?: 'killed'; steps: Step[]; ctx: Ctx }[] }

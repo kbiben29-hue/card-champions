@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**35 of 209 jobs done. 2260 of 4187 cards (54%) need nothing more.**
+**36 of 209 jobs done. 2276 of 4187 cards (54%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (16/71)
+## 2. Heroes (17/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -59,7 +59,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-captain_marvel** ~~Captain Marvel (Carol Danvers)~~
 - [x] **H-spider_man_morales** ~~Spider-Man (Miles Morales)~~
 - [x] **H-hawkeye** ~~Hawkeye (Clint Barton)~~
-- [ ] **H-scw** Scarlet Witch (Wanda Maximoff) · 17
+- [x] **H-scw** ~~Scarlet Witch (Wanda Maximoff)~~
 - [x] **H-vnm** ~~Venom (Flash Thompson)~~
 - [x] **H-groot** ~~Groot (Groot)~~
 - [x] **H-rocket** ~~Rocket Raccoon (Rocket Raccoon)~~
@@ -113,7 +113,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-maria_hill** Maria Hill (Maria Hill) · 24
 - [ ] **H-tigra** Tigra (Greer Nelson) · 9
 - [ ] **H-hulkling** Hulkling (Teddy Altman) · 9
-- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 21
+- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 20
 - [ ] **H-echo** Echo (Maya Lopez) · 13
 - [ ] **H-spiderham** Spider-Ham (Peter Porker) · 11
 - [ ] **H-spdr** SP//dr Suit (SP//dr Suit) · 17
@@ -125,7 +125,7 @@ The cards any hero can put in a deck.
 - [ ] **A-aggression-a-c** Aggression A-C · 15
 - [ ] **A-aggression-d-h** Aggression D-H · 10
 - [ ] **A-aggression-i-p** Aggression I-P · 10
-- [ ] **A-aggression-q-s** Aggression Q-S · 6
+- [ ] **A-aggression-q-s** Aggression Q-S · 5
 - [ ] **A-aggression-t-z** Aggression T-Z · 7
 - [ ] **A-justice-a-c** Justice A-C · 11
 - [ ] **A-justice-d-h** Justice D-H · 18
@@ -175,7 +175,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-tower_defense** Under Siege (The Mad Titan's Shadow) · 18
 - [ ] **S-thanos** The Infinity Stones (The Mad Titan's Shadow) · 15
 - [ ] **S-hela** Odin's Torment (The Mad Titan's Shadow) · 17
-- [ ] **S-loki** All Hail King Loki (The Mad Titan's Shadow) · 55
+- [ ] **S-loki** All Hail King Loki (The Mad Titan's Shadow) · 54
 - [ ] **S-the_hood** Making Connections (The Hood) · 12
 - [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 19
 - [ ] **S-venom** "Leave Us Alone!" (Sinister Motives) · 10
@@ -204,7 +204,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-m.o.d.o.k.** Upgrading Adaptoids (Agents of S.H.I.E.L.D.) · 46
 - [ ] **S-thunderbolts** Apprehending Rogue Agents (Agents of S.H.I.E.L.D.) · 22
 - [ ] **S-baron_zemo** Zemo's Manipulations (Agents of S.H.I.E.L.D.) · 63
-- [ ] **S-god_of_lies** Mischief and Mayhem (Trickster Takeover) · 74
+- [ ] **S-god_of_lies** Mischief and Mayhem (Trickster Takeover) · 73
 - [ ] **S-kingpin** The King's Gambit (Fear No Evil) · 25
 - [ ] **S-iron_man_leader** Iron Man (Registration) (Civil War) · 9
 - [ ] **S-captain_marvel_leader** Captain Marvel (Registration) (Civil War) · 10
@@ -221,7 +221,7 @@ By the box they came in.
 - [ ] **M-gob** The Green Goblin · 8
 - [ ] **M-ron** Ronan Modular Set · 5
 - [ ] **M-trors** The Rise of Red Skull · 10
-- [ ] **M-toafk** The Once and Future Kang · 14
+- [ ] **M-toafk** The Once and Future Kang · 13
 - [ ] **M-gmw** The Galaxy's Most Wanted · 38
 - [ ] **M-mts** The Mad Titan's Shadow · 21
 - [ ] **M-hood** The Hood · 31
@@ -230,7 +230,7 @@ By the box they came in.
 - [ ] **M-ironheart** Ironheart · 4
 - [ ] **M-spiderham** Spider-Ham · 2
 - [ ] **M-spdr** SP//dr · 5
-- [ ] **M-mut_gen** Mutant Genesis · 51
+- [ ] **M-mut_gen** Mutant Genesis · 50
 - [ ] **M-wolv** Wolverine · 4
 - [ ] **M-storm** Storm · 3
 - [ ] **M-gambit** Gambit · 4
@@ -243,13 +243,13 @@ By the box they came in.
 - [ ] **M-jubilee** Jubilee · 5
 - [ ] **M-ncrawler** Nightcrawler · 4
 - [ ] **M-magneto** Magneto · 3
-- [ ] **M-aos** Agents of S.H.I.E.L.D. · 58
-- [ ] **M-bp** Black Panther · 3
-- [ ] **M-silk** Silk · 5
-- [ ] **M-falcon** Falcon · 6
-- [ ] **M-winter** Winter Soldier · 6
+- [ ] **M-aos** Agents of S.H.I.E.L.D. · 54
+- [ ] **M-bp** Black Panther · 2
+- [ ] **M-silk** Silk · 4
+- [ ] **M-falcon** Falcon · 5
+- [ ] **M-winter** Winter Soldier · 5
 - [ ] **M-tt** Trickster Takeover · 8
-- [ ] **M-cw** Civil War · 75
-- [ ] **M-synthezoid** Synthezoid Smackdown · 17
+- [ ] **M-cw** Civil War · 73
+- [ ] **M-synthezoid** Synthezoid Smackdown · 15
 - [ ] **M-hercules** Hercules · 1
 - [ ] **M-fne** Fear No Evil · 137
