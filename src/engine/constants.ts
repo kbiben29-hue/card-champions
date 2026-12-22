@@ -17,7 +17,17 @@ export type Cond =
 	| { k: 'printedHp'; n: number }
 	| { k: 'schemeWon' }
 	| { k: 'selfWon' }
-	| { k: 'inPlay'; name: string }
+	| { k: 'inPlay'; name: string; not?: true }
+	/** at least n of what tally() counts */
+	| { k: 'count'; what: string; n: number }
+	| { k: 'players'; n: number }
+	| { k: 'healthy' }
+	| { k: 'wonCard'; name: string }
+	/** a two-sided card shows the side with this trait */
+	| { k: 'shows'; name: string; trait: string }
+	| { k: 'routed'; n: number }
+	/** what this card is attached to */
+	| { k: 'hostIs'; is: 'minion' | 'villain' | 'ally' | 'hero' | 'identity' }
 	| { k: 'traitEnv'; trait: string }
 	| { k: 'player'; names: string[] }
 	| { k: 'left'; n: number }
@@ -39,7 +49,9 @@ export type Cond =
 export type Kind = 'minion' | 'enemy' | 'character' | 'friendly' | 'ally' | 'hero' | 'heroOrAlly' | 'identity' | 'villain'
 export interface Each { kind: Kind; trait?: string; /** controlled by the player this card belongs to */ mine?: true; tough?: true; /** exactly this many hit points left */ left?: number }
 /** hero: the player's identity; attached: what this card is attached to; self: this card; or everyone who fits; or a name */
-export type Subject = 'hero' | 'attached' | 'villain' | 'self' | { each: Each } | { name: string }
+export type Subject = 'hero' | 'attached' | 'villain' | 'self' | { each: Each } | { name: string } | { card: Some }
+/** encounter cards wherever they are (also while they are being revealed) */
+export interface Some { type?: string; trait?: string; name?: string; other?: true }
 
 export interface Mod {
 	stat: Stat
@@ -79,9 +91,17 @@ export type Rule =
 	| { k: 'confuseToPlay'; unless: string }
 	/** an encounter card that finds nothing to attach to gains surge */
 	| { k: 'surgeIfLoose' }
+	/** "The first minion revealed each round gains surge"; mine: revealed by the player this card is engaged with */
+	| { k: 'firstSurge'; what: string; per: 'round' | 'phase'; mine?: true }
+	/** "The first player gains control of …" */
+	| { k: 'firstPlayers' }
 
-/** Keywords and traits handed out while a condition holds. "basic:piercing": on basic attacks only. */
-export interface Grant { who: Subject; kw?: [string, number, boolean?][]; traits?: string[]; if?: Cond[] }
+/**
+ * Keywords and traits handed out while a condition holds. "basic:piercing": on basic attacks only; "arrow:ranged": on attacks from
+ * Arrow cards; "against:overkill" / "against:plus" / "against:blunt" (no piercing): attacks aimed at it; "lose:ranged"; "icon:acc" (haz, cri, amp).
+ * per: × how many of these there are ("retaliate X"). copy: the printed keywords of the others who fit, or somebody's traits.
+ */
+export interface Grant { who: Subject; kw?: [string, number, boolean?][]; traits?: string[]; if?: Cond[]; per?: string; copy?: 'keywords' | 'envTraits' | 'yourTraits' }
 
 export interface Constant { mods: Mod[]; rules: Rule[]; rest: string[] }
 
@@ -131,6 +151,21 @@ export function readCond(text: string): Cond | null {
 	if ((m = t.match(/^(\w+) is attached to an? (friendly|enemy) character$/))) return { k: 'on', name: m[1], side: m[2] as 'enemy' }
 	if (/^your hero shares a trait with this card$/.test(t)) return { k: 'shares' }
 	if ((m = t.match(/^this (?:minion|card) is engaged with a player whose identity has the (.+) trait$/))) return { k: 'foeTrait', trait: plainTrait(m[1]) }
+	if (/^there is more than 1 player on your team$/.test(t)) return { k: 'players', n: 2 }
+	if (/^your hero's remaining hit points are equal to or greater than your hero's starting hit points$/.test(t)) return { k: 'healthy' }
+	if ((m = t.match(new RegExp(`^${PRONOUN} has an? ([\\w-]+) attachment$`)))) return { k: 'count', what: `${m[1]} attachment on this card`, n: 1 }
+	if ((m = t.match(/^the (?:amount|number) of (.+) is at least (\d+)$/))) {
+		const what = readCount(m[1])
+		return what ? { k: 'count', what, n: Number(m[2]) } : null
+	}
+	if ((m = t.match(/^there (?:is|are) exactly (\d+) villains? under routed$/))) return { k: 'routed', n: Number(m[1]) }
+	if ((m = t.match(/^(?:this card is )?attached to an? (minion|villain|ally|hero|identity)$/))) return { k: 'hostIs', is: m[1] as 'minion' }
+	if ((m = t.match(/^([a-z][\w' -]+) is on its (\w+) side$/))) return { k: 'shows', name: m[1], trait: m[2] }
+	// somebody by name
+	if (/^(?:an?|any|another|each|every|no|one|the|there|that|this|your?) /.test(t)) return null
+	if ((m = t.match(/^[a-z][\w' .-]+? is in (hero|alter-ego) form$/))) return { k: 'form', is: m[1] === 'hero' ? 'hero' : 'alter' }
+	if ((m = t.match(/^([a-z][\w' .-]+?) is (not )?in play$/))) return { k: 'inPlay', name: m[1], ...(m[2] ? { not: true as const } : {}) }
+	if ((m = t.match(/^([a-z][\w' .-]+?) is in the victory display$/))) return { k: 'wonCard', name: m[1] }
 	return null
 }
 
@@ -149,7 +184,8 @@ const COUNTS = [
 	/^other ally you control$/,
 	/^(?:[\w-]+ )?(?:card|character|ally|upgrade|support) you control$/,
 	/^minion engaged with you$/,
-	/^(?:confused|stunned) enemy in play$/,
+	/^(?:confused|stunned) (?:enemy|characters) in play$/,
+	/^threat on [a-z][\w' -]+$/,
 	/^tough status cards? on [a-z][\w' -]+$/,
 	/^facedown encounter cards? in front of you$/,
 	/^\[crisis\], \[acceleration\], \[amplify\], and \[hazard\] in play$/,
@@ -174,17 +210,21 @@ const LIST = new RegExp(`^(${ITEM}(?:(?:, and |, | and )${ITEM})*)`)
 function readSubject(text: string, known: (name: string) => boolean, ident: boolean): Subject | null {
 	const t = low(text).replace(/\s*\(including [^)]*\)/, '').trim()
 	if (/^(?:you|your (?:hero|identity|alter-ego))$/.test(t)) return 'hero'
-	if (/^attach(?:ed)? (?:character|ally|minion|villain|enemy)$/.test(t)) return 'attached'
+	if (/^attach(?:ed)? (?:character|ally|minion|villain|enemy|scheme|side scheme)$/.test(t)) return 'attached'
 	if (/^the (?:villain|enemy leader)$/.test(t)) return 'villain'
-	if (/^(?:this (?:card|minion|character|villain|ally)|he|she|it)$/.test(t)) return ident ? 'hero' : 'self'
+	if (/^(?:this (?:card|minion|character|villain|ally|scheme|stage)|he|she|it)$/.test(t)) return ident ? 'hero' : 'self'
 	let m = t.match(/^the (.+) villain$/)
 	if (m) return { each: { kind: 'villain', trait: plainTrait(m[1]) } }
 	if (/^each adaptoid$/.test(t)) return { each: { kind: 'minion', trait: 'adaptoid' } }
 	if (/^each hero and ally in play$/.test(t)) return { each: { kind: 'heroOrAlly' } }
-	if ((m = t.match(/^each (of your )?(?:facedown )?(?:([\w.'-]+(?: [\w.'-]+)?) )??(friendly character|minion|enemy|character|ally|allies|hero|identity|player)( you control)?( in play)?( with a tough status card)?( that has exactly (\d+) hit points? remaining)?$/))) {
+	if ((m = t.match(/^each (of your )?(?:facedown )?(?:([\w.'-]+(?: [\w.'-]+){0,2}) )??(friendly character|minion|enemy|character|ally|allies|hero|identity|player)( you control)?( in play)?( that engages you)?( with a tough status card)?( that has exactly (\d+) hit points? remaining)?$/))) {
+		if (/ and$/.test(m[2] ?? '')) return null // "each ally and minion": two subjects
 		const kind: Kind = m[3] === 'friendly character' ? 'friendly' : m[3] === 'allies' ? 'ally' : m[3] === 'player' ? 'identity' : (m[3] as Kind)
-		return { each: { kind, ...(m[2] ? { trait: plainTrait(m[2]) } : {}), ...(m[1] || m[4] ? { mine: true as const } : {}), ...(m[6] ? { tough: true as const } : {}), ...(m[8] ? { left: Number(m[8]) } : {}) } }
+		return { each: { kind, ...(m[2] ? { trait: plainTrait(m[2]) } : {}), ...(m[1] || m[4] || m[6] ? { mine: true as const } : {}), ...(m[7] ? { tough: true as const } : {}), ...(m[9] ? { left: Number(m[9]) } : {}) } }
 	}
+	if (/^each other encounter card$/.test(t)) return { card: { other: true } }
+	if ((m = t.match(/^each (?:(\S+) )?(attachment|obligation)$/))) return { card: { type: m[2], ...(m[1] ? { trait: plainTrait(m[1]) } : {}) } }
+	if ((m = t.match(/^each copy of (.+)$/))) return known(m[1]) ? { card: { name: m[1] } } : null
 	return known(t) ? { name: t } : null
 }
 
@@ -199,12 +239,36 @@ function readWhat(text: string): Pick<Extract<Rule, { k: 'tax' }>, 'types' | 'tr
 	return { ...(TYPE[m[3]].length ? { types: TYPE[m[3]] } : {}), ...(m[2] ? { trait: plainTrait(m[2]) } : {}), ...(m[5] ? { from: Number(m[5]) } : {}), ...(m[1] ? { first: true as const } : {}) }
 }
 
-const GRANTABLE = /^(guard|patrol|stalwart|steady|toughness|quickstrike|villainous|piercing|overkill|ranged|surge|vulnerable|assault|permanent|restricted|peril|(?:retaliate|incite|hinder) \d+(?: ?\[per_hero\])?)$/
+const GRANTABLE = /^(guard|patrol|stalwart|steady|toughness|quickstrike|villainous|piercing|overkill|ranged|surge|vulnerable|assault|permanent|restricted|peril|(?:retaliate|incite|hinder) (?:\d+(?: ?\[per_hero\])?|x))$/
+const ICON: Record<string, string> = { acceleration: 'acc', hazard: 'haz', crisis: 'cri', amplify: 'amp' }
+const ATTACKS = /^(piercing|overkill|ranged)$/
+
+/** Cuts "A gains x and his attacks gain y", "A and B gain x", "A gains x and cannot …" into sentences of their own. */
+export function cutGrant(sentence: string): string[] | null {
+	const s = sentence.replace(/\[star\]\s*/g, '').replace(/\s*\([^()]*\)\s*\.?$/, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '')
+	const cut = s.match(/^((?:(?:if|while) .+?|in expert mode), )?(.+)$/i)
+	if (!cut) return null
+	const [, lead = '', b] = cut
+	const all = (...x: string[]) => x.map((y) => `${lead}${lead ? y : y[0].toUpperCase() + y.slice(1)}.`)
+	let m: RegExpMatchArray | null
+	if ((m = b.match(/^(.+ cannot be discarded) and (the first player gains control of .+)$/i))) return all(m[1], m[2])
+	if ((m = b.match(/^(.+?) (gains? .+?) and (?:his|her|its) ((?:basic )?attacks? gains? .+)$/i))) return all(`${m[1]} ${m[2]}`, `${m[1]}'s ${m[3]}`)
+	if ((m = b.match(/^(.+?) (gains? .+?) and attacks against them (.+)$/i))) return all(`${m[1]} ${m[2]}`, `attacks against ${m[1].toLowerCase()} ${m[3]}`)
+	if ((m = b.match(/^(.+?) (gains? .+?),? and ((?:cannot|is considered|deals?|gets?) .+)$/i))) return all(`${m[1]} ${m[2]}`, `${m[1]} ${m[3]}`)
+	if ((m = b.match(/^(.+? gains? .+?) and ([A-Z][\w' -]+ gets? .+)$/))) return all(m[1], m[2])
+	// several subjects
+	if ((m = b.match(/^each ([\w.-]+(?:, [\w.-]+)*),? and ([\w.-]+) ((?:character|minion|ally|enemy)(?: you control)?) (gains .+)$/i))) return all(...[...m[1].split(', '), m[2]].map((t) => `each ${t} ${m![3]} ${m![4]}`))
+	if ((m = b.match(/^each (ally|minion|hero|enemy) and (ally|minion|hero|enemy) (gains .+)$/i))) return all(`each ${m[1]} ${m[3]}`, `each ${m[2]} ${m[3]}`)
+	if ((m = b.match(/^([^,]+?) and ([^,]+?) gain (.+)$/)) && !/attacks/i.test(m[2])) return all(`${m[1]} gains ${m[3]}`, `${m[2]} gains ${m[3]}`)
+	return null
+}
+
 
 /** "gains retaliate 1 and steady", "gains the Aerial trait", "'s attacks gain overkill and piercing"; `traits`: every trait in the game. */
 export function readGrant(sentence: string, c: CardData, known: (name: string) => boolean, traits: (t: string) => boolean): Grant[] | null {
 	const ident = c.t === 'hero' || c.t === 'alter_ego'
-	let s = sentence.replace(/\[star\]\s*/g, '').replace(/\s*\([^()]*\)\s*$/, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '')
+	let s = sentence.replace(/\[star\]\s*/g, '').replace(/\s*\([^()]*\)\s*\.?$/, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '')
+	s = s.replace(/^When (attached enemy) attacks, the attack gains /i, "$1's attacks gain ").replace(/^each enemy attack gains /i, "Each enemy's attacks gain ")
 	if (!ident) {
 		if (c.n.startsWith('The ')) s = s.replace(`the ${c.n.slice(4)}`, c.n)
 		s = s.replace(new RegExp(`(?<![\\w'-])${c.n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), 'this card')
@@ -221,7 +285,29 @@ export function readGrant(sentence: string, c: CardData, known: (name: string) =
 		if (!q) return null
 		conds.push(q)
 		s = pre[2]
+		if (q.k === 'form' && c.f !== 'encounter') s = s.replace(/^(?:his|her) attacks/i, 'your attacks')
 	}
+	const under = conds.length ? { if: conds } : {}
+	let w: RegExpMatchArray | null
+	if ((w = s.match(/^attacks against (attached \w+) (?:deal (\d+) additional damage)?(?: and )?(?:gain (overkill|piercing)|lose (piercing))?$/i)) && (w[2] || w[3] || w[4]))
+		return [{ who: 'attached', kw: [...(w[2] ? [['against:plus', Number(w[2])]] : []), ...(w[3] ? [[`against:${w[3]}`, 1]] : []), ...(w[4] ? [['against:blunt', 1]] : [])] as [string, number][], ...under }]
+	if ((w = s.match(/^each of your (\S+) attacks gains? (piercing|overkill|ranged)$/i))) return [{ who: 'hero', kw: [[`${plainTrait(w[1])}:${w[2]}`, 1]], ...under }]
+	if ((w = s.match(/^(.+?)['’]s attacks lose (piercing|overkill|ranged) and (gain .+)$/i))) {
+		const q = readGrant(`${w[1]}'s attacks ${w[3]}`, c, known, traits)
+		return q && [{ ...q[0], kw: [...q[0].kw!, [`lose:${w[2]}`, 1]], ...under }]
+	}
+	// somebody else's keywords or traits
+	if ((w = s.match(/^(.+?) gains (the printed keywords of each other .+ minion|the trait of each environment in play|each trait on your identity)$/i))) {
+		const who = readSubject(w[1], known, ident)
+		return who && [{ who, copy: /^the printed/i.test(w[2]) ? 'keywords' : /^each/i.test(w[2]) ? 'yourTraits' : 'envTraits', ...under }]
+	}
+	let per: string | undefined
+	if ((w = s.match(/^(.+ X), where X is (?:equal to )?(?:the number of )?(.+)$/))) {
+		per = readCount(w[2]) ?? undefined
+		if (!per) return null
+		s = w[1]
+	}
+	s = s.replace(/ also gains /i, ' gains ')
 	const m = s.match(/^(.+?)(?:('s|’s)? (basic )?attacks?)? (gains?) (.+)$/i)
 	if (!m) return null
 	const [, head, poss, basic, , list] = m
@@ -229,7 +315,7 @@ export function readGrant(sentence: string, c: CardData, known: (name: string) =
 	const bare = head.toLowerCase()
 	const who: Subject | null = attacks && /^(?:his|her|its)$/.test(bare) ? (ident ? 'hero' : 'self') : attacks && bare === 'your' ? 'hero' : attacks && !poss && !/^your hero$/.test(bare) ? null : readSubject(head.replace(/^your identity$/i, 'you'), known, ident)
 	if (!who) return null
-	const grant: Grant = { who, ...(conds.length ? { if: conds } : {}) }
+	const grant: Grant = { who, ...under, ...(per ? { per } : {}) }
 	// "the Ice, Metal, Stone, and Wood traits" is one item
 	const rest = list.replace(/\[\[|\]\]/g, '').replace(/\bthe (.+?) traits?\b/i, (_w, t: string) => {
 		grant.traits = t.split(/,\s*(?:and\s+)?|\s+and\s+/).map(plainTrait).filter(Boolean)
@@ -237,10 +323,14 @@ export function readGrant(sentence: string, c: CardData, known: (name: string) =
 	})
 	for (const item of rest.split(/,\s*(?:and\s+)?|\s*\band\b\s*/).map((w) => w.replace(/^gains\b/i, '').trim()).filter(Boolean)) {
 		const w = item.toLowerCase()
-		if (GRANTABLE.test(w)) {
+		const icon = !attacks && w.match(/^(an?|the|\d+) \[?(acceleration|hazard|crisis|amplify)\]? icons?$/)
+		if (icon) {
+			;(grant.kw ??= []).push([`icon:${ICON[icon[2]]}`, Number(icon[1]) || 1])
+		} else if (GRANTABLE.test(w)) {
 			const [name, n] = w.split(/ (.*)/)
-			if (attacks && !/^(piercing|overkill|ranged)$/.test(name)) return null
-			;(grant.kw ??= []).push([(basic ? 'basic:' : '') + name, n ? parseInt(n) : 1, ...(n?.includes('per_hero') ? [true] : [])] as [string, number, boolean?])
+			if (attacks && !ATTACKS.test(name)) return null
+			if ((n === 'x') !== !!per) return null
+			;(grant.kw ??= []).push([(basic ? 'basic:' : '') + name, n && n !== 'x' ? parseInt(n) : 1, ...(n?.includes('per_hero') ? [true] : [])] as [string, number, boolean?])
 		} else if (!attacks && traits(plainTrait(item))) (grant.traits ??= []).push(plainTrait(item))
 		else return null
 	}
@@ -255,7 +345,10 @@ function readRule(s: string): Rule[] | null {
 		const c = readCond(m[1])
 		return c && [{ k: 'only', if: c }]
 	}
-	if (/^(?:otherwise|if you cannot),? this card gains surge$/.test(t)) return [{ k: 'surgeIfLoose' }]
+	if (/^(?:otherwise|if you cannot|if there are no minions in play|if no minion activated this way),? this card gains surge$/.test(t)) return [{ k: 'surgeIfLoose' }]
+	if ((m = t.match(/^the first (.+?) (?:revealed each (round|phase)|the engaged player reveals each villain phase) gains surge$/))) return [{ k: 'firstSurge', what: m[1], per: m[2] === 'round' ? 'round' : 'phase', ...(m[2] ? {} : { mine: true as const }) }]
+	// (only once it is free: checkState() skips it while it is attached to something)
+	if (/^(?:while this card is not attached to the main scheme, (?:he|she|it) gains: ["“])?the first player gains control of (?:this card|him|her|it)$/.test(t)) return [{ k: 'firstPlayers' }]
 	if ((m = t.match(/^(?:max|limit) (\d+) per (player|ally|minion|enemy|character|identity|scheme|side scheme|encounter card|round|phase)$/))) return [{ k: 'max', n: Number(m[1]), per: m[2] === 'player' || m[2] === 'round' || m[2] === 'phase' ? m[2] : 'host' }]
 	if ((m = t.match(/^max (\d+) (\S+) card per player$/))) return [{ k: 'max', n: Number(m[1]), per: 'player', trait: plainTrait(m[2]) }]
 	if ((m = t.match(/^requirement \(((?:\[(?:energy|mental|physical|wild)\]\s*)+)\)/))) return [{ k: 'need', r: [...m[1].matchAll(/\[(\w)/g)].map((x) => x[1]).join('') }]
@@ -396,7 +489,7 @@ export function readConstant(sentence: string, c: CardData, known: (name: string
 				if (w && !both) return null
 				if (both) here.push(both)
 				// the other half: keywords and traits, "takes +1 consequential damage"…
-				out.rest.push(`${lead}${/^(?:gains?|takes|is|ignores|engages|does|cannot) /.test(q[1]) ? `${subject} ` : ''}${q[1]}.`)
+				out.rest.push(`${lead}${/^(?:gains?|takes|is|ignores|engages|does|cannot) /.test(q[1]) ? `${subject} ` : ''}${q[1].replace(/^(?:his|her|its|their) (?=(?:basic )?attacks? )/, `${subject}'s `)}.`)
 			} else return null
 			tail = tail.slice(q[0].length).trim()
 		}

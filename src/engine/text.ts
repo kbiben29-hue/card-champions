@@ -2,7 +2,7 @@
 // Anything the reader doesn't understand becomes a `manual` step showing that sentence, so the
 // player can resolve it with the table tools (the game never silently skips text).
 import type { CardData } from '../data/data'
-import { readConstant, readGrant, type Grant, type Mod, type Rule } from './constants'
+import { cutGrant, plainTrait, readConstant, readGrant, type Grant, type Mod, type Rule } from './constants'
 import { readCosts } from './costs'
 
 export type Num = number | 'X' | { per: number } | { mul: number; count: string; per?: boolean } | { expr: string; mul?: number } // per: n per player; mul: n for each <count>
@@ -288,6 +288,8 @@ export interface Parsed {
 	/** lines we kept as plain notes (rules that just apply, e.g. Hero form only) */
 	notes: string[]
 	grants: Grant[]
+	/** Teamwork (this trait) */
+	team?: string
 	formOnly?: 'hero' | 'alter'
 	/** abilities it gives to each minion, or to each encounter card without a Preparation ability of its own */
 	gives?: { to: 'minion' | 'unprepared'; ability: Ability }[]
@@ -2027,10 +2029,14 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	const out: Parsed = { keywords: {}, mods: [], rules: [], abilities: [], notes: [], grants: [] }
 	const known = (n: string) => NAMES.cards.has(n) || NAMES.identities.has(n) || NAMES.villains.has(n)
 	/** text that is always true: stat bonuses, who may play it, costs… (constants.ts); what isn't read stays a note */
-	const constant = (line: string) => {
+	const constant = (line: string): void => {
+		// "If the number of … is at least: • 3 — This minion gains toughness. • 6 — …"
+		const rows = line.match(/^(If the (?:amount|number) of .+ is at least):((?:\n• \d+ [—–-] .+)+)$/)
+		if (rows) return [...rows[2].matchAll(/• (\d+) [—–-] (.+)/g)].forEach((q) => constant(`${rows[1]} ${q[1]}, ${q[2].replace(/ also /i, ' ')}`))
 		// a roll table ("• 9 — …") isn't always true; "S.H.I.E.L.D. trait" is no end of a sentence
 		if (/(^|\n)\s*•/.test(line)) return void out.notes.push(line)
 		for (const sent of line.split(/(?<=\.)\s+(?![a-z])/)) {
+			const had = out.grants.length
 			const given = (s: string) => {
 				const q = readGrant(s, c, known, (t) => NAMES.traits.has(t))
 				if (q) out.grants.push(...q)
@@ -2038,11 +2044,18 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			}
 			// a keyword that shares its line with other text
 			const lone = sent.trim().replace(/\.$/, '')
-			if (/^(victory -?\d+|retaliate \d+|hinder \d+(\s*\[per_hero\])?|vulnerable)$/i.test(lone)) {
+			if (/^(victory\s+-?\d+|retaliate \d+|hinder \d+(\s*\[per_hero\])?)$/i.test(lone) || KEYWORDS.some((k) => k.toLowerCase() === lone.toLowerCase())) {
 				keyword(lone)
 				continue
 			}
 			if (given(sent)) continue
+			// "… gains stalwart and his attacks gain overkill": one at a time, if that helps
+			const parts = cutGrant(sent)
+			if (parts?.some((q) => given(q) || readConstant(q, c, known) || cutGrant(q)?.some(given))) {
+				out.grants.length = had
+				parts.forEach(constant)
+				continue
+			}
 			const r = readConstant(sent, c, known)
 			if (!r) {
 				out.notes.push(sent)
@@ -2059,7 +2072,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		const k = KEYWORDS.find((k) => k.toLowerCase() === ww.toLowerCase())
 		if (k) out.keywords[k.toLowerCase()] = true
 		// Victory 0 and -1 still go to the victory display
-		if (/^victory -?\d+$/i.test(ww)) out.keywords.victory = true
+		if (/^victory\s+-?\d+$/i.test(ww)) out.keywords.victory = true
 		const nk = ww.match(/^(?!victory)(\w+) (\d+)(\s*\[per_hero\])?$/i)
 		if (nk && NUM_KEYWORDS.some((q) => q.toLowerCase() === nk[1].toLowerCase())) out.keywords[nk[1].toLowerCase()] = nk[3] ? -Number(nk[2]) : Number(nk[2]) // negative = per hero
 		const u = ww.match(/^uses \((\d+)/i)
@@ -2070,6 +2083,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	const raw = (c.x ?? '')
 		.replace(/^([^<\n—]{2,40}?)\s*—\s*(<b>Special<\/b>)\s*:/gm, '<i>$1</i> — $2:')
 		.replace(/Alter_Ego/g, 'Alter-Ego')
+		.replace(/When Reveled/g, 'When Revealed')
+		.replace("Hydra's Hunter's", "Hydra Hunter's")
+		.replace(/\bWolfbane\b/g, 'Wolfsbane')
+		.replace(/\.<i>(?!\()[^<(]*\)<\/i>/g, '.') // a reminder that lost its first bracket
+		.replace(/^(If .+ is attached to a):\n((?:\w+ − .+(?:\n|$))+)/m, (_w, q: string, l: string) => l.replace(/^(\w+) − /gm, (_v, k: string) => `${q} ${k.toLowerCase()}, `))
 		.replace(/^Attack to (?=[A-Z])/gm, 'Attach to ') // typos in the card data
 		.replace(/\bspend\[/g, 'spend [')
 		.replace(/<i>([^<]{2,40})<\/i>\s*[—–-]\s*(<b>Special<\/b>)\s*:/g, '$2: ⟦$1⟧ ').replace(/([.)])\s*(?=(?:\[star\]\s*)?<b>[^<]*?(?:When Revealed|When Defeated|When Completed|Forced|Response|Interrupt|Action|Resource|Setup|Special|Boost)[^<]*<\/b>)/g, '$1\n')
@@ -2093,6 +2111,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			star = true
 			line = line.replace(/^\[star\]\s*/, '')
 		}
+		line = line.replace(/\bTeamwork \((.+?)\)\.?\s*/i, (_w, t: string) => {
+			out.team = plainTrait(t)
+			return ''
+		})
+		if (!line) continue
 		// "Spider-Sense — Interrupt: ..." (identity ability names)
 		let abName = ''
 		line = line.replace(/^([^—–−:•]{1,40}?)\s*[—–−-]\s*(\[star\]\s*)?(?=(Hero |Alter-Ego |Forced |First Player )?(Action|Interrupt|Response|Resource)\b)/i, (_w, x, st) => {

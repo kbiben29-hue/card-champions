@@ -225,6 +225,8 @@ export interface PowerJob {
 	/** still standing after it, so it can retaliate */
 	alive: number[]
 	dealt: number
+	/** a basic thwart against a scheme with assault: ATK, and an ally's consequential damage for attacking */
+	assault?: true
 	cleared?: boolean
 	killed?: boolean
 	cancelled?: boolean
@@ -307,6 +309,8 @@ export interface Game {
 	spent?: { card: number; player: number; paidFor?: number }[]
 	/** cards played from hand this round; past: in an earlier phase ("Max 1 per phase", "the first ally played each round") */
 	plays?: { player: number; code: string; area: number; past?: true }[]
+	/** encounter cards revealed this round ("the first minion revealed each round"); past: in an earlier phase */
+	shown?: { uid: number; player: number; area: number; past?: true }[]
 	/** resources spent on the last card paid for */
 	paid?: string
 	winner?: string

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios } from '../data/data'
-import { actionsFor, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, playProblem, resolveSteps, stat, thwartTargets, kw, hasTrait, type Game, type Intent } from './engine'
+import { actionsFor, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, playProblem, resolveSteps, stat, thwartTargets, kw, hasTrait, icons, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -1705,4 +1705,123 @@ test('gained keywords and traits, and surge when there is nothing to attach to',
 	assert.deepEqual(parse(card('04027')).notes, [])
 	assert.ok(parse(card('51036')).keywords.victory)
 	assert.ok(parse(card('02019')).rules.some((r) => r.k === 'surgeIfLoose'))
+})
+
+test('gained icons, and amplify gives each boost card one more boost icon', () => {
+	const { g, v, me } = fight()
+	assert.equal(icons(g, 0, 'acc'), 0)
+	put(g, '24061', 'env') // Secret Lair: each enemy gains an acceleration icon
+	assert.equal(icons(g, 0, 'acc'), 1)
+	put(g, '01101', 'engaged')
+	assert.equal(icons(g, 0, 'acc'), 2)
+	// Pure Force: crisis while Blockbuster is in play, amplify while Chimera is
+	put(g, '40109', 'side')
+	assert.deepEqual([icons(g, 0, 'cri'), icons(g, 0, 'amp')], [0, 0])
+	const byName = (n: string) => CARDS.find((c) => c.n === n && c.t === 'minion')!.c
+	put(g, byName('Blockbuster'), 'engaged')
+	assert.equal(icons(g, 0, 'cri'), 1)
+	assert.ok(!thwartTargets(g, 0).includes(g.areas[0].main))
+	const hit = (h: Game) => settle(resolveSteps(structuredClone(h), [{ k: 'enemyAttacks', who: 'villain' } as never], { area: 0, player: 0, src: v })).insts[me].dmg
+	const thr = g.insts[g.areas[0].main].thr
+	const calm = structuredClone(g)
+	put(g, byName('Chimera'), 'engaged')
+	assert.equal(icons(g, 0, 'amp'), 1)
+	assert.equal(hit(g), hit(calm) + 1)
+	assert.equal(g.insts[g.areas[0].main].thr, thr)
+})
+
+test('attacks aimed at a marked minion: overkill, more damage; the shield stops piercing', () => {
+	const { g, v, me } = fight()
+	const m = put(g, '01101', 'engaged')
+	const swing = (h: Game, t: number) => settle(apply(h, { t: 'basic', player: 0, power: 'attack', target: t }))
+	const hp = stat(g, m, 'hp')
+	g.insts[m].dmg = hp - 1
+	const atk = stat(g, me, 'atk')
+	assert.equal(swing(g, m).insts[v].dmg, 0)
+	const a = structuredClone(g)
+	put(a, '33032', 'play', 0, m)
+	assert.equal(swing(a, m).insts[v].dmg, atk - 1)
+	const b = structuredClone(g)
+	put(b, '62009', 'play', 0, m)
+	assert.equal(swing(b, m).insts[v].dmg, atk + 1)
+	// Cap's Shield: retaliate 1, and attacks against him lose piercing
+	const s = structuredClone(g)
+	put(s, '14029', 'play', 0) // Brute Force: basic attacks gain piercing
+	s.insts[v].tough = 1
+	s.insts[m].zone = 'encDiscard'
+	assert.equal(swing(s, v).insts[v].dmg, stat(s, me, 'atk'))
+	put(s, '56143', 'attached', -1, v)
+	const after = swing(s, v)
+	assert.deepEqual([after.insts[v].dmg, after.insts[v].tough, after.insts[me].dmg], [0, 0, 1])
+})
+
+test('traits and keywords copied from others; retaliate X; rows of thresholds', () => {
+	const { g, v } = fight()
+	// Absorbing Man has the traits of the environments in play
+	const am = put(g, '04076', 'engaged')
+	assert.ok(!named(g, 0, 'secret lair').length)
+	put(g, '24061', 'env')
+	put(g, '24064', 'side') // Top Talent: villain and Elite minions
+	assert.equal(kw(g, v, 'retaliate'), 1)
+	assert.equal(kw(g, am, 'retaliate'), 0)
+	// Earth's Mightiest Heroes: each Avenger minion has the printed keywords of the others
+	const wasp = put(g, '56074', 'engaged')
+	const other = put(g, CARDS.find((c) => c.t === 'minion' && /avenger/i.test(c.tr ?? '') && parse(c).keywords.guard)!.c, 'engaged')
+	assert.equal(kw(g, wasp, 'guard'), 0)
+	put(g, '56077', 'side')
+	assert.ok(kw(g, wasp, 'guard') > 0 && kw(g, other, 'guard') === 1)
+	// Mandrill: retaliate for each confused character
+	const man = put(g, '24016', 'engaged')
+	assert.equal(kw(g, man, 'retaliate'), 0)
+	g.insts[v].conf = 1
+	g.insts[wasp].conf = 1
+	assert.equal(kw(g, man, 'retaliate'), 2)
+	// Escort Vehicle: 3 / 6 / 9 speed counters on the main scheme
+	const car = put(g, '60130', 'engaged')
+	const has = () => ['toughness', 'quickstrike', 'surge'].map((k) => kw(g, car, k))
+	assert.deepEqual(has(), [0, 0, 0])
+	g.insts[g.areas[0].main].mctr = 6
+	assert.deepEqual(has(), [1, 1, 0])
+	// Bullseye's attacks are ranged (no retaliate), until he has the Deadly Sai
+	const b = fight()
+	b.g.insts[b.v].code = '60065'
+	put(b.g, '53034', 'play', 0)
+	assert.equal(kw(b.g, b.me, 'retaliate'), 1)
+	const hurt = (h: Game) => settle(resolveSteps(structuredClone(h), [{ k: 'enemyAttacks', who: 'villain' } as never], { area: 0, player: 0, src: b.v })).insts[b.v].dmg
+	assert.equal(hurt(b.g), 0)
+	put(b.g, '60070', 'attached', -1, b.v)
+	assert.equal(hurt(b.g), 1)
+})
+
+test('Hawkeye\'s Bow: only Arrow attacks are ranged; Touched and Hope Summers', () => {
+	const h = fight('hawkeye')
+	put(h.g, '04002', 'play', 0)
+	assert.deepEqual([kw(h.g, h.me, 'ranged'), kw(h.g, h.me, 'arrow:ranged')], [0, 1])
+	const r = fight('rogue')
+	const t = put(r.g, '38002', 'play', 0, r.v)
+	assert.deepEqual([kw(r.g, r.me, 'retaliate'), kw(r.g, r.me, 'overkill')], [1, 0])
+	r.g.insts[t].host = put(r.g, '01101', 'engaged')
+	assert.deepEqual([kw(r.g, r.me, 'retaliate'), kw(r.g, r.me, 'overkill')], [0, 1])
+})
+
+test('Teamwork: the new minion activates if a teammate is in play; the first minion each round surges', () => {
+	const reveal = (g: Game, code: string) => {
+		const u = put(g, code, 'side', -1)
+		g.insts[u].zone = 'encDeck'
+		g.areas[0].encDeck.unshift(u)
+		g.jobs.push({ k: 'reveal', area: 0, player: 0, uid: u, step: 0, fromDeck: true })
+		return settle(apply(g, { t: 'tool', player: 0, uid: g.players[0].ident, op: 'ready' }))
+	}
+	const said = (g: Game, r: RegExp) => g.log.filter((l) => r.test(l.t)).length
+	const alone = reveal(fight().g, '56074')
+	assert.equal(said(alone, /^Teamwork/), 0)
+	const { g } = fight()
+	put(g, '56150', 'engaged')
+	assert.equal(said(reveal(g, '56074'), /^Teamwork: Wasp/), 1)
+
+	const s = fight().g
+	put(s, '57016', 'side')
+	const one = reveal(s, '01101')
+	assert.equal(said(one, /surge/i), 1)
+	assert.equal(said(reveal(one, '01101'), /surge/i), 1) // the second one doesn't
 })

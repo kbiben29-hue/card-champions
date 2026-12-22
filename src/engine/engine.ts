@@ -195,9 +195,26 @@ export const kw = (g: Game, uid: number, k: string): number => {
 		const m = t.match(new RegExp(`(?:gains|has) ${k}(?: (\\d+))?`))
 		if (m) n = Math.max(n, m[1] ? Number(m[1]) : 1)
 	}
-	for (const { x, q } of grantsTo(g, uid, (q) => !!q.kw?.some((w) => w[0] === k)))
-		for (const [name, v, per] of q.kw!) if (name === k) n += per ? v * perHero(g, x.area) : v
+	for (const { x, q } of grantsTo(g, uid, (q) => q.copy === 'keywords' || !!q.kw?.some((w) => w[0] === k || w[0] === `lose:${k}`))) {
+		if (q.kw?.some((w) => w[0] === `lose:${k}`)) return 0
+		if (q.copy) {
+			// the printed keywords of every other card that fits
+			for (const y of minions(g, x.area)) {
+				const v = y.uid !== uid && !y.facedown && getsIt(g, x, y, q.who, youOf(g, x)) ? P(g, y.uid).keywords[k] : undefined
+				if (v !== undefined && k !== 'victory') n += v === true ? 1 : v < 0 ? -v * perHero(g, x.area) : v
+			}
+			continue
+		}
+		const times = q.per ? tally(g, x, youOf(g, x), q.per, uid) : 1
+		for (const [name, v, per] of q.kw!) if (name === k) n += times * (per ? v * perHero(g, x.area) : v)
+	}
 	return n
+}
+/** Acceleration, hazard, crisis or amplify icons in play: printed ones and gained ones. */
+export function icons(g: Game, area: number, k: 'acc' | 'haz' | 'cri' | 'amp'): number {
+	const all = table(g, area)
+	const gained = all.some((x) => parse(card(x.code)).grants.some((q) => q.kw?.some((w) => w[0] === `icon:${k}`)))
+	return all.reduce((n, x) => n + (card(x.code).ic?.[k] ?? 0) + (gained ? kw(g, x.uid, `icon:${k}`) : 0), 0)
 }
 /** What the cards in play (and the card itself) hand to this one right now. */
 function grantsTo(g: Game, uid: number, wanted: (q: Grant) => boolean): { x: Inst; q: Grant }[] {
@@ -205,10 +222,11 @@ function grantsTo(g: Game, uid: number, wanted: (q: Grant) => boolean): { x: Ins
 	const out: { x: Inst; q: Grant }[] = []
 	for (const x of Object.values(g.insts)) {
 		const own = x.uid === uid
-		if (x.facedown || (!own && (x.area !== t.area || !IN_PLAY.includes(x.zone)))) continue
+		if (x.facedown || (!own && (x.area !== t.area || !(IN_PLAY.includes(x.zone) || x.zone === 'victory')))) continue
 		for (const q of parse(card(x.code)).grants) {
+			const there = IN_PLAY.includes(x.zone) || (x.zone === 'victory' && !!q.if?.some((c) => c.k === 'selfWon'))
 			// a card's own "this card gains …" counts wherever it is (surge is read while it is being revealed)
-			if (!wanted(q) || !(own && q.who === 'self' ? true : IN_PLAY.includes(x.zone) && getsIt(g, x, t, q.who, youOf(g, x)))) continue
+			if (!wanted(q) || !(own && q.who === 'self' ? true : there && getsIt(g, x, t, q.who, youOf(g, x)))) continue
 			if (!q.if || q.if.every((c) => standing(g, x, c, youOf(g, x), uid))) out.push({ x, q })
 		}
 	}
@@ -220,7 +238,17 @@ function grantedTraits(g: Game, uid: number): string[] {
 	if (reading) return []
 	reading = true
 	try {
-		return grantsTo(g, uid, (q) => !!q.traits).flatMap(({ q }) => q.traits!)
+		return grantsTo(g, uid, (q) => !!q.traits || q.copy === 'envTraits' || q.copy === 'yourTraits').flatMap(({ x, q }) => {
+			if (q.copy === 'envTraits') return table(g, x.area).filter((y) => y.zone === 'env').flatMap((y) => traitWords(card(y.code)))
+			if (q.copy !== 'yourTraits') return q.traits!
+			const p = youOf(g, x)
+			if (p < 0) return []
+			// the identity's own gained traits count too (one level only)
+			reading = false
+			const its = traitsOf(g, g.players[p].ident)
+			reading = true
+			return its
+		})
 	} finally {
 		reading = false
 	}
@@ -290,7 +318,24 @@ function standing(g: Game, x: Inst, c: Cond, p: number, who = x.uid): boolean {
 		case 'selfWon':
 			return x.zone === 'victory'
 		case 'inPlay':
-			return named(g, x.area, c.name).length > 0
+			return named(g, x.area, c.name).length > 0 !== !!c.not
+		case 'count':
+			return tally(g, x, p, c.what, who) >= c.n
+		case 'players':
+			return g.areas[x.area].players.length >= c.n
+		case 'healthy':
+			return !!pl && left(pl.ident) >= (card(pl.hero).hp ?? 0)
+		case 'wonCard':
+			return Object.values(g.insts).some((y) => y.area === x.area && y.zone === 'victory' && sameName(card(y.code), c.name))
+		case 'shows':
+			return named(g, x.area, c.name).some((u) => traitWords(C(g, u)).includes(c.trait))
+		case 'routed':
+			return (g.areas[x.area].routed ?? []).length === c.n
+		case 'hostIs': {
+			const h = x.host !== undefined ? g.insts[x.host] : undefined
+			if (!h) return false
+			return { minion: h.zone === 'engaged', villain: h.zone === 'villain', ally: card(h.code).t === 'ally', identity: h.zone === 'identity', hero: h.zone === 'identity' && g.players[h.owner].form === 'hero' }[c.is]
+		}
 		case 'expert':
 			return g.areas[x.area].expert
 		case 'traitEnv':
@@ -358,6 +403,8 @@ function tally(g: Game, x: Inst, p: number, what: string, who = x.uid): number {
 	let m: RegExpMatchArray | null
 	if (/^damage tokens? here$/.test(what)) return x.dmg
 	if (/^acceleration tokens? on the main scheme$/.test(what)) return I(g, ar.main).ctr
+	if (/^(?:[\w-]+ )?counters? on the main scheme$/.test(what)) return I(g, ar.main).mctr ?? 0
+	if ((m = what.match(/^threat on (.+)$/))) return I(g, m[1] === 'the main scheme' ? ar.main : (named1(m[1]) ?? ar.main)).thr * (m[1] === 'the main scheme' || named1(m[1]) !== undefined ? 1 : 0)
 	if ((m = what.match(/^(?:[\w-]+ )?counters? (?:on )?(.+)$/))) {
 		const u = named1(m[1])
 		return u === undefined ? 0 : I(g, u).ctr
@@ -377,8 +424,9 @@ function tally(g: Game, x: Inst, p: number, what: string, who = x.uid): number {
 	}
 	if (what === 'minion engaged with you') return engaged(g, p).length
 	if ((m = what.match(/^(confused|stunned) enemy in play$/))) return enemies(g, x.area).filter((u) => (m![1] === 'confused' ? I(g, u).conf : I(g, u).stun) > 0).length
+	if ((m = what.match(/^(confused|stunned) characters in play$/))) return [...enemies(g, x.area), ...ar.players.filter((q) => !g.players[q].out).flatMap((q) => charactersOf(g, q))].filter((u) => (m![1] === 'confused' ? I(g, u).conf : I(g, u).stun) > 0).length
 	if ((m = what.match(/^tough status cards? on (.+)$/))) return I(g, named1(m[1]) ?? x.uid).tough
-	if (what.startsWith('[crisis]')) return table(g, x.area).reduce((a, y) => a + Object.values(card(y.code).ic ?? {}).reduce((b: number, n) => b + (n ?? 0), 0), 0)
+	if (what.startsWith('[crisis]')) return (['acc', 'haz', 'cri', 'amp'] as const).reduce((a, k) => a + icons(g, x.area, k), 0)
 	if (what === "the main scheme's current stage number") return Number.parseInt(String(card(I(g, ar.main).code).stage)) || 1
 	if (what === 'the highest thw value among characters in play') return Math.max(0, ...ar.players.filter((q) => !g.players[q].out).flatMap((q) => charactersOf(g, q)).map((u) => stat(g, u, 'thw')))
 	if (!pl) return 0
@@ -418,6 +466,11 @@ function getsIt(g: Game, x: Inst, t: Inst, w: Mod['who'], p: number): boolean {
 	if (w === 'villain') return t.zone === 'villain'
 	if (w === 'hero') return t.zone === 'identity' && t.owner === p
 	if ('each' in w) return fitsEach(g, x, t, w.each, p)
+	if ('card' in w) {
+		const q = w.card
+		const c = card(t.code)
+		return t.owner < 0 && !t.facedown && !(q.other && x.uid === t.uid) && (!q.type || c.t === q.type) && (!q.name || sameName(c, q.name)) && (!q.trait || traitWords(c).includes(q.trait))
+	}
 	// "Thor gets +1 ATK" on a player's own card is about that player's identity
 	return !t.facedown && sameName(card(t.code), w.name) && (x.owner < 0 || x.zone === 'identity' || t.zone !== 'identity' || t.owner === (x.owner >= 0 ? x.owner : p))
 }
@@ -492,6 +545,12 @@ function tell(g: Game, on: Ev['on'], uid?: number, more: Partial<Ev> = {}): bool
 /** A card is in play now: it entered play, engaged somebody, or was attached. The last one pushed resolves first. */
 function entered(g: Game, uid: number) {
 	const x = I(g, uid)
+	// Teamwork: if another minion with that trait is in play, the new one activates (FFG's 2024 wording: only the new one)
+	const team = x.zone === 'engaged' && !x.facedown && g.phase !== 'setup' ? P(g, uid).team : undefined
+	if (team && minions(g, x.area).some((m) => m.uid !== uid && hasAny(g, m.uid, [team]))) {
+		log(g, `Teamwork: ${nameOf(g, uid)} activates.`, x.ctrl)
+		g.jobs.push({ ...activation(g, x.area, uid, x.ctrl, 'attack'), auto: true })
+	}
 	if (x.host !== undefined) tell(g, 'attachedTo', uid, { host: x.host })
 	if (x.zone === 'engaged') tell(g, 'engages', uid)
 	tell(g, 'enters', uid)
@@ -712,7 +771,7 @@ export function newGame(s: Setup): Game {
 		ar.main = make(g, main1.back ?? main1.c, -1, ai, 'main')
 		const m = I(g, ar.main)
 		const mc = card(m.code)
-		m.thr = (mc.bt ?? 0) * (has(mc, 'btF') ? 1 : perHero(g, ai))
+		m.thr = (mc.bt ?? 0) * (has(mc, 'btF') ? 1 : perHero(g, ai)) + kw(g, ar.main, 'hinder')
 		log(g, `${sc.name}: ${card(ar.villainSeq[0]).n} (${card(ar.villainSeq[0]).stage ?? ''}) and ${mc.n}.`)
 	})
 	for (const p of g.players) draw(g, p.id, handSize(g, p.id))
@@ -939,12 +998,13 @@ function endPlayerPhase(g: Game, area: number) {
 		for (const x of Object.values(g.insts)) if (x.area === area) x.bonus = undefined
 		for (const x of Object.values(g.insts)) if (x.ctrl === p) x.used = x.used?.filter((n) => n >= 100) // keep round limits
 	}
-	for (const q of g.plays ?? []) if (q.area === area) q.past = true
+	for (const q of [...(g.plays ?? []), ...(g.shown ?? [])]) if (q.area === area) q.past = true
 }
 
 function endRound(g: Game) {
 	for (const x of Object.values(g.insts)) if (x.bonus) x.bonus = undefined
 	g.plays = undefined
+	g.shown = undefined
 	for (const ar of g.areas) {
 		// Temporary cards
 		for (const x of Object.values(g.insts)) if (x.area === ar.id && (x.zone === 'play' || x.zone === 'attached') && kw(g, x.uid, 'temporary')) discard(g, x.uid)
@@ -1037,9 +1097,7 @@ function stepVillainPhase(g: Game, j: Extract<Job, { k: 'villainPhase' }>): bool
 		g.phaseArea = ar.id
 		const m = I(g, ar.main)
 		const mc = card(m.code)
-		let n = (mc.esc ?? 0) * (has(mc, 'escF') ? 1 : perHero(g, ar.id)) + m.ctr
-		for (const x of [...sides(g, ar.id), ...inZone(g, ar.id, 'env'), ...inZone(g, ar.id, 'attached'), ...minions(g, ar.id), I(g, ar.villain)])
-			n += card(x.code).ic?.acc ?? 0
+		const n = (mc.esc ?? 0) * (has(mc, 'escF') ? 1 : perHero(g, ar.id)) + m.ctr + icons(g, ar.id, 'acc')
 		placeThreat(g, ar.main, n, { area: ar.id, player: order[0], src: ar.main })
 		log(g, `Villain phase: ${n} threat on ${mc.n} (${m.thr}/${threshold(g, ar.id)}).`)
 		g.banner = `Villain phase: +${n} threat`
@@ -1060,8 +1118,7 @@ function stepVillainPhase(g: Game, j: Extract<Job, { k: 'villainPhase' }>): bool
 		// 3. deal encounter cards: 1 per player + 1 per hazard icon
 		j.step = 3
 		for (const p of order) dealTo(g, p)
-		let haz = 0
-		for (const x of [...sides(g, ar.id), ...inZone(g, ar.id, 'env'), I(g, ar.main), ...minions(g, ar.id)]) haz += card(x.code).ic?.haz ?? 0
+		const haz = icons(g, ar.id, 'haz')
 		for (let k = 0; k < haz; k++) dealTo(g, order[k % order.length])
 		return false
 	}
@@ -1192,10 +1249,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		}
 		j.turn = (j.turn ?? 0) + 1
 		const bc = C(g, b)
-		let boost = off ? 0 : (bc.boost ?? 0) + (j.perBoost ?? 0)
-		let amp = 0
-		for (const x of [...sides(g, j.area), ...inZone(g, j.area, 'env'), I(g, g.areas[j.area].main)]) amp += card(x.code).ic?.amp ?? 0
-		if (amp) placeThreat(g, g.areas[j.area].main, amp, { area: j.area, player: j.target, src: b })
+		let boost = off ? 0 : (bc.boost ?? 0) + (j.perBoost ?? 0) + icons(g, j.area, 'amp') // amplify: each boost card gets 1 more
 		emit(g, foeEv('boosted', b))
 		const ab = has(bc, 'boostS') && off !== 'both' ? P(g, b).abilities.find((a) => a.timing === 'boost') : undefined
 		for (const st of ab?.steps ?? []) {
@@ -1266,7 +1320,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			const dmg = left()
 			const open = foeEv('foeActed', victim)
 			const overkill = j.gains.includes('overkill') || kw(g, j.enemy, 'overkill') > 0
-			const piercing = j.gains.includes('piercing') || kw(g, j.enemy, 'piercing') > 0
+			const piercing = (j.gains.includes('piercing') || kw(g, j.enemy, 'piercing') > 0) && !kw(g, victim, 'against:blunt')
 			const vi = g.insts[victim]
 			if (vi) {
 				if (piercing) dropTough(g, victim)
@@ -1284,7 +1338,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 				log(g, `${ename} deals ${dealt} damage to ${nameOf(g, victim)}.`, j.target)
 				// retaliate
 				if (g.insts[victim] && vi.zone !== 'discard') {
-					back = kw(g, victim, 'retaliate')
+					back = (j.gains.includes('ranged') && !kw(g, j.enemy, 'lose:ranged')) || kw(g, j.enemy, 'ranged') ? 0 : kw(g, victim, 'retaliate')
 				}
 			}
 		}
@@ -1378,6 +1432,14 @@ function stepReveal(g: Game, j: Extract<Job, { k: 'reveal' }>): boolean {
 				i.zone = 'boost' // treachery / obligation: resolve, then discard
 		}
 		if (kw(g, j.uid, 'surge')) j.surge = true
+		// "The first minion revealed each round gains surge"
+		for (const x of table(g, j.area))
+			for (const r of x.uid === j.uid ? [] : rulesOn(g, x, 'firstSurge')) {
+				const fits = (u: number) => (r.what.startsWith('copy of ') ? sameName(C(g, u), r.what.slice(8)) : isWhat(g, u, r.what))
+				if ((r.mine && holder(g, x) !== j.player) || !fits(j.uid)) continue
+				if (!(g.shown ?? []).some((q) => q.area === j.area && !(r.per === 'phase' && q.past) && (!r.mine || q.player === j.player) && g.insts[q.uid] && fits(q.uid))) j.surge = true
+			}
+		g.shown = [...(g.shown ?? []), { uid: j.uid, player: j.player, area: j.area }]
 		const inc = kw(g, j.uid, 'incite')
 		if (inc) placeThreat(g, g.areas[j.area].main, inc, ctx)
 		const hind = kw(g, j.uid, 'hinder')
@@ -1602,6 +1664,7 @@ function advanceMain(g: Game, ar: Area, how: 'threat' | 'counters' | 'effect') {
 	m.mctr = 0
 	const mc = card(m.code)
 	m.thr = (mc.bt ?? 0) * (has(mc, 'btF') ? 1 : perHero(g, ar.id))
+	m.thr += kw(g, m.uid, 'hinder')
 	log(g, `The main scheme advances to ${mc.n} (${mc.stage}).`)
 	g.banner = `${mc.n}: stage ${mc.stage}`
 	const ctx = { area: ar.id, player: ar.players[ar.first], src: m.uid }
@@ -1613,6 +1676,8 @@ function advanceMain(g: Game, ar: Area, how: 'threat' | 'counters' | 'effect') {
 function checkState(g: Game) {
 	for (const ar of g.areas) {
 		if (ar.result) continue
+		// "The first player gains control of …"
+		for (const x of table(g, ar.id)) if (x.zone === 'play' && x.host === undefined && x.ctrl !== ar.players[ar.first] && rulesOn(g, x, 'firstPlayers').length) x.ctrl = ar.players[ar.first]
 		// villain defeated
 		const v = g.insts[ar.villain]
 		const beaten = !!v && falls(g, v, v.dmg >= stat(g, ar.villain, 'hp') && !unbeatable(card(v.code)))
@@ -2161,7 +2226,7 @@ const current = (g: Game) => [...g.jobs].reverse().find((x): x is PowerJob | Ext
 
 function power(g: Game, j: Pick<PowerJob, 'area' | 'player' | 'uid' | 'mode' | 'ctx'> & Partial<PowerJob>): PowerJob {
 	const steps = j.steps ?? []
-	const gains = [...steps.flatMap((s) => (s.k === 'attackGains' ? [s.kw as string] : [])), ...(j.mode === 'attack' ? ['overkill', 'piercing', 'ranged'].filter((k) => kw(g, j.uid, k) || (j.basic && kw(g, j.uid, `basic:${k}`))) : [])]
+	const gains = [...steps.flatMap((s) => (s.k === 'attackGains' ? [s.kw as string] : [])), ...(j.mode === 'attack' ? ['overkill', 'piercing', 'ranged'].filter((k) => kw(g, j.uid, k) || (j.basic && kw(g, j.uid, `basic:${k}`)) || (!!g.insts[j.ctx.src] && traitWords(C(g, j.ctx.src)).some((t) => kw(g, j.uid, `${t}:${k}`)))) : [])]
 	const job: PowerJob = { k: 'power', id: g.next++, step: 0, targets: [], plus: 0, gains, alive: [], dealt: 0, cons: 0, after: [], ...j }
 	g.jobs.push(job)
 	return job
@@ -2184,20 +2249,25 @@ function resolve(g: Game, ab: Ability, steps: Step[], ctx: Ctx, pick?: number, e
 }
 
 /** "When Loki would take damage from an attack", "When Kang is attacked": true while cards still have to resolve */
+/** Overkill, piercing… of an attack on this enemy: some cards change the attacks aimed at it. */
+const gainsOn = (g: Game, pj: PowerJob, t: number) => [...pj.gains, ...['overkill', 'piercing'].filter((k) => kw(g, t, `against:${k}`))].filter((k) => k !== 'piercing' || !kw(g, t, 'against:blunt'))
 function aboutToHit(g: Game, pj: PowerJob, t: number, n: number): boolean {
 	pj.facing = t
-	return emit(g, { on: 'hurting', area: pj.area, player: pj.player, card: t, attacker: pj.uid, dealt: Math.max(0, n), gains: pj.gains, hit: { src: pj.uid, player: pj.player, how: 'attack', basic: pj.basic, excess: 0, exact: false } })
+	if (n > 0) n += kw(g, t, 'against:plus')
+	return emit(g, { on: 'hurting', area: pj.area, player: pj.player, card: t, attacker: pj.uid, dealt: Math.max(0, n), gains: gainsOn(g, pj, t), hit: { src: pj.uid, player: pj.player, how: 'attack', basic: pj.basic, excess: 0, exact: false } })
 }
 /** One enemy takes the damage of an attack: piercing, overkill, and what responses will want to know. */
 function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
 	const x = I(g, t)
+	const gains = gainsOn(g, pj, t)
+	if (n > 0) n += kw(g, t, 'against:plus')
 	n = softened(pj, t, n)
 	if (pj.shut) {
 		if (pj.shut === 'back' && n) strike(g, pj.uid, n, { area: pj.area, player: pj.player, src: t })
 		log(g, `All ${n} damage to ${nameOf(g, t)} is prevented.`, pj.player)
 		n = 0
 	}
-	if (pj.gains.includes('piercing')) dropTough(g, t)
+	if (gains.includes('piercing')) dropTough(g, t)
 	const left = Math.max(0, stat(g, t, 'hp') - x.dmg)
 	const minion = x.zone === 'engaged'
 	const dealt = damage(g, t, n, ctx)
@@ -2209,7 +2279,7 @@ function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
 	pj.alive = pj.alive.filter((u) => u !== t)
 	if (dead) pj.killed = true
 	else pj.alive.push(t)
-	if (minion && dead && dealt > left && pj.gains.includes('overkill')) {
+	if (minion && dead && dealt > left && gains.includes('overkill')) {
 		strike(g, g.areas[pj.area].villain, dealt - left, ctx)
 		log(g, `Overkill: ${dealt - left} damage to ${nameOf(g, g.areas[pj.area].villain)}.`, pj.player)
 	}
@@ -2263,7 +2333,8 @@ function stepPower(g: Game, j: PowerJob): boolean {
 			hitFoe(g, j, t, n, j.ctx)
 			if (!j.targets.includes(t)) j.targets.push(t)
 		} else {
-			const n = Math.max(0, stat(g, j.uid, a.zone === 'identity' && kw(g, t, 'assault') ? 'atk' : 'thw') + j.plus)
+			if (kw(g, t, 'assault')) j.assault = true
+			const n = Math.max(0, stat(g, j.uid, j.assault ? 'atk' : 'thw') + j.plus)
 			log(g, `${who} thwarts ${liftThreat(g, j, t, n, j.ctx)} threat.`, p)
 		}
 		return false
@@ -2293,7 +2364,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 	}
 	if (j.basic && a?.zone === 'play' && j.cons !== 'none') {
 		const c = card(a.code)
-		const n = ((j.mode === 'attack' ? c.ac : c.tc) ?? 0) + j.cons
+		const n = ((j.mode === 'attack' || j.assault ? c.ac : c.tc) ?? 0) + j.cons
 		if (n > 0) strike(g, j.uid, n, { area: j.area, player: p, src: j.uid, how: 'cons' })
 	}
 	return true
@@ -2991,7 +3062,7 @@ function targetsFor(g: Game, who: Who, ctx: Ctx, attackTag = false): number[] {
 			return []
 	}
 }
-const crisis = (g: Game, area: number) => sides(g, area).some((s) => (card(s.code).ic?.cri ?? 0) > 0)
+const crisis = (g: Game, area: number) => icons(g, area, 'cri') > 0
 
 /** The cards a "each X" / fixed reference means. */
 const IN_PLAY: Zone[] = ['villain', 'engaged', 'side', 'main', 'env', 'attached', 'play', 'identity']

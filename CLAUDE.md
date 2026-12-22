@@ -107,6 +107,10 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   "Max 1 per ally" is in `attachTargets(…, uid)`. Always pay with `costOf()` + `payFor()` + `spend(…, paidFor)`, and use `resourcesOf(g, uid, paidFor)` for what a
   card generates, `printedRes()` for its icons. `covers()` checks Requirement types. `tolls()` = "as an additional cost to attack / change form". The ally
   limit is checked in `checkState()` only. `untracked()`: Giant forms and Vision's mass form don't exist in the game yet, so they never block a card.
+  **Gained keywords and traits** (R15; `readGrant()` / `cutGrant()` in constants.ts → `Parsed.grants` ↔ `kw()`, `grantedTraits()`, `icons()`): `Grant.who` like `Mod.who`, or `card`
+  = encounter cards while they are revealed ("each Tech attachment gains surge"). Special names in `Grant.kw`: `basic:piercing` (basic attacks), `arrow:ranged` (attacks from Arrow cards),
+  `against:overkill` / `against:plus` / `against:blunt` (attacks aimed at it, `gainsOn()`), `lose:ranged`, `icon:acc|haz|cri|amp`. `per` = retaliate X, `copy` = somebody else's keywords / traits.
+  Always count icons with `icons()`, never `card.ic`. Teamwork (`Parsed.team`) activates only the new minion, from `entered()` (Rules Reference 1.6). `firstSurge` uses `g.shown`.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).
