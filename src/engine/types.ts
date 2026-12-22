@@ -48,7 +48,7 @@ export interface Inst {
 	/** its text box is treated as if it were blank */
 	blank?: true
 	/** temporary stat bonuses until the end of the phase */
-	bonus?: { atk?: number; thw?: number; def?: number; sch?: number; shield?: number }
+	bonus?: { atk?: number; thw?: number; def?: number; sch?: number; shield?: number; /** these characters get +n ATK for basic attacks against it */ prey?: { by: string[]; n: number }[] }
 	/** abilities already used this round / phase (index) */
 	used?: number[]
 	/** for the main scheme: which side shows */
@@ -277,6 +277,8 @@ export type Job =
 			cap?: number
 			removes?: boolean
 			perBoost?: number
+			/** its threat goes on this scheme instead of the main scheme */
+			onto?: number
 			/** the boost card being turned faceup (index), announced, and how it is cancelled */
 			turn?: number
 			peek?: boolean

@@ -120,6 +120,10 @@ export type Rule =
 	/** "cannot take more than 5 damage from a single attack" / "cannot have more than 6[per_hero] sustained damage" */
 	| { k: 'most'; n: number; of: 'attack' | 'total'; perHero?: true; who: Whom; if?: Cond[] }
 	| { k: 'allyMustDefend' }
+	/** the scheme it is attached to needs n more threat for each acceleration token on it */
+	| { k: 'raise'; n: number }
+	/** other players can't use player card abilities during your turn */
+	| { k: 'quiet' }
 	/** "Your hero's basic thwart power can only remove threat from the scheme with the most threat" */
 	| { k: 'thwartMost' }
 	/** "Reduce the damage X takes from each attack by 1": n, or your hero's DEF. foe / card / ranged: not when the attacker (or the attack card) has this trait, or the attack is ranged */
@@ -418,6 +422,8 @@ function readRule(s: string): Rule[] | null {
 	if ((m = t.match(/^requirement \(((?:\[(?:energy|mental|physical|wild)\]\s*)+)\)/))) return [{ k: 'need', r: [...m[1].matchAll(/\[(\w)/g)].map((x) => x[1]).join('') }]
 	if ((m = t.match(/^spend this card only in (hero|alter-ego) form$/))) return [{ k: 'spendIn', form: m[1] === 'hero' ? 'hero' : 'alter' }]
 	if (/^this card does not count toward your hand size$/.test(t)) return [{ k: 'light' }]
+	if ((m = t.match(/^increase the target threat value of attached scheme by (\d+) for each acceleration token on it$/))) return [{ k: 'raise', n: Number(m[1]) }]
+	if (/^other players cannot resolve player card abilities during your turn$/.test(t)) return [{ k: 'quiet' }]
 	if (/^(?:(?:this card|he|she|it) )?does not count against (?:your |the )?ally limit$/.test(t)) return [{ k: 'free' }]
 	if (/^this scheme does not count against the player side scheme limit$/.test(t)) return [{ k: 'freeScheme' }]
 	if ((m = t.match(/^counts as (\d+) restricted cards$/))) return [{ k: 'weighs', n: Number(m[1]) }]

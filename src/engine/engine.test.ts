@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios } from '../data/data'
-import { actionsFor, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, resolveSteps, stat, thwartTargets, kw, hasTrait, icons, type Game, type Intent } from './engine'
+import { actionsFor, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -2270,4 +2270,195 @@ test("Thor: Lightning Strike goes through tough with Aerial, Odin's Anger, Trick
 	g.insts[main].thr = 0
 	const types = new Set(g.players[0].deck.slice(0, 3).map((u) => card(g.insts[u].code).t)).size
 	assert.equal(settle(turnUp(g, '06030').g).insts[main].thr, types)
+})
+
+test("Wolverine: claws start in play and play attacks for damage; Healing Factor, Jubilee, Berserker Barrage, Death Factor", () => {
+	const fresh = newGame({ mode: 'coop', seed: 3, players: [{ name: 'A', hero: 'wolverine', deck: deckCodes(starterDeck('wolverine', 'aggression', null, 3)), area: 0 }], areas: [{ scenario: 'rhino', modular: [], expert: false }] })
+	const claws0 = named(fresh, 0, "Wolverine's Claws")[0]
+	assert.deepEqual([fresh.insts[claws0].zone, fresh.players[0].hand.length, fresh.players[0].deck.includes(claws0)], ['play', handSize(fresh, 0), false])
+
+	const { g, ids, me, v } = fight('wolverine', ['35008', '01088', '35003', '01088', '01089', '01090'])
+	const claws = named(g, 0, "Wolverine's Claws")[0]
+	g.insts[claws].ex = false
+	g.insts[me].dmg = 0
+	g.insts[v].dmg = 0
+	g.insts[v].tough = 1
+	const cost = card('35008').cost!
+	// only the attack event can be chosen; piercing takes the tough card off, nothing is paid
+	const a = settle(apply(g, { t: 'ability', player: 0, uid: claws, ab: 0 }))
+	assert.deepEqual([a.insts[ids[0]].zone, a.insts[me].dmg, a.insts[v].dmg, a.insts[v].tough, a.insts[claws].ex, a.players[0].hand.length], ['discard', cost, 4, 0, true, 5])
+	const none = structuredClone(g)
+	none.players[0].hand = none.players[0].hand.filter((u) => u !== ids[0])
+	assert.throws(() => apply(none, { t: 'ability', player: 0, uid: claws, ab: 0 }), /can't pay/)
+
+	// Berserker Barrage again after a defeat, for 2 damage
+	g.insts[v].tough = 0
+	const thug = put(g, '01110', 'engaged', -1)
+	let b = apply(g, { t: 'play', player: 0, uid: ids[0], pay: [], target: thug })
+	assert.equal(b.insts[thug].zone, 'encDiscard')
+	assert.match(b.queue[0].text, /defeated an enemy/)
+	b = settle(answer(b, 0))
+	assert.deepEqual([b.insts[me].dmg, b.insts[v].dmg], [2, 4])
+
+	// Jubilee: +2 for basic attacks against the chosen enemy, this phase only
+	const h = structuredClone(g)
+	const other = put(h, '01110', 'engaged', -1)
+	h.insts[v].dmg = 0
+	h.players[0].pool = 'wwwww'
+	let j = apply(h, { t: 'play', player: 0, uid: ids[2], pay: [] })
+	while (j.queue[0]?.kind === 'window') j = answer(j, 0)
+	j = settle(answer(j, v))
+	const atk = stat(j, me, 'atk')
+	assert.equal(settle(hit(j, v)).insts[v].dmg, atk + 2)
+	assert.equal(settle(hit(j, other)).insts[v].dmg, 0)
+
+	// Healing Factor heals 2 when the player phase begins
+	const w = structuredClone(g)
+	w.insts[me].dmg = 4
+	w.areas[0].encDeck.forEach((u) => (w.insts[u].code = '01110'))
+	const before = settle(apply(w, { t: 'endTurn', player: 0 }), true)
+	assert.ok(before.log.some((l) => /heals 2 damage/.test(l.t)))
+
+	// Death Factor: discard it instead of healing, or keep it and heal
+	const d = structuredClone(g)
+	d.players[0].form = 'alter'
+	d.insts[me].code = d.players[0].alter
+	d.insts[me].dmg = 5
+	const df = put(d, '35030', 'attached', -1, me)
+	const ask = apply(d, { t: 'basic', player: 0, power: 'recover' })
+	assert.equal(ask.queue[0].kind, 'window')
+	const off = settle(answer(ask, 0))
+	assert.deepEqual([off.insts[df].zone, off.insts[me].dmg], ['encDiscard', 5])
+	const heals = answer(ask, null)
+	assert.equal(heals.insts[df].zone, 'attached')
+	assert.equal(heals.insts[me].dmg, Math.max(0, 5 - stat(d, me, 'rec')))
+
+	// Regenerative Healing takes off both kinds of status card
+	const r = put(d, '35012', 'hand')
+	d.insts[me].stun = d.insts[me].conf = 1
+	d.players[0].pool = 'wwww'
+	const clean = settle(answer(apply(d, { t: 'play', player: 0, uid: r, pay: [] }), 1))
+	assert.deepEqual([clean.insts[me].stun, clean.insts[me].conf], [0, 0])
+})
+
+test('Black Widow: Attacrobatics, Taskmaster as a boost card, Burn Notice', () => {
+	const { g, me, v } = fight('black_widow', [], ['08006'])
+	const [acro] = named(g, 0, 'Attacrobatics')
+	const boosted = CARDS.find((c) => c.f === 'encounter' && c.boost === 2 && !/boost/i.test(c.x ?? '') && c.t === 'treachery')!.c
+	const swing = (h: Game, code: string) => {
+		const b = h.next++
+		h.insts[b] = { uid: b, code, owner: -1, ctrl: -1, area: 0, zone: 'encDeck', dmg: 0, thr: 0, ctr: 0, ex: false, stun: 0, conf: 0, tough: 0 }
+		h.areas[0].encDeck.unshift(b)
+		h.insts[me].dmg = h.insts[v].dmg = 0
+		return resolveSteps(h, [{ k: 'activate', mode: 'attack' }], { area: 0, player: 0, src: v })
+	}
+	const no = (h: Game) => {
+		while (h.queue[0]?.kind === 'defend') h = answer(h, null)
+		return h
+	}
+	const asked = no(swing(structuredClone(g), boosted))
+	assert.equal(asked.queue[0].kind, 'window')
+	const used = settle(answer(asked, 0))
+	const kept = settle(answer(asked, null))
+	assert.deepEqual([used.insts[acro].zone, used.insts[v].dmg, kept.insts[me].dmg - used.insts[me].dmg], ['discard', 2 + 1, 2]) // and Widowmaker: 1 more for using a Preparation
+
+	// +1 ATK for each upgrade you control
+	const t0 = settle(swing(structuredClone(g), '08026')).insts[me].dmg
+	const more = structuredClone(g)
+	put(more, '08006', 'play')
+	assert.equal(settle(swing(more, '08026')).insts[me].dmg - t0, 1)
+
+	const preps = CARDS.filter((c) => c.st === 'black_widow' && /preparation/i.test(c.tr ?? '')).sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0))
+	const n = structuredClone(g)
+	n.insts[acro].zone = 'removed'
+	const dear = put(n, preps[0].c, 'play')
+	const cheap = put(n, preps[preps.length - 1].c, 'play')
+	const burnt = settle(answer(turnUp(n, '08025').g, 1))
+	assert.deepEqual([burnt.insts[dear].zone, burnt.insts[cheap].zone], ['discard', 'play'])
+	// an exhausted identity can't be exhausted again: only the other option is left
+	n.insts[me].ex = true
+	const q = turnUp(n, '08025').g.queue[0]
+	assert.equal(q.kind === 'choose' && q.options.length, 1)
+})
+
+test("Black Panther: Foresight after the mulligan, Affairs of State, Ritual Combat", () => {
+	let start = game('rhino', ['black_panther'])
+	const size = start.players[0].hand.length
+	start = apply(start, { t: 'mulligan', player: 0, cards: [] })
+	assert.equal(start.queue[0]?.kind, 'searchPick')
+	const pick = (start.queue[0] as { options: number[] }).options[0]
+	start = answer(start, pick)
+	assert.deepEqual([start.players[0].hand.length, start.insts[pick].zone, start.phase], [size + 1, 'hand', 'player'])
+
+	const { g, me, main } = fight('black_panther', [], ['01046', '01047'])
+	const state = answer(turnUp(g, '01155').g, 1)
+	assert.equal(state.queue[0].kind, 'target')
+	const gone = (state.queue[0] as { options: number[] }).options[1]
+	assert.equal(settle(answer(state, gone)).insts[gone].zone, 'discard')
+
+	const x = 1 + (card(g.insts[g.areas[0].encDeck[0]].code).boost ?? 0)
+	g.insts[me].dmg = g.insts[main].thr = 0
+	const rc = turnUp(g, '01159').g
+	assert.equal(settle(answer(rc, 0)).insts[me].dmg, x)
+	assert.equal(settle(answer(rc, 1)).insts[main].thr, x)
+})
+
+test("Deadpool: acceleration tokens, Armed to the Teeth, This Card is Fire, The Merc with the Mouth, Butler", () => {
+	const { g, ids, me, v, main } = fight('deadpool', ['44003', '44012', '44011', '44009'], ['44010', '01058'])
+	const [talk, fire, over, armed, katana, ally] = ids
+	g.players[0].pool = 'wwwwwwwwww'
+	g.insts[main].ctr = 1
+	const stunned = settle(answer(apply(g, { t: 'play', player: 0, uid: talk, pay: [] }), 0))
+	assert.deepEqual([stunned.insts[main].ctr, stunned.insts[v].stun, stunned.insts[v].conf], [2, 1, 1])
+	const drew = settle(answer(apply(stunned, { t: 'play', player: 0, uid: put(stunned, '44003', 'hand'), pay: [] }), 1))
+	assert.deepEqual([drew.insts[me].ex, drew.players[0].hand.length], [true, stunned.players[0].hand.length - 1 + 2])
+
+	// It Ain't Over…: 2 more threat for each token
+	const top = threshold(g, 0)
+	put(g, '01107', 'side', -1)
+	const longer = settle(apply(g, { t: 'play', player: 0, uid: over, pay: [] }))
+	assert.deepEqual([longer.insts[over].host, threshold(longer, 0)], [main, top + 2])
+
+	// Armed to the Teeth: pick any aspect's weapon, later swap it with one you control
+	let a = apply(g, { t: 'play', player: 0, uid: armed, pay: [] })
+	assert.equal(a.queue[0].kind, 'searchPick')
+	const opts = (a.queue[0] as { options: number[] }).options
+	assert.ok(opts.length > 5 && opts.every((u) => /weapon/i.test(card(a.insts[u].code).tr ?? '')))
+	const bazooka = opts.find((u) => a.insts[u].code === '44052')!
+	a = answer(a, bazooka)
+	assert.deepEqual([a.insts[bazooka].zone, a.insts[bazooka].host, opts.filter((u) => a.insts[u]).length], ['removed', armed, 1])
+	const sw = settle(apply(a, { t: 'ability', player: 0, uid: armed, ab: 1 }))
+	assert.deepEqual([sw.insts[bazooka].zone, sw.insts[katana].zone, sw.insts[katana].host], ['play', 'removed', armed])
+
+	// This Card is Fire burns in your hand, and deals what you have sustained
+	g.insts[me].dmg = 3
+	g.insts[v].dmg = 0
+	assert.equal(settle(apply(g, { t: 'play', player: 0, uid: fire, pay: [], target: v })).insts[v].dmg, 3)
+	const burns = (h: Game) => settle(apply(h, { t: 'endTurn', player: 0 })).log.filter((l) => /^This Card is Fire: 1 damage/.test(l.t)).length
+	const safe = structuredClone(g)
+	safe.players[0].hand = safe.players[0].hand.filter((u) => u !== fire)
+	safe.insts[fire].zone = 'removed'
+	assert.deepEqual([burns(g), burns(safe)], [1, 0])
+	g.players[0].form = 'alter'
+	assert.match(playProblem(g, 0, fire) ?? '', /Hero only/)
+	g.players[0].form = 'hero'
+
+	const ob = put(g, '44032', 'attached', -1)
+	g.insts[ob].zone = 'encDiscard'
+	const merc = settle(resolveSteps(g, [{ k: 'thatCard', then: 'reveal' }], { area: 0, player: 0, src: v, that: ob }))
+	assert.deepEqual([merc.insts[ob].zone, merc.insts[ally].ex], ['play', true])
+	g.insts[ob].zone = 'removed'
+
+	// Butler's threat goes on his side scheme while it is in play
+	const plot = CARDS.find((c) => c.n === 'Involuntary Procedures')!.c
+	const butler = put(g, '44033', 'engaged', -1)
+	const scheme = (h: Game) => settle(resolveSteps(h, [{ k: 'activate', mode: 'scheme', minions: true }], { area: 0, player: 0, src: v }))
+	g.insts[main].thr = 0
+	// the villain is confused, so only Butler schemes
+	g.insts[v].conf = 1
+	const n = stat(g, butler, 'sch')
+	const alone = scheme(g)
+	const side = put(g, plot, 'side', -1)
+	const with_ = scheme(g)
+	assert.deepEqual([alone.insts[main].thr, with_.insts[main].thr, with_.insts[side].thr], [n, 0, n])
 })

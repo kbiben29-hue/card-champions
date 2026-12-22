@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**24 of 209 jobs done. 2180 of 4187 cards (52%) need nothing more.**
+**28 of 209 jobs done. 2202 of 4187 cards (53%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (5/71)
+## 2. Heroes (9/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -51,16 +51,16 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-captain_america** ~~Captain America (Steve Rogers)~~
 - [x] **H-hulk** ~~Hulk (Bruce Banner)~~
 - [x] **H-thor** ~~Thor (Odinson)~~
-- [ ] **H-wolverine** Wolverine (Logan) · 8
-- [ ] **H-black_widow** Black Widow (Natasha Romanoff) · 4
-- [ ] **H-black_panther** Black Panther (T'Challa) · 4
-- [ ] **H-deadpool** Deadpool (Wade Wilson) · 8
+- [x] **H-wolverine** ~~Wolverine (Logan)~~
+- [x] **H-black_widow** ~~Black Widow (Natasha Romanoff)~~
+- [x] **H-black_panther** ~~Black Panther (T'Challa)~~
+- [x] **H-deadpool** ~~Deadpool (Wade Wilson)~~
 - [ ] **H-doctor_strange** Doctor Strange (Stephen Strange) · 15
 - [ ] **H-captain_marvel** Captain Marvel (Carol Danvers) · 3
 - [ ] **H-spider_man_morales** Spider-Man (Miles Morales) · 5
 - [ ] **H-hawkeye** Hawkeye (Clint Barton) · 7
 - [ ] **H-scw** Scarlet Witch (Wanda Maximoff) · 17
-- [ ] **H-vnm** Venom (Flash Thompson) · 9
+- [ ] **H-vnm** Venom (Flash Thompson) · 8
 - [ ] **H-groot** Groot (Groot) · 3
 - [ ] **H-rocket** Rocket Raccoon (Rocket Raccoon) · 7
 - [ ] **H-stld** Star-Lord (Peter Quill) · 8
@@ -70,9 +70,9 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-cyclops** Cyclops (Scott Summers) · 11
 - [ ] **H-phoenix** Phoenix (Jean Grey) · 5
 - [ ] **H-ant** Ant-Man (Scott Lang) · 8
-- [ ] **H-daredevil** Daredevil (Matt Murdock) · 15
+- [ ] **H-daredevil** Daredevil (Matt Murdock) · 14
 - [ ] **H-vision** Vision (Vision) · 10
-- [ ] **H-falcon** Falcon (Sam Wilson) · 19
+- [ ] **H-falcon** Falcon (Sam Wilson) · 18
 - [ ] **H-winter_soldier** Winter Soldier (Bucky Barnes) · 4
 - [ ] **H-ms_marvel** Ms. Marvel (Kamala Khan) · 10
 - [ ] **H-she_hulk** She-Hulk (Jennifer Walters) · 3
@@ -89,15 +89,15 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-warm** War Machine (James Rhodes) · 4
 - [ ] **H-iceman** Iceman (Bobby Drake) · 14
 - [ ] **H-colossus** Colossus (Piotr Rasputin) · 9
-- [ ] **H-cable** Cable (Nathan Summers) · 15
+- [ ] **H-cable** Cable (Nathan Summers) · 14
 - [ ] **H-psylocke** Psylocke (Betsy Braddock) · 18
 - [ ] **H-jubilee** Jubilee (Jubilation Lee) · 5
-- [ ] **H-x23** X-23 (Laura Kinney) · 14
+- [ ] **H-x23** X-23 (Laura Kinney) · 13
 - [ ] **H-shadowcat** Shadowcat (Kitty Pryde) · 14
 - [ ] **H-angel** Angel (Warren Worthington III) · 10
 - [ ] **H-elektra** Elektra (Elektra Natchios) · 22
 - [ ] **H-luke_cage** Luke Cage (Luke Cage) · 14
-- [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 21
+- [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 20
 - [ ] **H-iron_fist** Iron Fist (Danny Rand) · 16
 - [ ] **H-warlock** Adam Warlock (Adam Warlock) · 8
 - [ ] **H-nova** Nova (Sam Alexander) · 8
