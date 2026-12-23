@@ -5,7 +5,7 @@ import type { CardData } from '../data/data'
 import { cutGrant, plainTrait, readConstant, readGrant, type Grant, type Mod, type Rule } from './constants'
 import { matchOf, readCosts } from './costs'
 
-export type Num = number | 'X' | { per: number } | { mul: number; count: string; per?: boolean } | { expr: string; mul?: number } // per: n per player; mul: n for each <count>
+export type Num = number | 'X' | { per: number } | { mul: number; count: string; per?: boolean; /** "3, and 1 for each …" */ plus?: number } | { expr: string; mul?: number } // per: n per player; mul: n for each <count>
 
 export type Who =
 	| 'enemy'
@@ -151,7 +151,7 @@ export type Step =
 	| { k: 'setAside'; what: string[] }
 	| { k: 'villainDeck' }
 	| { k: 'resTopDiscard' }
-	| { k: 'gainTrait'; trait: string }
+	| { k: 'gainTrait'; trait: string; round?: true }
 	| { k: 'ifTrait'; trait: string; yes: Step[]; no: Step[] }
 	| { k: 'ifFinal'; yes: Step[]; no: Step[] }
 	| { k: 'pickMany'; who: Who; max: number | 'X' }
@@ -254,6 +254,12 @@ export type Step =
 	| { k: 'spell'; do: 'resolve' | 'discard' | 'back' | 'under' | 'return' }
 	/** choose a card from your Weather deck: it takes the place of the one in play */
 	| { k: 'weather' }
+	/** Daredevil's Sense deck: choose one and play it for free / put any number into play / move any number in play */
+	| { k: 'sense'; do: 'play' | 'lay' | 'move'; may?: true }
+	/** "Play the top card of the … deck as if it were in your hand": asIfInHand() in engine.ts offers the card itself */
+	| { k: 'playTop' }
+	/** "Reduce the cost of the next ally you play this phase by 2" (any: whoever plays it) */
+	| { k: 'cheapNext'; n: Num; what: string; until: 'phase' | 'round' | 'turn'; any?: true }
 	/** choose a non-Elite minion: its text box is blank until the end of the round */
 	| { k: 'blankMinion' }
 	/** choose an enemy with the highest ATK */
@@ -316,7 +322,7 @@ export type Cost =
 	/** r: exact types ("pp"); printed: no wilds; max: you choose how many; per: as many as there are … */
 	| { k: 'res'; n: number; r?: string; printed?: true; how?: 'same' | 'diff'; max?: number | 'X'; per?: string }
 	| { k: 'discardThis' }
-	| { k: 'cards'; act: 'exhaust' | 'discard' | 'choose'; from: 'play' | 'hand' | 'discard'; /** only cards you control; only events you could play now */ mine?: true; playable?: true; what: Match[]; n: number; upTo?: true; random?: true; text: string }
+	| { k: 'cards'; act: 'exhaust' | 'discard' | 'choose' | 'remove'; from: 'play' | 'hand' | 'discard'; /** only cards you control; only events you could play now */ mine?: true; playable?: true; what: Match[]; n: number; upTo?: true; random?: true; text: string }
 	/** discard up to `max` from your deck; take up to `max` damage; remove counters / threat from here */
 	| { k: 'deck'; max: number }
 	| { k: 'hurt'; max?: number }
@@ -434,7 +440,7 @@ function num(s: string): Num {
 }
 
 /** Every villain / leader name in the data and every hero's two names (set by the engine at load). */
-export const NAMES = { villains: new Set<string>(), identities: new Set<string>(), cards: new Set<string>(), traits: new Set<string>() }
+export const NAMES = { villains: new Set<string>(), identities: new Set<string>(), minions: new Set<string>(), cards: new Set<string>(), traits: new Set<string>() }
 const isVillain = (s: string) => /^(the villain|him|her|the enemy leader)$/i.test(s) || NAMES.villains.has(s.toLowerCase())
 
 const N = String.raw`(\d+(?:\s*\[per_hero\])?|X|a|an)`
@@ -564,6 +570,27 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^shuffle the invocation card under here into the invocation deck$/i.test(s)) return [{ k: 'spell', do: 'return' }]
 	if (/^choose a status card in play$/i.test(s)) return [{ k: 'pick', who: 'statused' }]
 	if (/^replace that status card with a different status card$/i.test(s)) return [{ k: 'swapStatus' }]
+	// Daredevil's Sense deck
+	if (/^play the top card of the sense deck as if it were in your hand$/i.test(s)) return [{ k: 'playTop' }]
+	if (/^place it on the bottom of the sense deck instead$/i.test(s)) return [{ k: 'noop' }] // moveTo() does it
+	if ((m = s.match(/^(you may )?choose any upgrade from the sense deck and play it, ignoring its resource cost$/i))) return [{ k: 'sense', do: 'play', ...(m[1] ? { may: true as const } : {}) }]
+	if (/^you may move any number of sense upgrades in play to other cards they can attach to$/i.test(s)) return [{ k: 'sense', do: 'move' }]
+	if (/^choose any number of upgrades from the sense deck and put them into play$/i.test(s)) return [{ k: 'sense', do: 'lay' }]
+	// "reduce the cost of the next Avenger ally played this phase by 1"
+	if ((m = s.match(/^(.+?),? and (reduce the (?:resource )?cost of the next .+)$/i))) {
+		const a = sentence(m[1], names, villainNames)
+		const b = sentence(m[2], names, villainNames)
+		if (a && b) return [...a, ...b]
+	}
+	if ((m = s.match(/^reduce the (?:resource )?cost of the next (.+?) (?:(?:that player|you) plays?(?: from your hand)?|(played)) this (phase|round|turn) (by|to) (\d+)(?: for each (.+))?$/i)))
+		if (m[4] === 'by' || m[5] === '0') return [{ k: 'cheapNext', n: m[4] === 'to' ? 99 : m[6] ? { mul: Number(m[5]), count: m[6] } : Number(m[5]), what: m[1].toLowerCase().replace(/[[\]]/g, ''), until: m[3].toLowerCase() as 'phase', ...(m[2] ? { any: true as const } : {}) }]
+	if ((m = s.match(/^remove (an? .+? you control) from the game$/i))) {
+		const st = sentence(`discard ${m[1]}`, names, villainNames)
+		if (st?.length === 1 && st[0].k === 'cost' && st[0].c.k === 'cards') return [{ k: 'cost', c: { ...st[0].c, act: 'remove', text: s } }]
+		const w = m[1].match(/^an? (ally|support|upgrade) you control$/i)
+		if (w) return [{ k: 'cost', c: { k: 'cards', act: 'remove', from: 'play', mine: true, what: [{ kind: w[1].toLowerCase() as 'ally' }], n: 1, text: s } }]
+	}
+	if ((m = s.match(/^if (?:he|she|it) is not in play, find (?:him|her|it) and reveal (?:him|her|it)$/i))) return null // the loop in effect() knows who
 	// Storm: the Weather deck and the card in play from it
 	if (/^swap your weather support in play with a support of your choice from the weather deck$|^choose a support from the weather deck and put it into play$/i.test(s)) return [{ k: 'weather' }]
 	if (/^resolve the ["“]special["”] ability (?:on|of) your weather support(?: in play)?$/i.test(s)) return [{ k: 'special', on: 'weather support', mine: true, one: true }]
@@ -696,8 +723,8 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const alt = sentence((m[1] + m[5]).replace(/\d+/, m[2]), names, villainNames)
 		// the game knows how many players there are
 		if (base && alt && /^this is a single-player game$|^there is only one player$/i.test(m[4].trim())) return [{ k: 'ifSolo', yes: alt, no: base }]
-		const tr = m[4].trim().match(/^you have the \[?\[?(\w[\w.'-]*)\]?\]? trait$/i)
-		if (base && alt && tr) return [{ k: 'ifTrait', trait: tr[1], yes: alt, no: base }]
+		const tr = m[4].trim().match(/^(you have|.+? has) the \[?\[?(\w[\w.'-]*)\]?\]? trait$/i)
+		if (base && alt && tr && (/^you /i.test(tr[1]) || NAMES.identities.has(tr[1].slice(0, -4).toLowerCase()))) return [{ k: 'ifTrait', trait: tr[2], yes: alt, no: base }]
 		if (base && alt && /^this is the final step of this sequence$/i.test(m[4].trim())) return [{ k: 'ifFinal', yes: alt, no: base }]
 		if (base && alt) return [{ k: 'choose', options: [{ label: `Yes: ${m[4]} (${m[2]} ${m[3]})`.trim(), steps: alt }, { label: 'No', steps: base }] }]
 	}
@@ -790,7 +817,8 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^discard (.+?) instead$/i)) && (names.includes(m[1]) || /^this card$/i.test(m[1]))) return [{ k: 'discardSelf' }]
 	if (/^generate the resources of the top card (?:in|of) your discard pile$/i.test(s)) return [{ k: 'resTopDiscard' }]
 	if ((m = s.match(/^return the topmost (.+?) in your discard pile to your hand$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'hand', top: -1 }]
-	if ((m = s.match(/^(?:you )?gains? the \[?\[?(\w+)\]?\]? trait(?: until the end of the (?:phase|round|turn))?$/i))) return [{ k: 'gainTrait', trait: m[1] }]
+	if ((m = s.match(/^(?:(you|he|she|[^,]+?) )?gains? the \[?\[?(\w+)\]?\]? trait(?: until the end of the (phase|round|turn))?$/i)) && (!m[1] || /^(you|he|she)$/i.test(m[1]) || (m[3] && NAMES.identities.has(m[1].toLowerCase()))))
+		return [{ k: 'gainTrait', trait: m[2], ...(m[3] === 'round' ? { round: true as const } : {}) }]
 	if ((m = s.match(/^choose up to (\d+) (?:different )?(enemies|minions|characters|schemes)$/i))) {
 		const w = ({ enemies: 'enemy', minions: 'minion', characters: 'character', schemes: 'scheme' } as Record<string, Who>)[m[2].toLowerCase()]
 		return [{ k: 'pickMany', who: w, max: Number(m[1]) }]
@@ -1066,6 +1094,9 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^attached ally engages its controller$/i.test(s)) return [{ k: 'done' }]
 	if ((m = s.match(/^attach this card to (your hero|your identity|the villain|.+)$/i))) {
 		const w = whoOf(m[1], names)
+		// somebody named on a card of the encounter deck is a character in play (Stolen Sai: Elektra), not "you"
+		const nm = m[1].toLowerCase()
+		if (w === 'hero' && !/^your /.test(nm) && !names.some((n) => n.toLowerCase() === nm)) return [{ k: 'attachSelf', who: `named:${nm}` }]
 		return w ? [{ k: 'attachSelf', who: w }] : null
 	}
 	if ((m = s.match(/^(?:he|she|it|they|the villain|the enemy leader) (attacks|schemes) (?:you )?instead$/i))) return [{ k: 'activate', mode: m[1].toLowerCase() === 'attacks' ? 'attack' : 'scheme' }]
@@ -1134,6 +1165,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const ch = { mental: 'm', energy: 'e', physical: 'p', wild: 'w' }[r] ?? 'w'
 		return [{ k: 'resource', r: ch.repeat(n) }]
 	}
+	if ((m = s.match(/^(.+?) attacks you$/i)) && NAMES.minions.has(m[1].toLowerCase())) return [{ k: 'enemyAttacks', who: `named:${m[1].toLowerCase()}` }]
 	const vn = ['the villain', 'the enemy leader', 'your leader', ...villainNames.map((v) => v.toLowerCase())]
 	if ((m = s.match(/^(.+?) (attacks|schemes|activates)(?: against)?(?: you)?$/i)) && vn.includes(m[1].toLowerCase()))
 		return [{ k: 'activate', mode: m[2].toLowerCase() === 'attacks' ? 'attack' : m[2].toLowerCase() === 'schemes' ? 'scheme' : 'activate' }]
@@ -1451,6 +1483,18 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 			out[out.length - 1] = JSON.parse(JSON.stringify(prev).replaceAll('"n":"X"', `"n":${JSON.stringify({ expr: m2[1] })}`)) as Step
 			continue
 		}
+		// "For each upgrade attached to that enemy, you may deal 1 additional damage to it."
+		if ((prev?.k === 'dmg' || prev?.k === 'thwart') && typeof prev.n === 'number' && (m2 = p.match(/^for each (upgrade attached to that (?:enemy|scheme)), you may (?:deal|remove) (\d+) additional (damage to|threat from) it\.?$/i)) && /^d/i.test(m2[3]) === (prev.k === 'dmg')) {
+			out[out.length - 1] = { ...prev, n: { mul: Number(m2[2]), count: m2[1].toLowerCase(), plus: prev.n } } as Step
+			continue
+		}
+		// "Bullseye attacks you. If he is not in play, find him and reveal him."
+		if (prev?.k === 'enemyAttacks' && prev.who.startsWith('named:') && /^if (?:he|she|it) is not in play, find (?:him|her|it) and reveal (?:him|her|it)\.?$/i.test(p)) {
+			const name = prev.who.slice(6)
+			out[out.length - 1] = { k: 'ifInPlay', name, not: false, steps: [prev] }
+			out.push({ k: 'otherwise', steps: [{ k: 'encSearch', what: name, then: 'reveal', discard: true }] })
+			continue
+		}
 		if (prev?.k === 'playThat' && /^that attack gains piercing\.?$/i.test(p)) {
 			prev.gains = ['piercing']
 			continue
@@ -1526,6 +1570,8 @@ function windowOf(trigger: string): Window | undefined {
 export type CardMoment = 'enters' | 'played' | 'playingAny' | 'engages' | 'revealing' | 'revealed' | 'inHand' | 'spent' | 'dealing' | 'dealtTo' | 'milled' | 'countUp' | 'countOut' | 'accel' | 'attachedTo' | 'readying' | 'readied' | 'encReset' | 'deckReset' | 'abUsed' | 'surging' | 'counting'
 /** A moment in the game that triggers an ability; the engine's emit() announces the same ones. */
 export interface Moment {
+	/** a defeat, or the main scheme losing its last threat */
+	lastThreat?: true
 	on: 'villainPhaseBegins' | 'recovering' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'boosting' | 'boosted' | 'hurting' | 'hurt' | 'statusing' | 'statusOn' | 'toughOff' | 'threatening' | 'threatened' | 'lifted' | 'completing' | CardMoment
 	/** whose moment: yours, this card's own, or any player's (default) */
 	who?: 'you' | 'self' | 'hero' | 'ally'
@@ -1944,7 +1990,7 @@ function defeatMoment(c: CardData, t: string): Moment | null {
 		const about = nounOf(c, m[2])
 		return about && { on: 'leaves', about }
 	}
-	if (/^when you defeat attached enemy or remove the last threat from attached scheme$/.test(t)) return { on: 'defeat', about: { is: 'host' }, by: { is: 'you' } }
+	if (/^when you defeat attached enemy or remove the last threat from attached scheme$/.test(t)) return { on: 'defeat', about: { is: 'host' }, by: { is: 'you' }, lastThreat: true }
 	if ((m = t.match(/^(when|after) (.+?) (?:(attack|thwart)s? and )?(?:(exactly )?defeats?|remove the last threat from) (.+?)( with a basic attack)?$/))) {
 		const by = nounOf(c, m[2])
 		// "remove the last threat from a scheme" also means the main scheme

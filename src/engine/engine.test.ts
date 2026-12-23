@@ -3444,3 +3444,154 @@ test('Wasp: Wasp Sting, Pinpoint Strike and Giant Help by size; G.I.R.L. shuffle
 	const none = apply(girl, { t: 'answer', player: 0, value: null })
 	assert.deepEqual([none.queue.length, none.players[0].discard.length], [0, 4])
 })
+
+/** Daredevil in hero form with this card on top of his Sense deck */
+function senses(top: string, hand: string[] = [], play: string[] = []) {
+	const f = fight('daredevil', hand, play)
+	const sp = f.g.players[0].special!
+	const u = sp.deck.find((u) => f.g.insts[u].code === top)!
+	sp.deck = [u, ...sp.deck.filter((v) => v !== u)]
+	return { ...f, u }
+}
+/** one of his Sense upgrades already on this card */
+const sensing = (g: Game, code: string, host: number) => {
+	const sp = g.players[0].special!
+	const u = sp.deck.find((x) => g.insts[x].code === code)!
+	sp.deck = sp.deck.filter((x) => x !== u)
+	Object.assign(g.insts[u], { zone: 'play', host, ctrl: 0 })
+	return u
+}
+
+test('Daredevil: the top Sense card is played as if from hand, and goes to the bottom of its deck when it leaves play', () => {
+	const { g, v, u } = senses('60005', ['01088'])
+	assert.equal(g.players[0].special!.deck.length, 5)
+	assert.equal(playProblem(g, 0, u), null)
+	assert.match(playProblem(g, 0, g.players[0].special!.deck[1])!, /not in your hand/)
+	const alter = structuredClone(g)
+	alter.players[0].form = 'alter'
+	assert.match(playProblem(alter, 0, u)!, /not in your hand/)
+	const poor = structuredClone(g)
+	poor.players[0].hand = []
+	assert.match(playProblem(poor, 0, u)!, /costs 1/)
+	// Radar Sense on the villain: 3 more damage after an attack
+	const a = settle(apply(g, { t: 'play', player: 0, uid: u, pay: [], target: v }))
+	assert.deepEqual([a.insts[u].zone, a.insts[u].host, a.players[0].special!.deck.length, a.players[0].hand.length], ['play', v, 4, 0])
+	const b = yes(hit(a, v))
+	assert.equal(b.insts[v].dmg, 2 + 3)
+	assert.deepEqual([b.insts[u].zone, b.players[0].special!.deck.at(-1), b.players[0].discard.includes(u)], ['spDeck', u, false])
+	// its enemy is defeated: the same
+	const m = put(g, '37026', 'engaged', -1)
+	const taste = sensing(g, '60004', m)
+	const c = settle(hitFor(g, m, 1))
+	assert.equal(c.players[0].special!.deck.at(-1), taste)
+})
+
+test('Daredevil: Acute Tactility readies him, Enhanced Olfaction makes only the next card cheaper', () => {
+	const f = fight('daredevil', ['60011', '01088', '60013', '01088', '01088', '01088'])
+	const m = put(f.g, '37026', 'engaged', -1)
+	sensing(f.g, '60002', m)
+	f.g.insts[m].dmg = stat(f.g, m, 'hp') - 1
+	const a = yes(hit(f.g, m))
+	assert.equal(a.insts[f.me].ex, false)
+
+	const h = fight('daredevil', ['60011', '01088', '60013', '01088', '01088', '01088'])
+	sensing(h.g, '60003', h.main)
+	h.g.insts[h.main].thr = 1
+	const b = yes(apply(h.g, { t: 'basic', player: 0, power: 'thwart', target: h.main }))
+	assert.deepEqual([costOf(b, 0, h.ids[0]), costOf(b, 0, h.ids[2])], [0, 0])
+	const c = settle(apply(b, { t: 'play', player: 0, uid: h.ids[2], pay: [] }))
+	assert.deepEqual([costOf(c, 0, h.ids[0]), c.players[0].hand.length], [2, 5])
+	// gone at the end of the phase
+	assert.equal(b.cheapNext?.length, 1)
+	assert.ok(!settle(apply(b, { t: 'endTurn', player: 0 })).cheapNext?.length)
+})
+
+test('"the next Avenger ally played this phase" costs less: only that kind of card', () => {
+	const { g, ids } = fight('captain_america', ['01066', '60013', '01088'], ['03024'])
+	const tower = Object.values(g.insts).find((x) => x.code === '03024' && x.zone === 'play')!.uid
+	const [ally, foggy] = [costOf(g, 0, ids[0]), costOf(g, 0, ids[1])]
+	const a = settle(useIt(g, tower))
+	assert.deepEqual([costOf(a, 0, ids[0]), costOf(a, 0, ids[1])], [ally - 1, foggy])
+})
+
+test('Daredevil: Cross-Examination, Living Lie Detector and Raising Hell count the upgrades on each target', () => {
+	const f = fight('daredevil', ['60008', '60010', '60011', '01088', '01088', '01088'])
+	const m = put(f.g, '37026', 'engaged', -1)
+	sensing(f.g, '60004', f.v)
+	sensing(f.g, '60002', f.v)
+	sensing(f.g, '60006', f.main)
+	f.g.insts[f.main].thr = 6
+	const no = (g: Game) => {
+		while (g.queue.length) g = answer(g, g.queue[0].kind === 'window' ? null : (g.queue[0] as { options: number[] }).options.indexOf(0) >= 0 ? 0 : (autoIntent(g) as { value: number }).value)
+		return g
+	}
+	const x = no(apply(f.g, { t: 'play', player: 0, uid: f.ids[0], pay: [], target: f.v }))
+	assert.equal(x.insts[f.v].dmg, 5)
+	const y = no(apply(f.g, { t: 'play', player: 0, uid: f.ids[1], pay: [], target: f.main }))
+	assert.equal(y.insts[f.main].thr, 3)
+	const hell = (g: Game) => no(apply(g, { t: 'play', player: 0, uid: f.ids[2], pay: [] }))
+	const z = hell(f.g)
+	assert.deepEqual([z.insts[f.v].dmg, z.insts[m]?.dmg], [4, 0])
+	f.g.players[0].gained = ['aerial']
+	assert.equal(hell(f.g).insts[f.v].dmg, 6)
+})
+
+test('Daredevil: Billy Club gives Aerial until the end of the round, The Man Without Fear and Deposition play any Sense upgrade', () => {
+	const f = fight('daredevil', ['60009', '01088', '01088'], ['60017', '60018'])
+	const [club, fear] = ['60017', '60018'].map((c) => Object.values(f.g.insts).find((x) => x.code === c && x.zone === 'play')!.uid)
+	const a = answer(useIt(f.g, club), 1)
+	assert.deepEqual([a.insts[club].zone, a.players[0].gained, a.players[0].gainedRound], ['hand', ['aerial'], ['aerial']])
+	let b = answer(useIt(f.g, fear), 0)
+	assert.equal(b.insts[f.me].dmg, f.g.insts[f.me].dmg + 1)
+	const pick = (b.queue[0] as { options: number[] }).options.find((u) => b.insts[u].code === '60006')!
+	b = answer(b, pick)
+	if (b.queue.length) b = answer(b, f.main)
+	assert.deepEqual([b.insts[pick].zone, b.insts[pick].host, b.queue.length, b.players[0].hand.length], ['play', f.main, 0, 3])
+	f.g.players[0].form = 'alter'
+	f.g.insts[f.main].thr = 5
+	let d = apply(f.g, { t: 'play', player: 0, uid: f.ids[0], pay: [] })
+	for (let n = 0; d.queue.length && n < 9; n++) {
+		const q = d.queue[0] as { kind: string; options: number[] }
+		d = answer(d, q.kind === 'window' ? null : q.options.includes(pick) ? pick : q.options.includes(f.main) ? f.main : q.options[0])
+	}
+	assert.deepEqual([d.insts[pick].host, d.insts[f.main].thr], [f.main, 3])
+})
+
+test('Daredevil: Focus the Senses moves upgrades and puts others into play', () => {
+	const f = fight('daredevil')
+	const m = put(f.g, '37026', 'engaged', -1)
+	const radar = sensing(f.g, '60005', f.v)
+	const side = put(f.g, '60012', 'side')
+	let a = resolveSteps(f.g, [{ k: 'sense', do: 'move' }, { k: 'sense', do: 'lay' }], { area: 0, player: 0, src: side })
+	a = answer(a, radar)
+	assert.equal(a.insts[radar].host, m, 'the only other enemy')
+	const taste = a.players[0].special!.deck.find((u) => a.insts[u].code === '60006')!
+	assert.equal(a.queue[0].kind, 'searchPick')
+	a = answer(a, taste)
+	if ((a.queue[0] as { options: number[] }).options.includes(f.main)) a = answer(a, f.main)
+	assert.equal(a.insts[taste].host, f.main)
+	a = answer(a, null)
+	assert.deepEqual([a.queue.length, a.players[0].special!.deck.length], [0, 3])
+})
+
+test("Daredevil's nemesis: Eye on the Target, Bullseye himself, Stolen Sai", () => {
+	const f = fight('daredevil', ['01090'], ['60013', '60007'])
+	const [foggy, elektra] = ['60013', '60007'].map((c) => Object.values(f.g.insts).find((x) => x.code === c && x.zone === 'play')!.uid)
+	const r = reveal(f.g, '60036').g
+	const gone = settle(answer(answer(r, 0), foggy))
+	assert.equal(gone.insts[foggy].zone, 'removed')
+	const found = answer(r, 1)
+	assert.ok(Object.values(found.insts).some((x) => x.code === '60033' && x.zone !== 'setAside'), 'he is found and revealed')
+	// in play: he attacks, not the villain
+	const bull = put(f.g, '60033', 'engaged', -1)
+	const hits = settle(answer(reveal(f.g, '60036').g, 1))
+	assert.ok(hits.log.some((l) => /Bullseye attacks/.test(l.t)))
+	assert.ok(hits.insts[bull])
+	// nothing to remove: only the attack is left
+	const bare = fight('daredevil')
+	assert.equal((reveal(bare.g, '60036').g.queue[0] as { options: string[] }).options.length, 1)
+	const sai = put(f.g, '60035', 'attached', -1, f.v)
+	const atk = stat(f.g, elektra, 'atk')
+	const s = settle(answer(useIt(f.g, sai), 0))
+	assert.deepEqual([s.insts[sai].host, stat(s, elektra, 'atk')], [elektra, atk + 1])
+})

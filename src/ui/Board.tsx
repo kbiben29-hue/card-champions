@@ -636,7 +636,7 @@ export function Board({
 							>
 								<CardImg code={g.insts[u].code} />
 								{(card(g.insts[u].code).res?.length ?? 0) > 0 && <span className="res-count">{card(g.insts[u].code).res!.length}</span>}
-								{g.insts[u].zone !== 'hand' && <span className="from-tag">{nameOf(g, g.insts[u].host!)}</span>}
+								{g.insts[u].zone !== 'hand' && <span className="from-tag">{g.insts[u].zone === 'spDeck' ? `${pl.special?.name} deck` : nameOf(g, g.insts[u].host!)}</span>}
 							</div>
 						)
 					})}
@@ -932,7 +932,7 @@ export function Board({
 						>
 							<CardImg code={g.insts[u].code} />
 							{(card(g.insts[u].code).res?.length ?? 0) > 0 && <span className="res-count">{card(g.insts[u].code).res!.length}</span>}
-								{g.insts[u].zone !== 'hand' && <span className="from-tag">{nameOf(g, g.insts[u].host!)}</span>}
+								{g.insts[u].zone !== 'hand' && <span className="from-tag">{g.insts[u].zone === 'spDeck' ? `${pl.special?.name} deck` : nameOf(g, g.insts[u].host!)}</span>}
 						</div>
 					)
 				})}

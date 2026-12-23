@@ -17,6 +17,7 @@ function traitWords(c: CardData): string[] {
 for (const c of CARDS) {
 	if (c.t === 'villain' || c.t === 'leader') NAMES.villains.add(c.n.toLowerCase())
 	if (c.t === 'hero' || c.t === 'alter_ego') NAMES.identities.add(c.n.toLowerCase())
+	if (c.t === 'minion') NAMES.minions.add(c.n.toLowerCase())
 	if (c.n.length > 3) NAMES.cards.add(c.n.toLowerCase())
 	for (const t of traitWords(c)) NAMES.traits.add(t)
 }
@@ -66,7 +67,10 @@ const log = (g: Game, t: string, p?: number) => {
 	if (g.log.length > 300) g.log.splice(0, g.log.length - 300)
 }
 const perHero = (g: Game, area: number) => g.areas[area].players.filter((p) => !g.players[p].out).length || 1
-type NumV = number | 'X' | { per: number } | { mul: number; count: string; per?: boolean } | { expr: string; mul?: number }
+type NumV = number | 'X' | { per: number } | { mul: number; count: string; per?: boolean; plus?: number } | { expr: string; mul?: number }
+/** counted on each target by itself */
+const ON_IT = /^upgrades? attached to that (enemy|scheme)$/i
+const onIt = (n: unknown) => typeof n === 'object' && n !== null && 'count' in n && ON_IT.test((n as { count: string }).count)
 const nval = (g: Game, n: NumV, area: number, x = 0, p = -1, src = -1, that?: number, milled?: number[], paid?: Ctx['paid']): number =>
 	typeof n === 'number'
 		? n
@@ -76,7 +80,9 @@ const nval = (g: Game, n: NumV, area: number, x = 0, p = -1, src = -1, that?: nu
 				? n.per * perHero(g, area)
 				: 'expr' in n
 					? (n.mul ?? 1) * evalExpr(g, area, p, src, that, n.expr, milled, paid)
-					: (n as { mul: number }).mul * countOf(g, area, p, (n as { count: string }).count, src, paid) * ((n as { per?: boolean }).per ? perHero(g, area) : 1)
+					: ON_IT.test((n as { count: string }).count)
+						? ((n as { plus?: number }).plus ?? 0) + (n as { mul: number }).mul * (that === undefined ? 0 : attachments(g, that).filter((a) => face(a).t === 'upgrade').length)
+						: (n as { mul: number }).mul * countOf(g, area, p, (n as { count: string }).count, src, paid) * ((n as { per?: boolean }).per ? perHero(g, area) : 1)
 
 /** How many boost icons a card has, for the count going on. */
 const boostOf = (g: Game, u: number): number => g.insts[u].icons ?? (C(g, u).boost ?? 0) + table(g, g.insts[u].area).reduce((a, x) => a + rulesOn(g, x, 'moreBoost').reduce((b, r) => b + r.n, 0), 0)
@@ -203,7 +209,7 @@ export function countOf(g: Game, area: number, p: number, what: string, src = -1
 }
 
 /** The player whose Invocation deck is meant: this one, or whoever has one at this table. */
-const mage = (g: Game, area: number, p: number) => [g.players[p], ...g.areas[area].players.map((q) => g.players[q])].find((q) => q?.special && !q.special.open)
+const mage = (g: Game, area: number, p: number) => [g.players[p], ...g.areas[area].players.map((q) => g.players[q])].find((q) => q?.special && !q.special.open && !q.special.bottom)
 export const topSpell = (g: Game, p: number) => g.players[p]?.special?.deck[0]
 
 function make(g: Game, code: string, owner: number, area: number, zone: Zone): number {
@@ -797,6 +803,9 @@ function moveTo(g: Game, uid: number, zone: Zone, opts: { owner?: number; host?:
 		}
 	}
 	// an Invocation card has a discard pile of its own
+	// … and a Sense upgrade that leaves play goes to the bottom of its deck, wherever it was headed
+	const under = !!pl?.special?.bottom && card(i.code).st === pl.special.set && !['play', 'spDeck'].includes(zone)
+	if (under) zone = 'spDeck'
 	if (zone === 'discard' && pl?.special && card(i.code).st === pl.special.set) zone = pl.special.open ? 'spDeck' : 'spDiscard'
 	const ar = g.areas[i.area]
 	ar.encDeck = ar.encDeck.filter((u) => u !== uid)
@@ -808,7 +817,7 @@ function moveTo(g: Game, uid: number, zone: Zone, opts: { owner?: number; host?:
 	i.zone = zone
 	i.host = opts.host
 	i.fall = undefined
-	if (zone === 'discard' || zone === 'encDiscard' || zone === 'hand' || zone === 'deck' || zone === 'removed' || zone === 'victory') {
+	if (zone === 'discard' || zone === 'encDiscard' || zone === 'hand' || zone === 'deck' || zone === 'removed' || zone === 'victory' || under) {
 		i.dmg = i.thr = i.ctr = i.stun = i.conf = i.tough = 0
 		i.acc = undefined
 		i.ex = false
@@ -824,7 +833,7 @@ function moveTo(g: Game, uid: number, zone: Zone, opts: { owner?: number; host?:
 		tell(g, 'inHand', uid)
 	}
 	if (zone === 'deck' && pl) pl.deck.unshift(uid)
-	if (zone === 'spDeck') pl?.special?.deck.unshift(uid)
+	if (zone === 'spDeck') pl?.special?.deck[under ? 'push' : 'unshift'](uid)
 	if (zone === 'spDiscard') pl?.special?.discard.push(uid)
 	if (pl?.special && !pl.special.deck.length && pl.special.discard.length) {
 		pl.special.deck = shuffle(g, pl.special.discard)
@@ -912,7 +921,7 @@ export interface Setup {
 }
 
 /** heroes who begin the game with a deck of their own */
-const SPECIAL_DECKS: Record<string, { set: string; name: string; open?: true }> = { doctor_strange: { set: 'doctor_strange_invocation_deck', name: 'Invocation' }, storm: { set: 'storm_weather_deck', name: 'Weather', open: true } }
+const SPECIAL_DECKS: Record<string, { set: string; name: string; open?: true; bottom?: true }> = { daredevil: { set: 'daredevil_sense_deck', name: 'Sense', bottom: true }, doctor_strange: { set: 'doctor_strange_invocation_deck', name: 'Invocation' }, storm: { set: 'storm_weather_deck', name: 'Weather', open: true } }
 
 export function newGame(s: Setup): Game {
 	const g: Game = {
@@ -1190,6 +1199,7 @@ function putIntoPlay(g: Game, u: number, p: number) {
 
 /** run the waiting "at the end of …" effects */
 function runLater(g: Game, fits: (w: 'phase' | 'round' | 'turn', ctx: Ctx) => boolean) {
+	g.cheapNext = g.cheapNext?.filter((c) => !fits(c.until, { area: c.area, player: c.by, src: -1 }))
 	const now = (g.later ?? []).filter((l) => fits(l.when, l.ctx))
 	if (!now.length) return
 	g.later = (g.later ?? []).filter((l) => !now.includes(l))
@@ -1271,7 +1281,7 @@ function endPlayerPhase(g: Game, area: number) {
 		const pl = g.players[p]
 		if (pl.out) continue
 		pl.pool = ''
-		pl.gained = undefined
+		pl.gained = pl.gainedRound
 		// discard down happened through the 'discardDown' prompt answered at end of turn
 		drawUp(g, p)
 		for (const x of Object.values(g.insts)) if (x.uid === pl.ident || (x.ctrl === p && x.zone === 'play')) readyCard(g, x.uid)
@@ -1291,6 +1301,8 @@ function endRound(g: Game) {
 	}
 	g.plays = undefined
 	g.shown = undefined
+	g.cheapNext = undefined
+	for (const pl of g.players) pl.gained = pl.gainedRound = undefined
 	for (const ar of g.areas) {
 		// Temporary cards
 		for (const x of Object.values(g.insts)) if (x.area === ar.id && (x.zone === 'play' || x.zone === 'attached') && kw(g, x.uid, 'temporary') && !keeps(g, x)) discard(g, x.uid)
@@ -2448,7 +2460,9 @@ const aspectKey = (c: CardData) => 300 + ASPECTS.indexOf(c.f)
 function momentFits(g: Game, x: Inst, m: Moment, ev: Ev): boolean {
 	const h = holder(g, x)
 	if (m.orEngages && ev.on === 'engages') return m.foe!.actor !== undefined && nounFits(g, x, m.foe!.actor, ev.card)
-	if (m.on !== ev.on) return false
+	// the main scheme isn't defeated when its last threat goes
+	const emptied = m.lastThreat && ev.on === 'cleared' && g.insts[ev.card!]?.zone === 'main'
+	if (m.on !== ev.on && !emptied) return false
 	if (isCardMoment(m.on)) return cardFits(g, x, m, ev, h)
 	if (m.power) {
 		const w = m.power
@@ -2971,7 +2985,7 @@ function costCards(g: Game, p: number, src: number, c: CardCost, hand = g.player
 				? pl.discard
 				: Object.values(g.insts)
 						.filter((x) => x.area === pl.area && (x.zone === 'play' || x.zone === 'identity') && (x.ctrl === p || (x.zone === 'identity' && x.owner === p) || (c.act === 'choose' && x.owner >= 0)))
-						.filter((x) => (c.act === 'exhaust' ? !x.ex : c.act === 'discard' ? x.zone === 'play' && !kw(g, x.uid, 'permanent') : true))
+						.filter((x) => (c.act === 'exhaust' ? !x.ex : c.act === 'discard' || c.act === 'remove' ? x.zone === 'play' && !kw(g, x.uid, 'permanent') : true))
 						.map((x) => x.uid)
 	const ok = all.filter((u) => (c.from === 'play' || u !== src) && (!c.mine || I(g, u).ctrl === p) && (!c.playable || !playProblem(g, p, u, true)) && c.what.some((m) => fitsMatch(g, p, u, m, src)))
 	if (!c.what.some((m) => m.top)) return ok
@@ -3209,6 +3223,12 @@ function use(g: Game, p: number, uid: number, k: number, ab: Ability, steps: Ste
 	if (!event) markUsed(g, uid, k, ab)
 	// a choice the player makes by hand can't be followed by the effect
 	if (ab.cost.some((c) => c.k === 'other' && /^choose /i.test(c.text))) steps = [{ k: 'manual', text: ab.text.split('→').pop()!.trim() }]
+	// "You become the target of that attack": whoever uses a (defense) ability is the one attacked
+	const hit = attackJob(g)
+	if (ab.tag === 'defense' && ab.form === 'hero' && hit?.mode === 'attack' && hit.target !== p && hit.defender === undefined && hit.step < 2) {
+		hit.target = p
+		log(g, `${heroName(g, p)} becomes the target of the attack.`, p)
+	}
 	if (left.length) ctx = { ...ctx, bill: g.next++ }
 	resolve(g, ab, steps, ctx, pick, event)
 	if (!left.length) return
@@ -3320,8 +3340,11 @@ function stepCost(g: Game, j: Extract<Job, { k: 'steps' }>, c: Cost, next: () =>
 				else if (c.act === 'discard') {
 					if (c.from === 'play') discard(g, u)
 					else moveTo(g, u, 'discard')
+				} else if (c.act === 'remove') {
+					for (const a of attachments(g, u)) discard(g, a.uid, true)
+					moveTo(g, u, 'removed')
 				}
-				log(g, `${pl.name} ${c.act === 'exhaust' ? 'exhausts' : c.act === 'discard' ? 'discards' : 'chooses'} ${nameOf(g, u)}.`, p)
+				log(g, `${pl.name} ${c.act === 'remove' ? 'removes from the game' : c.act === 'exhaust' ? 'exhausts' : c.act === 'discard' ? 'discards' : 'chooses'} ${nameOf(g, u)}.`, p)
 			}
 			if (j.pick !== undefined && opts.includes(j.pick)) take(j.pick)
 			j.pick = undefined
@@ -3402,7 +3425,20 @@ export function costOf(g: Game, p: number, uid: number): number {
 			n += r.n
 		}
 	}
+	for (const c of g.cheapNext ?? []) if (isNext(g, c, p, uid)) n -= c.n
 	return Math.max(0, n - (g.players[p].cheap ?? 0))
+}
+/** Is this the "next Avenger ally you play this phase"? */
+function isNext(g: Game, c: NonNullable<Game['cheapNext']>[number], p: number, uid: number): boolean {
+	if (c.area !== g.players[p].area || (c.player !== undefined && c.player !== p)) return false
+	const parts = c.what.replace(/(event|ally|upgrade|support) card$/, '$1').split(' or ')
+	const kind = parts[parts.length - 1].split(' ').pop()!
+	return parts.some((q) => isWhat(g, uid, /\b(card|event|ally|upgrade|support)$/.test(q) ? q : `${q} ${kind}`))
+}
+/** This card is being played, and its cost is settled. */
+function notePlay(g: Game, p: number, uid: number) {
+	g.cheapNext = g.cheapNext?.filter((c) => !isNext(g, c, p, uid))
+	g.plays = [...(g.plays ?? []), { player: p, code: C(g, uid).c, area: g.players[p].area }]
 }
 /** "When you play a card from your hand, … → reduce the cost" that this player's identity can still use (Star-Lord). */
 function cheaper(g: Game, p: number): { uid: number; k: number; ab: Ability; n: number } | undefined {
@@ -3480,7 +3516,7 @@ function spend(g: Game, p: number, cost: number, pay: number[], paidFor: number)
 		moveTo(g, u, 'discard')
 		g.spent = [...(g.spent ?? []), { card: u, player: p, paidFor }]
 	}
-	g.plays = [...(g.plays ?? []), { player: p, code: C(g, paidFor).c, area: pl.area }]
+	notePlay(g, p, paidFor)
 	return true
 }
 
@@ -3640,7 +3676,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'dmg': {
 			const t = refs(s.to)
 			if (!t) return false
-			const n = nval(g, s.n, area, stat(g, g.players[p].ident, 'atk'), p, src, ctx.that, ctx.milled, ctx.paid)
+			const n1 = nval(g, s.n, area, stat(g, g.players[p].ident, 'atk'), p, src, ctx.that, ctx.milled, ctx.paid)
+			const nOf = (u: number) => (onIt(s.n) ? nval(g, s.n, area, 0, p, src, u) : n1)
 			let any = 0
 			const hard = s.thru && (s.thru === true || hasTrait(g, p, s.thru)) ? { ...ctx, thru: true as const } : ctx
 			const pj = ctx.own !== undefined ? powerJob(g, ctx.own) : undefined
@@ -3649,12 +3686,14 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				const key = `${j.i}:${u}`
 				if (pj!.told?.includes(key)) continue
 				pj!.told = [...(pj!.told ?? []), key]
-				if (aboutToHit(g, pj!, u, n + pj!.plus)) return false
+				if (aboutToHit(g, pj!, u, nOf(u) + pj!.plus)) return false
 			}
 			// damage that isn't your attack: cards may prevent it too
 			const rest = t.filter((u) => !foes.includes(u))
-			if (n > 0 && !s.sure)
+			if (!s.sure)
 				for (const u of rest) {
+					const n = nOf(u)
+					if (n <= 0) continue
 					const key = `${j.i}:${u}`
 					if (j.told?.includes(key)) continue
 					j.told = [...(j.told ?? []), key]
@@ -3664,13 +3703,15 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			j.facing = undefined
 			const more = foes.length ? pj!.plus : 0
 			if (foes.length) pj!.plus = 0
+			const each = t.map((u) => nOf(u) + more)
 			for (const u of t) {
+				const n = nOf(u)
 				const got = foes.includes(u) ? hitFoe(g, pj!, u, Math.max(0, n + more), hard) : damage(g, u, softened(j, u, n), hard, s.sure)
 				if (got && !foes.includes(u)) emit(g, hurtEv(g, 'hurt', u, got, ctx))
 				any += got
 				if (s.stun) setStatus(g, u, 'stun')
 			}
-			if (t.length) log(g, `${srcName}: ${n + more} damage to ${t.map((u) => nameOf(g, u)).join(', ')}.`, p)
+			if (t.length) log(g, `${srcName}: ${each.length ? [...new Set(each)].join(' / ') : n1 + more} damage to ${t.map((u) => nameOf(g, u)).join(', ')}.`, p)
 			if (t.length === 1 && ['enemy', 'upgraded', 'minion', 'character', 'ally'].includes(s.to)) ctx.that = t[0] // "…that enemy" later on
 			ctx.did = any > 0
 			return next()
@@ -3683,7 +3724,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			}
 			const t = refs(s.from)
 			if (!t) return false
-			const n = nval(g, s.n, area, stat(g, g.players[p].ident, 'thw'), p, src, ctx.that, ctx.milled, ctx.paid)
+			const first = t.length === 1 && onIt(s.n) ? t[0] : ctx.that
+			const n = nval(g, s.n, area, stat(g, g.players[p].ident, 'thw'), p, src, first, ctx.milled, ctx.paid)
 			let any = 0
 			const pj = ctx.own !== undefined ? powerJob(g, ctx.own) : undefined
 			const lift = pj?.mode === 'thwart' ? pj : undefined
@@ -3886,7 +3928,13 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'choose': {
 			// an exhausted identity can't be exhausted to pay for an option
 			const able = s.options.filter((o) => (o.steps[0]?.k === 'exhaustHeroCost' ? !heroOf(g, p).ex : /→/.test(o.label) && o.steps[0]?.k === 'counter' ? canDo(g, p, src, o.steps[0], '', []) : o.steps[0]?.k === 'choosePlayer' && o.steps[0].ready ? g.areas[area].players.some((q) => !g.players[q].out && !heroOf(g, q).ex) : true))
-			const can = able.length ? able : s.options
+			// nothing to discard or remove, nobody to attach it to: not an option
+			const real = able.filter((o) => {
+				const q = o.steps[0]
+				if (q?.k === 'cost' && q.c.k === 'cards' && !q.c.upTo && !o.steps.some((r) => r.k === 'surgeIfNot')) return costCards(g, p, src, q.c).length > 0
+				return !(q?.k === 'attachSelf' && q.who.startsWith('named:') && !fixedTargets(g, q.who, ctx)?.length)
+			})
+			const can = real.length ? real : able.length ? able : s.options
 			if (j.pick === undefined) {
 				ask(g, { who: p, kind: 'choose', options: can.map((o) => o.label), text: `${srcName}: choose one.`, card: src })
 				return false
@@ -4325,6 +4373,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'gainTrait': {
 			const pl = g.players[p]
 			pl.gained = [...new Set([...(pl.gained ?? []), s.trait.toLowerCase()])]
+			if (s.round) pl.gainedRound = [...new Set([...(pl.gainedRound ?? []), s.trait.toLowerCase()])]
 			return next()
 		}
 		case 'ifTrait': {
@@ -4426,6 +4475,65 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (old) moveTo(g, old.uid, 'spDeck')
 			log(g, `The weather is now ${nameOf(g, u)}.`, p)
 			return next()
+		}
+		case 'sense': {
+			const sp = g.players[p].special
+			if (!sp?.bottom) return next()
+			const hostsOf = (u: number) => attachTargets(g, p, parse(C(g, u)).attach ?? '', u).filter((h) => h !== I(g, u).host && h !== src)
+			if (s.do === 'play') {
+				const opts = sp.deck.filter((u) => hostsOf(u).length)
+				if (!opts.length) return next()
+				if (j.pick === undefined || !opts.includes(j.pick)) {
+					ask(g, { who: p, kind: 'searchPick', options: opts, text: `${srcName}: play a Sense upgrade for free.`, card: src, ...(s.may ? { skip: true } : {}) })
+					return false
+				}
+				const u = j.pick
+				j.i++
+				j.pick = undefined
+				g.paid = ''
+				notePlay(g, p, u)
+				log(g, `${g.players[p].name} plays ${nameOf(g, u)} for free.`, p)
+				lay(g, p, u, undefined, srcName)
+				return false
+			}
+			// picks: this step, the upgrade being placed (or -1), then those already moved
+			if (j.picks?.[0] !== j.i) j.picks = [j.i, -1]
+			const done = j.picks!
+			if (done[1] < 0) {
+				const from = s.do === 'lay' ? sp.deck : Object.values(g.insts).filter((x) => x.zone === 'play' && x.owner === p && face(x).st === sp.set).map((x) => x.uid)
+				const opts = from.filter((u) => !done.slice(2).includes(u) && hostsOf(u).length)
+				if (!opts.length) {
+					j.picks = undefined
+					return next()
+				}
+				if (j.pick === undefined || !opts.includes(j.pick)) {
+					j.pick = undefined
+					if (s.do === 'lay') ask(g, { who: p, kind: 'searchPick', options: opts, skip: true, text: `${srcName}: put any number of Sense upgrades into play, one by one.`, card: src })
+					else ask(g, { who: p, kind: 'target', options: opts, skip: true, why: 'pick', text: `${srcName}: move any number of Sense upgrades, one by one.`, card: src })
+					return false
+				}
+				done[1] = j.pick
+				j.pick = undefined
+			}
+			const u = done[1]
+			const hosts = hostsOf(u)
+			if (hosts.length > 1 && (j.pick === undefined || !hosts.includes(j.pick))) {
+				ask(g, { who: p, kind: 'target', options: hosts, text: `Attach ${nameOf(g, u)} to…`, why: 'pick', card: u })
+				return false
+			}
+			const host = hosts.length > 1 ? j.pick! : hosts[0]
+			j.pick = undefined
+			j.picks = [j.i, -1, ...done.slice(2), u]
+			log(g, `${srcName}: ${nameOf(g, u)} goes on ${nameOf(g, host)}.`, p)
+			if (s.do === 'lay') {
+				moveTo(g, u, 'play', { host })
+				I(g, u).ctrl = p
+				entered(g, u)
+			} else {
+				I(g, u).host = host
+				tell(g, 'attachedTo', u, { host })
+			}
+			return false
 		}
 		case 'blankMinion': {
 			const opts = minions(g, area).filter((m) => !hasAny(g, m.uid, ['elite'])).map((m) => m.uid)
@@ -4784,6 +4892,13 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			for (const u of t) if (g.insts[u]?.zone === 'engaged' || g.insts[u]?.zone === 'villain') g.jobs.push({ ...activation(g, area, u, p, s.scheme ? 'scheme' : 'attack'), by: src, ...(s.plus ? { plus: s.plus } : {}) })
 			return false
 		}
+		case 'cheapNext': {
+			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
+			if (n > 0) g.cheapNext = [...(g.cheapNext ?? []), { n, what: s.what, until: s.until, area, by: p, ...(s.any ? {} : { player: p }) }]
+			if (n > 0) log(g, `${srcName}: the next ${s.what} ${s.any ? '' : `${g.players[p].name} plays `}this ${s.until} costs ${n >= 99 ? 'nothing' : `${n} less`}.`, p)
+			return next()
+		}
+		case 'playTop': // asIfInHand(): the card itself offers it
 		case 'cheaper': // cheaper(): part of playing the card
 			return next()
 		case 'asPlayer': {
@@ -5348,7 +5463,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			j.pick = undefined
 			const c = C(g, u)
 			g.paid = ''
-			g.plays = [...(g.plays ?? []), { player: p, code: c.c, area }]
+			notePlay(g, p, u)
 			log(g, `${g.players[p].name} plays ${c.n} for free.`, p)
 			lay(g, p, u, undefined, srcName)
 			return false
@@ -5361,7 +5476,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const abs = parse(c, card(g.players[p].alter).n).abilities
 			const ab = playedAbility({ abilities: abs })
 			g.paid = ''
-			g.plays = [...(g.plays ?? []), { player: p, code: c.c, area }]
+			notePlay(g, p, u)
 			log(g, `${g.players[p].name} plays ${c.n} for free.`, p)
 			moveTo(g, u, 'discard')
 			if (ab) use(g, p, u, abs.indexOf(ab), ab, [...(s.gains ?? []).map((kw) => ({ k: 'attackGains', kw }) as Step), ...ab.steps], { area, player: p, src: u, via: srcName }, undefined, true)
@@ -5569,9 +5684,13 @@ function payTolls(g: Game, p: number, ts: { src: number; cost: Cost }[]) {
 /** Why a card can't be played right now (null = it can). free: something else pays its printed cost. */
 /** Cards lying faceup on something of yours that lets you play them "as if they were in your hand" (Hawkeye's Quiver). */
 export function asIfInHand(g: Game, p: number): number[] {
+	// Daredevil: the top card of his Sense deck
+	const top = topSpell(g, p)
+	const senses = top !== undefined && parse(formCard(g, p)).abilities.some((a) => a.steps.some((s) => s.k === 'playTop')) ? [top] : []
 	return Object.values(g.insts)
 		.filter((x) => x.zone === 'removed' && x.owner === p && x.host !== undefined && g.insts[x.host]?.zone === 'play' && g.insts[x.host].ctrl === p && /may play .+? attached to this card as if they were in your hand/i.test(C(g, x.host).x ?? ''))
 		.map((x) => x.uid)
+		.concat(senses)
 }
 
 export function playProblem(g: Game, p: number, uid: number, free = false): string | null {
@@ -5792,7 +5911,7 @@ export function apply(g0: Game, it: Intent): Game {
 			} else if (!canAct(g, p)) throw new Error('not your turn')
 			if (ab.form && ab.form !== pl.form) throw new Error(`${ab.form === 'hero' ? 'Hero' : 'Alter-Ego'} form only`)
 			if (ab.only) throw new Error(`it pays for ${ab.only} by itself`)
-			if (ab.steps.some((s) => s.k === 'cheaper')) throw new Error('use it from the card you play')
+			if (ab.steps.some((s) => s.k === 'cheaper' || s.k === 'playTop')) throw new Error('use it from the card you play')
 			if (ab.first && firstPlayer(g, pl.area) !== p) throw new Error('only the first player can do this')
 			if (usedUp(g, it.uid, it.ab, ab)) throw new Error('already used')
 			if (!canPayCost(g, p, it.uid, ab)) throw new Error("you can't pay that cost")
@@ -6001,6 +6120,7 @@ export function actionsFor(g: Game, p: number, uid: number): { label: string; in
 		abilitiesOf(g, uid).forEach((ab, k) => {
 			if (!['action', 'resource', 'response', 'interrupt'].includes(ab.timing)) return
 			if ((ab.when || x.zone === 'hand') && !(ab.when && holds(g, uid, ab))) return
+			if (ab.steps.some((s) => s.k === 'playTop')) return // the card itself is among those in hand
 			const inPlay = ab.steps.some((s) => s.k === 'cheaper') // chosen on the card you play
 			if (momentOf(x.zone === 'identity' ? formCard(g, p) : face(x), ab)) return // the game offers it at its moment
 			const why =
