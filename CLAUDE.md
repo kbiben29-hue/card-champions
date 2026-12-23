@@ -106,7 +106,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   attacking …", "if undefended") come from the attack going on (`aim()`). `rulesProblem()` = Play only if / Max 1 per … (`g.plays` = cards played this round);
   "Max 1 per ally" is in `attachTargets(…, uid)`. Always pay with `costOf()` + `payFor()` + `spend(…, paidFor)`, and use `resourcesOf(g, uid, paidFor)` for what a
   card generates, `printedRes()` for its icons. `covers()` checks Requirement types. `tolls()` = "as an additional cost to attack / change form". The ally
-  limit is checked in `checkState()` only. `untracked()`: Giant forms and Vision's mass form don't exist in the game yet, so they never block a card.
+  limit is checked in `checkState()` only. `untracked()`: Vision's mass form doesn't exist in the game yet, so it never blocks a card.
   **Gained keywords and traits** (R15; `readGrant()` / `cutGrant()` in constants.ts → `Parsed.grants` ↔ `kw()`, `grantedTraits()`, `icons()`): `Grant.who` like `Mod.who`, or `card`
   = encounter cards while they are revealed ("each Tech attachment gains surge"). Special names in `Grant.kw`: `basic:piercing` (basic attacks), `arrow:ranged` (attacks from Arrow cards),
   `against:overkill` / `against:plus` / `against:blunt` (attacks aimed at it, `gainsOn()`), `lose:ranged`, `icon:acc|haz|cri|amp`. `per` = retaliate X, `copy` = somebody else's keywords / traits.
@@ -142,6 +142,10 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   **X-Men** (Storm, Cyclops): Storm's Weather deck is a `Player.special` with `open` (no order, one card always in play; `mage()` skips it): step `weather` = choose one, it trades places with the one in play. `special` on a Weather card belongs to whoever controls it, is no part of the attack
   it came from, and announces `abUsed` with label `special` (Storm's Cape). `Inst.hush` = blank until the end of the round (`blankMinion`), `bonus.vs` = ATK only while attacking that player, `thwart.among` = split one by one. `Ability.only` + `aid()` = a resource for one named ability (Ruby Quartz Visor → Optic Blast, by itself);
   `PowerMoment.ability` = "when you use your "…" ability" (`PowerJob.name`). Who `upgraded` = an enemy with an upgrade attached (`noTarget()`: can't be used without one). `opener()` = who takes the first turn (rule `firstTurn`), `keepTemp`. "Increase the damage … by 1" is a `less` of -1. "You are stunned. If you are already stunned, X" is always `statusOr`.
+  **Two hero forms** (Ant-Man, Wasp): `otherForms()` = the sides an identity can change to (any to any, FFG); `Player.hero` is the hero side showing now or last, flip intent and step `flip` have `to` (a side's code,
+  'giant' / 'tiny' / 'other' / 'hero' / 'alter'), `Moment.now` = "after you change to Giant hero form", "if you are in Tiny hero form" = `ifTrait`. `Player.stuck` = can't change form until that many turns ended. `split` = divide damage / threat one by one,
+  then each target takes its share at once (`divides()`: Wasp's Giant basic powers ask first). `search.upTo`. "This attack deals N additional damage and gains overkill" under an `ifTrait` is added to the attack up front in `resolve()`.
+  Phoenix: `bringIn.ctr` = starts in play with counters; `off:amp` grant = loses a printed icon; permanent side schemes stay without threat (`falls()`). Card text MarvelCDB lacks goes in `data/missing-text.json` (read off the picture; build-data.mjs uses it).
   Obligations with only an Alter-Ego Action stay in front of you: their plain orders ("Search …", "Flip …") are a When Revealed, the rest is constant text.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
@@ -221,7 +225,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
    (scenario-specific: Kang, Hood, Loki, Mojo, missions; resource-colour conditions).
 1. More card text read automatically (sim reports manual prompts): "for each …", "deal damage equal to",
    "it gets +N DEF for that defense", player-side "Search the encounter deck …", resource-colour conditions
-   (track which resources paid), hero alt forms (Ant-Man/Wasp giant/tiny, Ironheart upgrades, SP//dr),
+   (track which resources paid), hero alt forms (Ironheart upgrades, SP//dr),
    hero special decks (Invocation, Weather, Labor/Gift, Sense, Ninja).
 2. Scenario special rules: multi-villain scenarios (Wrecking Crew, Sinister Six, Mansion Attack, Horsemen,
    Tower Defense), Kang, Fear No Evil underlings (not listed yet), campaign modes.

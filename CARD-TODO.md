@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**41 of 209 jobs done. 2324 of 4187 cards (56%) need nothing more.**
+**44 of 209 jobs done. 2347 of 4187 cards (56%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (22/71)
+## 2. Heroes (25/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -68,8 +68,8 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-drax** ~~Drax (Drax)~~
 - [x] **H-storm** ~~Storm (Ororo Munroe)~~
 - [x] **H-cyclops** ~~Cyclops (Scott Summers)~~
-- [ ] **H-phoenix** Phoenix (Jean Grey) · 5
-- [ ] **H-ant** Ant-Man (Scott Lang) · 8
+- [x] **H-phoenix** ~~Phoenix (Jean Grey)~~
+- [x] **H-ant** ~~Ant-Man (Scott Lang)~~
 - [ ] **H-daredevil** Daredevil (Matt Murdock) · 14
 - [ ] **H-vision** Vision (Vision) · 9
 - [ ] **H-falcon** Falcon (Sam Wilson) · 15
@@ -82,7 +82,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-magneto** Magneto (Erik Lehnsherr) · 10
 - [ ] **H-nightcrawler** Nightcrawler (Kurt Wagner) · 13
 - [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 10
-- [ ] **H-wsp** Wasp (Nadia Van Dyne) · 7
+- [x] **H-wsp** ~~Wasp (Nadia Van Dyne)~~
 - [ ] **H-qsv** Quicksilver (Pietro Maximoff) · 6
 - [ ] **H-nebu** Nebula (Nebula) · 14
 - [ ] **H-valk** Valkyrie (Brunnhilde) · 6
@@ -91,7 +91,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-colossus** Colossus (Piotr Rasputin) · 9
 - [ ] **H-cable** Cable (Nathan Summers) · 11
 - [ ] **H-psylocke** Psylocke (Betsy Braddock) · 18
-- [ ] **H-jubilee** Jubilee (Jubilation Lee) · 5
+- [ ] **H-jubilee** Jubilee (Jubilation Lee) · 4
 - [ ] **H-x23** X-23 (Laura Kinney) · 13
 - [ ] **H-shadowcat** Shadowcat (Kitty Pryde) · 13
 - [ ] **H-angel** Angel (Warren Worthington III) · 10
@@ -99,7 +99,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-luke_cage** Luke Cage (Luke Cage) · 13
 - [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 19
 - [ ] **H-iron_fist** Iron Fist (Danny Rand) · 16
-- [ ] **H-warlock** Adam Warlock (Adam Warlock) · 8
+- [ ] **H-warlock** Adam Warlock (Adam Warlock) · 7
 - [ ] **H-nova** Nova (Sam Alexander) · 7
 - [ ] **H-spider_woman** Spider-Woman (Jessica Drew) · 5
 - [ ] **H-black_panther_shuri** Black Panther (Shuri) · 11
@@ -113,7 +113,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-maria_hill** Maria Hill (Maria Hill) · 23
 - [ ] **H-tigra** Tigra (Greer Nelson) · 9
 - [ ] **H-hulkling** Hulkling (Teddy Altman) · 9
-- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 18
+- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 16
 - [ ] **H-echo** Echo (Maya Lopez) · 12
 - [ ] **H-spiderham** Spider-Ham (Peter Porker) · 11
 - [ ] **H-spdr** SP//dr Suit (SP//dr Suit) · 17
@@ -143,9 +143,9 @@ The cards any hero can put in a deck.
 - [ ] **A-protection-q-s** Protection Q-S · 9
 - [ ] **A-protection-t-z** Protection T-Z · 6
 - [ ] **A-basic-a-c** Basic A-C · 23
-- [ ] **A-basic-d-h** Basic D-H · 34
+- [ ] **A-basic-d-h** Basic D-H · 33
 - [ ] **A-basic-i-p** Basic I-P · 27
-- [ ] **A-basic-q-s** Basic Q-S · 21
+- [ ] **A-basic-q-s** Basic Q-S · 20
 - [ ] **A-basic-t-z** Basic T-Z · 13
 - [ ] **A-pool-a-z** 'Pool A-Z · 25
 
@@ -231,7 +231,7 @@ By the box they came in.
 - [ ] **M-spiderham** Spider-Ham · 2
 - [ ] **M-spdr** SP//dr · 5
 - [ ] **M-mut_gen** Mutant Genesis · 49
-- [ ] **M-wolv** Wolverine · 4
+- [ ] **M-wolv** Wolverine · 3
 - [ ] **M-storm** Storm · 3
 - [ ] **M-gambit** Gambit · 4
 - [ ] **M-rogue** Rogue · 4
@@ -249,7 +249,7 @@ By the box they came in.
 - [ ] **M-falcon** Falcon · 5
 - [ ] **M-winter** Winter Soldier · 5
 - [ ] **M-tt** Trickster Takeover · 8
-- [ ] **M-cw** Civil War · 69
+- [ ] **M-cw** Civil War · 68
 - [ ] **M-synthezoid** Synthezoid Smackdown · 14
 - [ ] **M-hercules** Hercules · 1
 - [ ] **M-fne** Fear No Evil · 137

@@ -98,6 +98,8 @@ export interface Player {
 	set: string
 	form: 'hero' | 'alter'
 	flippedThisRound: boolean
+	/** can't change form until this many of their turns have ended (Care for Cassie) */
+	stuck?: number
 	ident: number
 	deck: number[]
 	hand: number[]
@@ -356,7 +358,8 @@ export type Intent =
 	| { t: 'basic'; player: number; power: 'attack' | 'thwart' | 'recover'; target?: number }
 	| { t: 'ally'; player: number; uid: number; power: 'attack' | 'thwart'; target?: number }
 	| { t: 'ability'; player: number; uid: number; ab: number; pay?: number[]; target?: number }
-	| { t: 'flip'; player: number }
+	/** to: which side, for heroes with more than two (card code) */
+	| { t: 'flip'; player: number; to?: string }
 	| { t: 'endTurn'; player: number; discard?: number[] }
 	| { t: 'answer'; player: number; value: number | number[] | null }
 	| { t: 'tool'; player: number; uid: number; op: ToolOp }

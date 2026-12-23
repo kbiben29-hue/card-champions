@@ -354,7 +354,7 @@ export function Board({
 		// a hero flips: the identity card turns over
 		for (const p of g.players) {
 			const b = before.players[p.id]
-			if (b && b.form !== p.form) requestAnimationFrame(() => flipCard(el(p.ident)))
+			if (b && (b.form !== p.form || b.hero !== p.hero)) requestAnimationFrame(() => flipCard(el(p.ident)))
 		}
 		// a new villain stage: flash and a jolt
 		for (const a of g.areas) {
@@ -368,7 +368,7 @@ export function Board({
 	}, [g, me])
 
 	// ── the intro splash, once per game
-	const introKey = `champions.intro.${g.areas.map((a) => a.main).join('-')}.${g.players.map((p) => p.hero).join('-')}.${g.rng % 9973}`
+	const introKey = `champions.intro.${g.areas.map((a) => a.main).join('-')}.${g.players.map((p) => p.set).join('-')}.${g.rng % 9973}`
 	const [intro, setIntro] = useState(() => {
 		try {
 			return g.round === 1 && g.phase !== 'over' && effectsOn() && !sessionStorage.getItem(introKey)

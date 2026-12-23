@@ -63,12 +63,19 @@ export type Step =
 	| { k: 'noDamage'; steps: Step[] }
 	| { k: 'flipSelf' }
 	| { k: 'choose'; options: { label: string; steps: Step[] }[] }
-	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'shuffle' | 'under'; top?: number; may?: boolean }
+	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'shuffle' | 'under'; top?: number; may?: boolean; /** up to this many, one after the other */ upTo?: number }
 	| { k: 'deckUntil'; what: string; then?: 'hand' | 'play' }
 	| { k: 'branch'; mode: 'res' | 'form' | 'ask' | 'name'; rows: { cond: string; steps: Step[] }[] }
 	| { k: 'later'; when: 'phase' | 'round' | 'turn'; steps: Step[] }
 	| { k: 'ifPvp'; steps: Step[] }
-	| { k: 'flip' }
+	/** change form; to: 'giant' / 'tiny' / 'other' (hero form), 'hero' / 'alter', or that side's card code */
+	| { k: 'flip'; to?: string }
+	/** you can't change form until your next turn ends */
+	| { k: 'noFlip' }
+	/** divide this much damage / threat removal among enemies / schemes as you choose (uids: chosen so far) */
+	| { k: 'split'; of: 'dmg' | 'thwart'; n: number; uids?: number[] }
+	/** "that enemy" / "that scheme" is this card from now on */
+	| { k: 'aimAt'; uid: number }
 	| { k: 'returnHand' }
 	| { k: 'discardSelf' }
 	| { k: 'prevent'; n: Num | 'all' }
@@ -226,7 +233,7 @@ export type Step =
 	| { k: 'attackMe' }
 	| { k: 'powerEnd'; if?: 'cleared' | 'hurt' | 'killed'; steps: Step[] }
 	/** a named card of yours starts in play (identity setup) */
-	| { k: 'bringIn'; name: string }
+	| { k: 'bringIn'; name: string; /** with this many counters */ ctr?: number }
 	/** play the event just chosen from your hand for free */
 	| { k: 'playThat'; gains?: 'piercing'[] }
 	/** take this much damage to resolve this attack again */
@@ -564,6 +571,33 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^generate the printed resource on your (\w+ support)$/i))) return [{ k: 'resource', r: '', on: m[1].toLowerCase() }]
 	if ((m = s.match(/^the villain and each minion engaged with you get -(\d+) ATK while attacking you this phase$/i))) return (['villain', 'myMinions'] as const).map((who): Step => ({ k: 'bonus', stat: 'atk', n: -Number(m![1]), who, vsMe: true }))
 	if (/^flip to alter-ego form$/i.test(s)) return [{ k: 'toAlter', who: 'hero' }]
+	if ((m = s.match(/^((?:place|remove) .+?) and this card gains surge$/i)) && !/ for each | equal to /i.test(m[1])) {
+		const st = sentence(m[1], names, villainNames)
+		if (st) return [...st, { k: 'surge' }]
+	}
+	// Ant-Man, Wasp: two hero forms
+	if ((m = s.match(/^change to your (giant|tiny|other) hero form$/i))) return [{ k: 'flip', to: m[1].toLowerCase() }]
+	if (/^you cannot change form until your next turn ends$/i.test(s)) return [{ k: 'noFlip' }]
+	if ((m = s.match(/^if you are in (giant|tiny) hero form, (.+)$/i))) {
+		const st = sentence(m[2], names, villainNames)
+		if (st) return [{ k: 'ifTrait', trait: m[1], yes: st, no: [] }]
+	}
+	if ((m = s.match(/^(.+?) if you are in (giant|tiny) hero form or (.+?) if you are in (giant|tiny) hero form$/i))) {
+		const a = sentence(m[1], names, villainNames)
+		const b = sentence(m[3], names, villainNames)
+		if (a && b) return [{ k: 'ifTrait', trait: m[2], yes: a, no: [] }, { k: 'ifTrait', trait: m[4], yes: b, no: [] }]
+	}
+	if ((m = s.match(/^(remove \d+ threat from a scheme) \((remove a total of \d+ threat divided among schemes as you choose) instead if you are in (giant|tiny) hero form\)$/i))) {
+		const a = sentence(m[2], names, villainNames)
+		const b = sentence(m[1], names, villainNames)
+		if (a && b) return [{ k: 'ifTrait', trait: m[3], yes: a, no: b }]
+	}
+	if ((m = s.match(/^deal a total of (\d+) damage divided among enemies(?: as)? you choose$/i))) return [{ k: 'split', of: 'dmg', n: Number(m[1]) }]
+	if ((m = s.match(/^remove a total of (\d+) threat divided among schemes as you choose$/i))) return [{ k: 'split', of: 'thwart', n: Number(m[1]) }]
+	if ((m = s.match(/^shuffle up to (\d+) cards? (with a printed \[\w+\] resource) from your discard pile into your deck$/i))) return [{ k: 'search', what: `card ${m[2]}`, zone: 'discard', then: 'shuffle', may: true, upTo: Number(m[1]) }]
+	if ((m = s.match(/^discard cards from the encounter deck until a card from the (.+? set) is discarded this way$/i))) return [{ k: 'encMill', n: 99, until: m[1].toLowerCase() }]
+	if ((m = s.match(/^search the encounter deck, discard pile, and set-aside area for (?:1 copy of )?(.+?) and reveal (?:it|him|her)$/i))) return [{ k: 'encSearch', what: m[1], then: 'reveal', discard: true }]
+	if ((m = s.match(/^if (.+?) is in play, (?:he|she|it) activates against you$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'ifInPlay', name: m[1].toLowerCase(), not: false, steps: [{ k: 'foeActivates', name: m[1].toLowerCase() }] }]
 	if (/^take damage equal to its ATK$/i.test(s)) return [{ k: 'dmg', n: { expr: "that enemy's ATK" }, to: 'hero' }]
 	if ((m = s.match(/^if (.+?) is in play, (?:he|she|it) (schemes|attacks you)$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'ifInPlay', name: m[1].toLowerCase(), not: false, steps: [{ k: 'enemyAttacks', who: `named:${m[1].toLowerCase()}`, ...(/^s/i.test(m[2]) ? { scheme: true as const } : {}) }] }]
 	if ((m = s.match(/^search your hand, deck, discard pile, and play area for (.+?) and place it facedown under this card$/i))) return [{ k: 'stashNamed', name: m[1].toLowerCase() }]
@@ -709,8 +743,9 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		return [{ k: 'dmg', n: Number(m[1]), to: 'that' }, ...(m[2] ? [{ k: 'attackGains', kw: m[2].toLowerCase() } as Step] : [])]
 	if ((m = s.match(/^(?:you|your hero) gets? \+(\d+) (ATK|THW|DEF) until the end of (?:this|the) (?:turn|phase|round)$/i))) return [{ k: 'bonus', stat: m[2].toLowerCase() as 'atk', n: Number(m[1]), who: 'hero' }]
 	if ((m = s.match(/^if you have the \[?\[?([\w.'-]+)\]?\]? trait, (.+)$/i))) {
-		const st = sentence(m[2], names, villainNames)
-		if (st) return [{ k: 'ifTrait', trait: m[1], yes: st, no: [] }]
+		// "; " = "Then, …" (Burning Hunger)
+		const st = m[2].split('; ').map((x) => sentence(x, names, villainNames))
+		if (st.every(Boolean)) return [{ k: 'ifTrait', trait: m[1], yes: st.flat() as Step[], no: [] }]
 	}
 	if (/^draw up to your (?:printed )?hand size$/i.test(s)) return [{ k: 'drawUp' }]
 	if ((m = s.match(/^put (?:a|an) (.+?) from your discard pile on top of your deck$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'top' }]
@@ -936,7 +971,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		return [{ k: 'status', s: 'tough', who: /villain/i.test(m[1]) ? 'villain' : /that/i.test(m[1]) ? 'that' : 'thisCard' }]
 	if ((m = s.match(/^deal (\d+) damage to that (hero|character|enemy|minion|ally)$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'that' }]
 	// only a question while you are in hero form
-	if (/^you may flip to (?:your )?alter-ego form$/i.test(s)) return [{ k: 'branch', mode: 'form', rows: [{ cond: 'hero form', steps: [{ k: 'choose', options: [{ label: 'Flip to alter-ego', steps: [{ k: 'flip' }] }, { label: 'No', steps: [] }] }] }] }]
+	if (/^you may flip to (?:your )?alter-ego form$/i.test(s)) return [{ k: 'branch', mode: 'form', rows: [{ cond: 'hero form', steps: [{ k: 'choose', options: [{ label: 'Flip to alter-ego', steps: [{ k: 'flip', to: 'alter' }] }, { label: 'No', steps: [] }] }] }] }]
 	if (/^(?:that attack does not get a boost card|do not give it a boost card for this activation)$/i.test(s)) return [{ k: 'extraBoost', n: -1 }]
 	if (/^give (?:this enemy|him|her|it) another boost card$/i.test(s)) return [{ k: 'extraBoost', n: 1 }]
 	if ((m = s.match(/^deal yourself (\d+|an?) (?:facedown )?encounter cards?$/i)))
@@ -1154,7 +1189,8 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^shuffle your deck$/i.test(s) || /^shuffle the encounter deck$/i.test(s)) return []
 	if ((m = s.match(/^return (.+?) to your hand$/i)) && whoOf(m[1], names) === 'thisCard') return [{ k: 'returnHand' }]
 	if ((m = s.match(/^discard (.+)$/i)) && (whoOf(m[1], names) === 'thisCard' || /^(this card|this upgrade|this support)$/i.test(m[1]))) return [{ k: 'discardSelf' }]
-	if (/^flip (this card|your identity)/i.test(s) || /^change (forms?|to (hero|alter-ego) form)$/i.test(s)) return [{ k: 'flip' }]
+	if (/^flip (this card|your identity)/i.test(s) || /^change forms?$/i.test(s)) return [{ k: 'flip' }]
+	if ((m = s.match(/^change to (hero|alter-ego) form$/i))) return [{ k: 'flip', to: m[1].toLowerCase() === 'hero' ? 'hero' : 'alter' }]
 	if ((m = s.match(/^change forms? and ready (?:your identity|your hero)$/i))) return [{ k: 'flip' }, { k: 'ready', who: 'hero' }]
 	if ((m = s.match(/^place (\d+|a|an) [\w-]+ counters? (?:here|on this card|on (.+))$/i)) && (!m[2] || whoOf(m[2], names) === 'thisCard' || whoOf(m[2], names) === 'hero'))
 		return [{ k: 'counter', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 }]
@@ -1344,7 +1380,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 				if (ar.length > 1) {
 					const cost = ar[0].trim()
 					const sp = spendOf(cost)
-					const pre: Step[] = cost.toLowerCase() === `exhaust ${names[2]?.toLowerCase()}` && names[0] === '\u0000' ? [{ k: 'exhaust', who: 'thisCard' }] : /^exhaust a player's identity$/i.test(cost) ? [{ k: 'choosePlayer', ready: true }, { k: 'exhaustHeroCost' }] : /^exhaust .+ and take \d+ damage$/i.test(cost) ? [{ k: 'exhaustHeroCost' }, { k: 'dmg', n: Number(cost.match(/(\d+) damage$/i)![1]), to: 'hero' }] : /^exhaust /i.test(cost) ? [{ k: 'exhaustHeroCost' }] : /^place \d+ acceleration tokens? on the main scheme$/i.test(cost) ? effect(cost, names, villainNames) : sp ? [sp] : [{ k: 'manual', text: cost }]
+					const pre: Step[] = cost.toLowerCase() === `exhaust ${names[2]?.toLowerCase()}` && names[0] === '\u0000' ? [{ k: 'exhaust', who: 'thisCard' }] : /^exhaust a player's identity$/i.test(cost) ? [{ k: 'choosePlayer', ready: true }, { k: 'exhaustHeroCost' }] : /^exhaust .+ and take \d+ damage$/i.test(cost) ? [{ k: 'exhaustHeroCost' }, { k: 'dmg', n: Number(cost.match(/(\d+) damage$/i)![1]), to: 'hero' }] : /^exhaust /i.test(cost) ? [{ k: 'exhaustHeroCost' }] : /^place \d+ acceleration tokens? on the main scheme$/i.test(cost) ? effect(cost, names, villainNames) : /^remove \d+ [\w ]*counters? from /i.test(cost) ? effect(`${cost}.`, names, villainNames) : sp ? [sp] : [{ k: 'manual', text: cost }]
 					return { label: o.replace(/\.$/, ''), steps: [...pre, ...effect(ar.slice(1).join('→'), names, villainNames)] }
 				}
 				return { label: o.replace(/\.$/, ''), steps: effect(o, names, villainNames) }
@@ -1495,6 +1531,8 @@ export interface Moment {
 	who?: 'you' | 'self' | 'hero' | 'ally'
 	/** changing form: to which one ("this" = the side with the text) */
 	to?: 'hero' | 'alter'
+	/** … and the side showing now has this trait (Giant, Tiny) */
+	now?: string
 	trait?: string
 	/** defending: against whom, and how it went */
 	from?: string
@@ -2032,6 +2070,7 @@ function readMoment(c: CardData, ab: Ability): Moment | null {
 	if ((m = t.match(/^(when|after) you (?:change|flip)(?: to)? (form|hero form|alter-ego form)$/)))
 		return { on: m[1] === 'when' ? 'changing' : 'changed', who: 'you', ...(m[2] === 'form' ? {} : { to: m[2] === 'hero form' ? ('hero' as const) : ('alter' as const) }) }
 	if ((m = t.match(/^after an? (?:([\w-]+) )?(player|identity|alter-ego|hero) changes (?:in)?to (hero|alter-ego) form$/))) return { on: 'changed', to: m[3] === 'hero' ? 'hero' : 'alter', ...(m[1] ? { trait: m[1] } : {}) }
+	if ((m = t.match(/^after you change to (giant|tiny) hero form$/))) return { on: 'changed', who: 'you', to: 'hero', now: m[1] }
 	const me = c.n.toLowerCase()
 	if (!ident && (m = t.match(/^after (?:(you) flip|(.+?) flips) to this side$/)) && (m[1] || m[2] === me)) return { on: 'flipped', who: 'self' }
 	// recovering
@@ -2372,6 +2411,10 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		.replace(/<b>(Forced (?:Interrupt|Response))<\/b> (?=When|After)/g, '<b>$1</b>: ')
 		.replace(/^Restricted\.? (?:<i>)?\(Max 2[^)]*\)\.?(?:<\/i>)?/gm, 'Restricted.')
 		.replace(/When Reveled/g, 'When Revealed')
+		// Dark Phoenix: always true, but it happens when she schemes
+		.replace(/^(?:\[star\] )?(When [^,.:\n]+ schemes, place that threat on [^,.\n]+, if able\.)/gm, '<b>Forced Interrupt</b>: $1')
+		// Burning Hunger: "Then, …" belongs to the condition before it
+		.replace(/(If you have the \S+ trait, [^.\n]+)\. Then, (?=[a-z])/g, '$1; ')
 		// Blizzard
 		.replace(/Choose a non-\[\[ELITE\]\] minion → until the end of the round, treat that minion's text box as if it were blank .*$/m, `${D({ k: 'blankMinion' })}.`)
 		// Lost Visor
@@ -2500,6 +2543,9 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			}
 			if (timing === 'preparation') body = prepBody(body)
 			// "Put Wolverine's Claws into play": it starts there
+			if (timing === 'setup' && ident)
+				// Phoenix Force: "…, RESTRAINED side faceup. Place 4 power counters on it."
+				body = body.replace(/^put your (.+?) upgrade into play, \S+ side faceup\. place (\d+) [\w ]*?counters on it\.?$/i, (_w, x: string, n: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase(), ctr: Number(n) })}⟫`)
 			if (timing === 'setup' && ident) body = body.replace(/^put (?:your |the )?([^,.]+?)(?: (?:upgrade|support))? into play\.?$/i, (_w, x: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase() })}⟫`)
 			// "Forced Response: After your turn ends, if this card is in your hand, …"
 			if (ab.trigger && /^if this card is in your hand, /i.test(body)) {
@@ -2607,6 +2653,13 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			continue
 		}
 		constant(line)
+	}
+	// Wasp Sting: one action for each size, so it is one event that asks what size you are
+	const [x, y] = out.abilities
+	if (c.t === 'event' && out.abilities.length === 2 && x.timing === 'action' && y.timing === 'action' && x.tag === y.tag && !x.cost.length && !y.cost.length && [x, y].every((q) => q.steps.length === 1 && q.steps[0].k === 'ifTrait' && !q.steps[0].no.length)) {
+		x.steps.push(...y.steps)
+		x.text += `\n${y.text}`
+		out.abilities.pop()
 	}
 	cache.set(c.c, out)
 	return out

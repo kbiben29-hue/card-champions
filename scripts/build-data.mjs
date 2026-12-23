@@ -17,6 +17,7 @@ for (const f of fs.readdirSync(path.join(src, 'pack')).sort()) {
 const byCode = new Map(raw.map((c) => [c.code, c]))
 
 const RES = { resource_mental: 'm', resource_energy: 'e', resource_physical: 'p', resource_wild: 'w' }
+const FIXED = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'data', 'missing-text.json'), 'utf8'))
 function compact(c) {
 	let base = c
 	let img = c.code
@@ -34,7 +35,8 @@ function compact(c) {
 	}
 	put('s', base.subname)
 	put('st', base.set_code ?? base.card_set_code)
-	put('x', base.text)
+	// longer than what MarvelCDB has: read off the card's picture (data/missing-text.json); its own text wins once it is there
+	put('x', (FIXED[c.code]?.length ?? 0) > (base.text?.length ?? 0) ? FIXED[c.code] : base.text)
 	put('tr', base.traits)
 	put('u', base.is_unique ? 1 : 0)
 	put('cost', base.cost)

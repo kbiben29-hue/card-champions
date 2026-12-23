@@ -615,6 +615,14 @@ function fight(hero = 'spider_man', hand: string[] = [], play: string[] = []) {
 	g.insts[g.players[0].ident].ex = false
 	return { g, ids, me: g.players[0].ident, v: g.areas[0].villain, main: g.areas[0].main }
 }
+/** Ant-Man or Wasp in this hero form */
+function sized(hero: 'ant' | 'wsp', size: 'giant' | 'tiny', hand: string[] = [], play: string[] = []) {
+	const f = fight(hero, hand, play)
+	const pl = f.g.players[0]
+	pl.hero = f.g.insts[f.me].code = `${hero === 'ant' ? 12 : 13}001${size === 'giant' ? 'c' : 'a'}`
+	pl.flippedThisRound = false
+	return f
+}
 const hit = (g: Game, target: number) => apply(g, { t: 'basic', player: 0, power: 'attack', target })
 const answer = (g: Game, value: number | null = 0) => apply(g, { t: 'answer', player: g.queue[0].who, value })
 
@@ -1464,8 +1472,9 @@ test('who may play it: traits, cards you control, the victory display', () => {
 	assert.ok(!can(gained, '10030')?.startsWith('play only if'))
 	// S.H.I.E.L.D. Deputy: the dots are no end of a sentence
 	assert.match(can(structuredClone(g), '54033') ?? '', /shield|s\.h\.i\.e\.l\.d/i)
-	// forms the game can't show yet never block a card: Giant Stomp, Superdense Strike
-	assert.doesNotMatch(can(fight('ant').g, '12003') ?? '', /play only if/)
+	// Giant Stomp only while Giant; a form the game can't show yet never blocks a card: Superdense Strike
+	assert.match(can(fight('ant').g, '12003') ?? '', /giant/)
+	assert.doesNotMatch(can(sized('ant', 'giant').g, '12003') ?? '', /play only if/)
 	assert.match(can(structuredClone(g), '12003') ?? '', /giant/)
 	assert.doesNotMatch(can(fight('vision').g, '26009') ?? '', /play only if/)
 	// Mission Planning: a side scheme in the victory display
@@ -3229,4 +3238,209 @@ test("Cyclops' obligation and nemesis: Lost Visor, Mister Sinister, Concussive F
 	h.players[0].form = 'alter'
 	h.insts[me].code = h.players[0].alter
 	assert.equal(settle(revealCard(h, force)).insts[main].thr - h.insts[main].thr, stat(h, sin, 'sch'))
+})
+
+// ───────── Phoenix, Ant-Man, Wasp ─────────
+const FORCE = 'Phoenix Force'
+const force = (g: Game) => Object.values(g.insts).find((x) => x.zone === 'play' && card(x.code).n === FORCE)!
+/** Phoenix with this many power counters, on this side */
+function phoenix(n: number, side: 'a' | 'b', hand: string[] = [], play: string[] = []) {
+	const f = fight('phoenix', hand, play)
+	const x = force(f.g)
+	x.code = `34002${side}`
+	x.ctr = n
+	return f
+}
+const PAY = ['01088', '01088', '01088']
+
+test('Phoenix: the Phoenix Force starts in play with 4 counters; the last one turns it over, the fourth turns it back', () => {
+	const g0 = ready(game('rhino', ['phoenix']))
+	assert.deepEqual([force(g0).code, force(g0).ctr], ['34002a', 4])
+	assert.equal(g0.players[0].deck.some((u) => card(g0.insts[u].code).n === FORCE), false)
+	const { g, me } = phoenix(1, 'a', ['34013', '01088'])
+	const [atk, thw] = [stat(g, me, 'atk'), stat(g, me, 'thw')]
+	assert.ok(hasTrait(g, 0, 'restrained'))
+	g.insts[me].ex = true
+	// Phoenix Firebird: remove one to ready her
+	const asked = apply(g, { t: 'play', player: 0, uid: g.players[0].hand[0], pay: [] })
+	const a = settle(answer(asked, 0))
+	assert.deepEqual([a.insts[me].ex, force(a).code, force(a).ctr], [false, '34002b', 0])
+	assert.deepEqual([stat(a, me, 'atk'), stat(a, me, 'thw')], [atk + 2, thw - 2])
+	assert.ok(hasTrait(a, 0, 'unleashed') && !hasTrait(a, 0, 'restrained'))
+	// nothing left to remove: only the other choice
+	const empty = phoenix(0, 'b', ['34013', '01088']).g
+	const only = apply(empty, { t: 'play', player: 0, uid: empty.players[0].hand[0], pay: [] })
+	assert.equal((only.queue[0] as { options: string[] }).options.length, 1)
+	const three = phoenix(2, 'b', ['34013', '01088']).g
+	const b = settle(answer(apply(three, { t: 'play', player: 0, uid: three.players[0].hand[0], pay: [] }), 1))
+	assert.deepEqual([force(b).code, force(b).ctr], ['34002a', 4])
+})
+
+test('Phoenix: Telekinetic Attack is one attack of 9 with overkill while Unleashed, 7 while Restrained', () => {
+	for (const [side, dealt, over] of [['b', 9, 6], ['a', 7, 0]] as const) {
+		const { g, ids, v } = phoenix(1, side, ['34010', ...PAY])
+		const m = put(g, '01102', 'engaged', -1)
+		const left = stat(g, m, 'hp')
+		const onV = settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [], target: v }))
+		assert.equal(onV.insts[v].dmg, dealt)
+		const onM = settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [], target: m }))
+		assert.equal(onM.insts[v].dmg, over ? dealt - left : 0)
+	}
+})
+
+test("Phoenix's obligation and nemesis: Burning Hunger, Dark Phoenix, Consume the World, Fiery Rage", () => {
+	const at = (g: Game, code: string) => Object.values(g.insts).filter((x) => x.code === code)
+	// restrained: lose a counter, surge, discard
+	const r = phoenix(3, 'a')
+	const o1 = encCard(r.g, '34028')
+	const a = settle(revealCard(r.g, o1))
+	assert.deepEqual([force(a).ctr, a.insts[o1].zone], [2, 'encDiscard'])
+	assert.equal(at(a, '34029').some((x) => x.zone === 'engaged'), false)
+	// unleashed: Dark Phoenix comes, and brings Consume the World
+	const u = phoenix(1, 'b')
+	const o2 = encCard(u.g, '34028')
+	const b = settle(revealCard(u.g, o2))
+	const dark = at(b, '34029')[0]
+	const world = at(b, '34030')[0]
+	assert.deepEqual([dark.zone, world.zone, world.thr, b.insts[o2].zone], ['engaged', 'side', 6, 'removed'])
+	// she schemes on it, not on the main scheme
+	stack(b, [BOOSTS[0], BOOSTS[0], BOOSTS[0]])
+	const main = b.insts[u.main].thr
+	const c = settle(resolveSteps(b, [{ k: 'enemyAttacks', who: 'named:dark phoenix', scheme: true }], { area: 0, player: 0, src: u.v }))
+	assert.deepEqual([c.insts[world.uid].thr, c.insts[u.main].thr], [6 + stat(b, dark.uid, 'sch') + 1, main]) // +1: amplify on her boost card
+	// no threat, no amplify icon (and it stays)
+	assert.equal(icons(b, 0, 'amp'), 1)
+	const e = settle(resolveSteps(b, [{ k: 'thwart', n: 6, from: 'thisCard' }], { area: 0, player: 0, src: world.uid }))
+	assert.deepEqual([e.insts[world.uid].zone, icons(e, 0, 'amp')], ['side', 0])
+	// Fiery Rage: she attacks; without her, 1 threat
+	stack(b, [BOOSTS[0], BOOSTS[0], BOOSTS[0]])
+	const rage = encCard(b, '34031')
+	assert.equal(settle(revealCard(b, rage)).insts[u.me].dmg, b.insts[u.me].dmg + stat(b, dark.uid, 'atk') + 1)
+	const alone = structuredClone(b)
+	alone.insts[dark.uid].zone = 'removed'
+	assert.equal(settle(revealCard(alone, rage)).insts[world.uid].thr, 7)
+	// 12 threat: lost
+	const end = settle(resolveSteps(b, [{ k: 'threat', n: 6, on: 'thisCard' }], { area: 0, player: 0, src: world.uid }))
+	assert.equal(end.phase, 'over')
+})
+
+const flips = (g: Game) => actionsFor(g, 0, g.players[0].ident).filter((x) => x.intent.t === 'flip')
+test('Ant-Man: from any form to any other, once per round; Resize is on top of that', () => {
+	const g0 = ready(game('rhino', ['ant']))
+	const me = g0.players[0].ident
+	assert.deepEqual(flips(g0).map((x) => x.label), ['Flip to Tiny', 'Flip to Giant'])
+	const v = g0.areas[0].villain
+	const big = settle(apply(g0, flips(g0)[1].intent))
+	assert.deepEqual([big.insts[me].code, big.insts[v].dmg, stat(big, me, 'atk'), handSize(big, 0)], ['12001c', 1, 3, 4])
+	const { g, ids, main } = sized('ant', 'giant', ['12005'], ['12008', '12009'])
+	assert.deepEqual(flips(g).map((x) => x.label), ['Flip to Tiny', 'Flip to Scott Lang'])
+	g.insts[main].thr = 3
+	const cards = g.players[0].hand.length
+	const small = settle(apply(g, flips(g)[0].intent))
+	// Puny Pest, and the Helmet draws a card
+	assert.deepEqual([small.insts[me].code, small.insts[main].thr, small.players[0].hand.length], ['12001a', 2, cards + 1])
+	assert.ok(flips(small).every((x) => x.why))
+	// Resize: Giant again: the Helmet heals, Giant Strength adds 1 ATK
+	small.insts[me].dmg = 5
+	const back = settle(apply(small, { t: 'play', player: 0, uid: ids[0], pay: [] }))
+	assert.deepEqual([back.insts[me].code, back.insts[me].dmg, stat(back, me, 'atk')], ['12001c', 3, 4])
+})
+
+test('Ant-Man: Wasp and Pym Particles do what his size says; Army of Ants only while Tiny', () => {
+	for (const size of ['giant', 'tiny'] as const) {
+		const { g, ids, v, main, me } = sized('ant', size, ['12002', '12006', '01088', '01088'], ['12007'])
+		g.insts[main].thr = 5
+		g.insts[me].dmg = 4
+		const a = settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [ids[1], ids[2]] }))
+		const big = size === 'giant'
+		assert.deepEqual([a.insts[v].dmg, a.insts[main].thr, a.insts[me].dmg], [big ? 2 : 0, big ? 5 : 3, big ? 2 : 4])
+		assert.equal(!!actionsFor(g, 0, ids[4]).find((x) => /deal 1 damage/.test(x.label))!.why, big)
+	}
+})
+
+test("Ant-Man's obligation and nemesis: Care for Cassie, Yellowjacket's Plan", () => {
+	const { g, me } = sized('ant', 'tiny', ['01088', '01088'])
+	const obl = encCard(g, '12025')
+	const kept = revealCard(g, obl)
+	const a = settle(answer(kept, (kept.queue[0] as { options: string[] }).options.findIndex((o) => /^Choose and discard/.test(o))))
+	assert.equal(a.insts[obl].zone, 'encDiscard')
+	assert.ok(flips(a).every((x) => /until your next turn ends/.test(x.why ?? '')))
+	// revealed during this turn: the next one has to end too
+	assert.equal(a.players[0].stuck, 2)
+	const calm = (x: Game) => {
+		x.insts[x.areas[0].main].thr = 0
+		x.insts[me].dmg = 0
+		return x
+	}
+	const t2 = calm(settle(apply(a, { t: 'endTurn', player: 0 })))
+	assert.ok(flips(t2).every((x) => x.why))
+	const t3 = calm(settle(apply(t2, { t: 'endTurn', player: 0 })))
+	assert.ok(flips(t3).every((x) => !x.why))
+	// yes to alter-ego: that side, no question which
+	const yes = revealCard(g, obl, true)
+	assert.equal(yes.insts[me].code, '12001b')
+	const plan = encCard(g, '12029')
+	const [, , jacket] = stack(g, [BOOSTS[0], BOOSTS[0], '12027'])
+	assert.equal(settle(revealCard(g, plan)).insts[jacket].zone, 'engaged')
+})
+
+test('Wasp: Giant basic powers may be divided; Rapid Growth makes her Giant with +2', () => {
+	const { g, me, v, main } = sized('wsp', 'giant')
+	const m = put(g, '01102', 'engaged', -1)
+	assert.deepEqual((hit(g, v).queue[0] as { options: string[] }).options, ['All 2 damage to Rhino', 'Divide it among enemies'])
+	const all = settle(answer(hit(g, v), 0))
+	assert.deepEqual([all.insts[v].dmg, all.insts[m].dmg], [2, 0])
+	const part = settle(pickCard(pickCard(answer(hit(g, v), 1), v), m))
+	assert.deepEqual([part.insts[v].dmg, part.insts[m].dmg, part.insts[me].ex], [1, 1, true])
+	// one enemy: nothing to divide
+	const one = structuredClone(g)
+	one.insts[m].zone = 'removed'
+	assert.equal(settle(hit(one, v)).insts[v].dmg, 2)
+	const s = put(g, '01107', 'side', -1)
+	g.insts[s].thr = 3
+	g.insts[main].thr = 3
+	const t = apply(g, { t: 'basic', player: 0, power: 'thwart', target: s })
+	const cut = settle(pickCard(pickCard(answer(t, 1), s), main))
+	assert.deepEqual([cut.insts[s].thr, cut.insts[main].thr], [2, 2])
+	const r = sized('wsp', 'tiny', ['13005', '01088'])
+	const grown = settle(answer(hit(r.g, r.v), 0))
+	assert.deepEqual([grown.insts[r.me].code, grown.insts[r.v].dmg], ['13001c', 4])
+})
+
+test('Wasp: Wasp Sting, Pinpoint Strike and Giant Help by size; G.I.R.L. shuffles mental cards back', () => {
+	const cast = (size: 'giant' | 'tiny', code: string, target?: number) => {
+		const f = sized('wsp', size, [code, ...PAY])
+		const m = put(f.g, '01102', 'engaged', -1)
+		f.g.insts[f.main].thr = 5
+		return { ...f, m, a: apply(f.g, { t: 'play', player: 0, uid: f.ids[0], pay: [], target: target === -1 ? m : target }) }
+	}
+	const big = cast('giant', '13006')
+	const split = settle([big.v, big.v, big.v, big.m].reduce(pickCard, big.a))
+	assert.deepEqual([split.insts[big.v].dmg, split.insts[big.m].dmg], [3, 1])
+	const small = cast('tiny', '13006')
+	assert.equal(settle(pickCard(small.a, small.v)).insts[small.v].dmg, 5)
+	const over = (size: 'giant' | 'tiny') => {
+		const f = cast(size, '13004', -1)
+		return settle(f.a).insts[f.v].dmg
+	}
+	const left = stat(small.g, small.m, 'hp')
+	assert.deepEqual([over('tiny'), over('giant')], [8 - left + 1, 0]) // +1: Small but Mighty
+	const help = cast('giant', '13003')
+	assert.equal(settle(help.a).insts[help.main].thr, 1)
+	const less = cast('tiny', '13003')
+	assert.equal(settle(less.a).insts[less.main].thr, 2)
+	const { g } = sized('wsp', 'tiny')
+	const pl = g.players[0]
+	pl.form = 'alter'
+	g.insts[pl.ident].code = pl.alter
+	const dropped = ['13003', '13006', '13005', '13004'].map((c) => put(g, c, 'hand'))
+	pl.hand = []
+	pl.discard = dropped
+	for (const u of dropped) g.insts[u].zone = 'discard'
+	const girl = apply(g, actionsFor(g, 0, pl.ident).find((x) => /shuffle up to 2/i.test(x.label))!.intent)
+	assert.deepEqual((girl.queue[0] as { options: number[] }).options.length, 3)
+	const done = pickCard(pickCard(girl, dropped[0]), dropped[1])
+	assert.deepEqual([done.queue.length, done.players[0].discard.length], [0, 2])
+	const none = apply(girl, { t: 'answer', player: 0, value: null })
+	assert.deepEqual([none.queue.length, none.players[0].discard.length], [0, 4])
 })

@@ -1,7 +1,7 @@
 // A very simple player used by the tests and `npm run sim`: plays whatever it can afford,
 // thwarts when the main scheme is getting full, otherwise attacks, and answers every question
 // with the first sensible option. It is not a good player — it's there to shake out rule bugs.
-import { actionsFor, allies, asIfInHand, attackTargets, banned, canAct, limited, playProblem, thwartTargets, threshold, type Game, type Intent } from './engine'
+import { actionsFor, allies, asIfInHand, attackTargets, banned, canAct, limited, otherForms, playProblem, thwartTargets, threshold, type Game, type Intent } from './engine'
 
 export function autoIntent(g: Game): Intent | null {
 	const q = g.queue[0]
@@ -38,7 +38,10 @@ export function autoIntent(g: Game): Intent | null {
 	// something keeps the hero from it: do something else
 	const can = (label: RegExp) => actionsFor(g, p, pl.ident).some((a) => label.test(a.label) && !a.why)
 	if (!h.ex) {
-		if (pl.form === 'alter' && !pl.flippedThisRound && h.dmg < 6) return { t: 'flip', player: p }
+		if (pl.form === 'alter' && !pl.flippedThisRound && h.dmg < 6) {
+			const sides = otherForms(g, p)
+			return { t: 'flip', player: p, to: sides[g.round % sides.length] }
+		}
 		if (pl.form === 'alter' && can(/^Recover/)) return { t: 'basic', player: p, power: 'recover' }
 		const main = g.insts[g.areas[pl.area].main]
 		const th = pl.form === 'hero' && can(/^Thwart/) ? thwartTargets(g, p) : []

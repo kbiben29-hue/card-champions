@@ -177,6 +177,7 @@ export function readCond(text: string): Cond | null {
 	let m: RegExpMatchArray | null
 	if (/^(?:you are )?in hero form$/.test(t)) return { k: 'form', is: 'hero' }
 	if (/^(?:you are )?in alter-ego form$/.test(t)) return { k: 'form', is: 'alter' }
+	if (/^there is no threat here$/.test(t)) return { k: 'not', c: { k: 'count', what: 'threat on here', n: 1 } }
 	if ((m = t.match(/^you are in (giant|tiny) hero form$/))) return { k: 'trait', any: [m[1]], hero: true }
 	if ((m = t.match(/^(?:(?:your|attached) (?:identity|hero) has|you have) the (.+?)(?: trait)?$/))) return { k: 'trait', any: traitList(m[1]), ...(/^your hero/.test(t) ? { hero: true as const } : {}) }
 	if ((m = t.match(/^your identity has at least (\d+) printed hit points$/))) return { k: 'printedHp', n: Number(m[1]) }
@@ -362,6 +363,8 @@ export function readGrant(sentence: string, c: CardData, known: (name: string) =
 		if (q.k === 'form' && c.f !== 'encounter') s = s.replace(/^(?:his|her) attacks/i, 'your attacks')
 	}
 	const under = conds.length ? { if: conds } : {}
+	const off = s.match(/^this (?:card|scheme) loses the \[(\w+)\] icon$/i)
+	if (off && ICON[off[1].toLowerCase()]) return [{ who: 'self', kw: [[`off:${ICON[off[1].toLowerCase()]}`, 1]], ...under }]
 	let w: RegExpMatchArray | null
 	if ((w = s.match(/^attacks against (attached \w+) (?:deal (\d+) additional damage)?(?: and )?(?:gain (overkill|piercing)|lose (piercing))?$/i)) && (w[2] || w[3] || w[4]))
 		return [{ who: 'attached', kw: [...(w[2] ? [['against:plus', Number(w[2])]] : []), ...(w[3] ? [[`against:${w[3]}`, 1]] : []), ...(w[4] ? [['against:blunt', 1]] : [])] as [string, number][], ...under }]
