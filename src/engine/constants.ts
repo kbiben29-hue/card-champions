@@ -59,7 +59,7 @@ export type Cond =
 	| { k: 'not'; c: Cond }
 
 /** What a card can be kept from: things that happen to it … and things it does. `threat`: threat removed from it. */
-export type Act = 'damage' | 'defeat' | 'ready' | 'leave' | 'discard' | 'stun' | 'conf' | 'cancel' | 'heal' | 'threat' | 'attacked' | 'upgrades' | 'playerCards' | 'attack' | 'thwart' | 'defend' | 'recover' | 'activate' | 'basicAttack' | 'attackEvent' | 'flip' | 'toAlter'
+export type Act = 'damage' | 'defeat' | 'ready' | 'leave' | 'discard' | 'stun' | 'conf' | 'cancel' | 'heal' | 'threat' | 'attacked' | 'upgrades' | 'playerCards' | 'attack' | 'thwart' | 'defend' | 'recover' | 'activate' | 'basicAttack' | 'attackEvent' | 'flip' | 'toAlter' | 'toHero'
 /** Only when it comes from here. not: anybody but these identities; res: from cards without this printed icon */
 export interface By { how?: 'thwart' | 'attack'; friendly?: true; playerCard?: true; upgradesOf?: string; not?: string[]; res?: string; you?: true }
 export type Whom = Subject | { scheme: 'main' | 'side' | 'other' | 'otherSide' } | { support: string; mine?: true } | { playerCards: string }
@@ -147,6 +147,10 @@ export type Rule =
 	| { k: 'freeScheme' }
 	/** says something the game does anyway */
 	| { k: 'fine' }
+	/** "You take the first turn during the player phase" (Field Commander) */
+	| { k: 'firstTurn' }
+	/** this hero's own upgrades stay on minions at the end of the round */
+	| { k: 'keepTemp' }
 	/** "The first player gains control of …" */
 	| { k: 'firstPlayers' }
 
@@ -418,6 +422,8 @@ function readRule(s: string): Rule[] | null {
 	if (/^(?:otherwise|if you cannot|if there are no minions in play|if no minion activated this way),? this card gains surge$/.test(t)) return [{ k: 'surgeIfLoose' }]
 	if ((m = t.match(/^the first (.+?) (?:revealed each (round|phase)|the engaged player reveals each villain phase) gains surge$/))) return [{ k: 'firstSurge', what: m[1], per: m[2] === 'round' ? 'round' : 'phase', ...(m[2] ? {} : { mine: true as const }) }]
 	// (only once it is free: checkState() skips it while it is attached to something)
+	if (/^you take the first turn during the player phase$/.test(t)) return [{ k: 'firstTurn' }]
+	if (/^each cyclops upgrade attached to a minion loses the temporary keyword$/.test(t)) return [{ k: 'keepTemp' }]
 	if (/^(?:while this card is not attached to the main scheme, (?:he|she|it) gains: ["“])?the first player gains control of (?:this card|him|her|it)$/.test(t)) return [{ k: 'firstPlayers' }]
 	if ((m = t.match(/^(?:max|limit) (\d+) per (player|ally|minion|enemy|character|identity|scheme|side scheme|encounter card|round|phase)$/))) return [{ k: 'max', n: Number(m[1]), per: m[2] === 'player' || m[2] === 'round' || m[2] === 'phase' ? m[2] : 'host' }]
 	if ((m = t.match(/^max (\d+) (\S+) card per player$/))) return [{ k: 'max', n: Number(m[1]), per: 'player', trait: plainTrait(m[2]) }]
@@ -507,7 +513,7 @@ function readAct(text: string): Ban[] | null {
 		'take damage': ['damage'], 'take any damage': ['damage'], 'be dealt damage': ['damage'], 'be defeated': ['defeat'], ready: ['ready'], 'leave play': ['leave'], 'be discarded': ['discard'],
 		'be stunned': ['stun'], 'be confused': ['conf'], 'be canceled': ['cancel'], 'have upgrades attached': ['upgrades'], 'have player cards attached': ['playerCards'], 'be attacked': ['attacked'],
 		attack: ['attack'], thwart: ['thwart'], defend: ['defend'], recover: ['recover'], activate: ['activate'], 'make basic attacks': ['basicAttack'], 'play attack events': ['attackEvent'],
-		'change form': ['flip'], 'change to alter-ego form': ['toAlter'], 'change from hero form to alter-ego form': ['toAlter'],
+		'change form': ['flip'], 'change to alter-ego form': ['toAlter'], 'change to hero form': ['toHero'], 'change from hero form to alter-ego form': ['toAlter'],
 	}
 	if (PLAIN[t]) return PLAIN[t].map((act) => ({ act }))
 	let m: RegExpMatchArray | null
@@ -585,6 +591,7 @@ function readTreat(sentence: string, c: CardData, known: (name: string) => boole
 		if (!who || (m[6] && !no)) return null
 		return one({ k: 'less', n: /^\d/.test(m[5]) ? Number(m[5]) : 'def', who, from: m[1] ? 'cons' : m[4] ? 'enemyAttack' : 'attack', ...under, ...(no ? { foe: plainTrait(no[2]) } : {}), ...(no?.[1] ? { card: true as const } : {}), ...(no?.[3] ? { ranged: true as const } : {}) })
 	}
+	if ((m = t.match(/^increase the amount of damage attached enemy takes from each attack by (\d+)$/))) return one({ k: 'less', n: -Number(m[1]), who: 'attached', from: 'attack', ...under })
 	if ((m = t.match(/^when (.+?) uses (?:his|her|its) basic thw, ignore (.+)$/) ?? t.match(/^(.+?)('s basic thwarts)? ignores? (.+)$/))) {
 		const basic = /^when /.test(t) || !!m[2]
 		let list = m[m.length - 1]

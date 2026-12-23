@@ -9,6 +9,7 @@ export type Num = number | 'X' | { per: number } | { mul: number; count: string;
 
 export type Who =
 	| 'enemy'
+	| 'upgraded' // an enemy with an upgrade attached
 	| 'minion'
 	| 'villain'
 	| 'eachEnemy'
@@ -41,7 +42,8 @@ export type Step =
 	/** sure: unpreventable */
 	/** thru: ignores tough status cards (always, or only with this trait) */
 	| { k: 'dmg'; n: Num; to: Who; stun?: boolean; sure?: true; thru?: true | string }
-	| { k: 'thwart'; n: Num; from: Who }
+	/** among: may be split between schemes, one threat at a time */
+	| { k: 'thwart'; n: Num; from: Who; among?: true }
 	| { k: 'threat'; n: Num; on: Who }
 	| { k: 'draw'; n: Num; each?: boolean }
 	| { k: 'heal'; n: Num | 'all'; who: Who }
@@ -51,12 +53,13 @@ export type Step =
 	| { k: 'surge'; that?: true }
 	| { k: 'surgeIfNot' }
 	| { k: 'activate'; mode: 'attack' | 'scheme' | 'activate'; minions?: boolean }
-	| { k: 'resource'; r: string }
+	/** on: plus whatever is printed on this card of yours (Storm's Crown) */
+	| { k: 'resource'; r: string; on?: string }
 	| { k: 'discardRandom'; n: number; each?: boolean }
 	| { k: 'discardControl'; kinds: string[] }
 	| { k: 'nemesis' }
 	| { k: 'dealEncounter'; each: boolean; first?: true }
-	| { k: 'bonus'; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number; who: Who; fight?: true }
+	| { k: 'bonus'; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number; who: Who; fight?: true; /** only while it attacks you */ vsMe?: true }
 	| { k: 'noDamage'; steps: Step[] }
 	| { k: 'flipSelf' }
 	| { k: 'choose'; options: { label: string; steps: Step[] }[] }
@@ -130,7 +133,7 @@ export type Step =
 	| { k: 'ifStatus'; s: 'stun' | 'conf' | 'tough'; who: Who; steps: Step[] }
 	| { k: 'forEachPlayer'; steps: Step[] }
 	| { k: 'revealTop' }
-	| { k: 'enemyAttacks'; who: Who; plus?: number }
+	| { k: 'enemyAttacks'; who: Who; plus?: number; scheme?: true }
 	| { k: 'thatCard'; then: 'reveal' | 'play' | 'engage' | 'engageFirst' | 'hand' }
 	| { k: 'discardAfterAttack' }
 	| { k: 'lookTop'; n: number; rest?: 'bottom' }
@@ -242,6 +245,12 @@ export type Step =
 	| { k: 'cost'; c: Cost }
 	/** a hero's special deck (Invocation): use / discard its top card, put that card back on top, lay it under this card, shuffle those back in */
 	| { k: 'spell'; do: 'resolve' | 'discard' | 'back' | 'under' | 'return' }
+	/** choose a card from your Weather deck: it takes the place of the one in play */
+	| { k: 'weather' }
+	/** choose a non-Elite minion: its text box is blank until the end of the round */
+	| { k: 'blankMinion' }
+	/** choose an enemy with the highest ATK */
+	| { k: 'topFoe' }
 	/** replace a status card on that character with another kind */
 	| { k: 'swapStatus' }
 	/** discard each card with this printed resource from your hand; each of these cards you have in play */
@@ -337,6 +346,8 @@ export interface Ability {
 	revealForm?: 'hero' | 'alter'
 	/** "When Revealed (Norman Osborn)": only while the villain shows that name */
 	villain?: string
+	/** a resource only for this ability: it pays for it by itself (aid() in engine.ts) */
+	only?: string
 	/** "Forced Action": the player phase can't end while it can still be used */
 	must?: true
 	/** "First Player Action / Interrupt" */
@@ -455,6 +466,7 @@ export function whoOf(s: string, names: string[]): Who | null {
 	if (NAMES.identities.has(s)) return 'hero'
 	if (isVillain(s)) return 'villain'
 	if (/^(the enemy leader|your leader)$/.test(s)) return 'villain'
+	if (/^an? enemy with an upgrade attached$/.test(s)) return 'upgraded'
 	if (/^(an|en|a) enemy with an? \w+ attached$/.test(s) || s === 'en enemy') return 'enemy'
 	// looser references that mean the same thing at a one-player table
 	if (/^(an identity|a hero|an alter-ego|the engaged player|the first player|that player|the active player|the player|your hero or alter-ego|that hero|the attacked hero)$/.test(s)) return 'hero'
@@ -545,6 +557,19 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^shuffle the invocation card under here into the invocation deck$/i.test(s)) return [{ k: 'spell', do: 'return' }]
 	if (/^choose a status card in play$/i.test(s)) return [{ k: 'pick', who: 'statused' }]
 	if (/^replace that status card with a different status card$/i.test(s)) return [{ k: 'swapStatus' }]
+	// Storm: the Weather deck and the card in play from it
+	if (/^swap your weather support in play with a support of your choice from the weather deck$|^choose a support from the weather deck and put it into play$/i.test(s)) return [{ k: 'weather' }]
+	if (/^resolve the ["“]special["”] ability (?:on|of) your weather support(?: in play)?$/i.test(s)) return [{ k: 'special', on: 'weather support', mine: true, one: true }]
+	if ((m = s.match(/^if (hurricane|thunderstorm|blizzard) is in play, resolve its ["“]special["”] ability$/i))) return [{ k: 'ifInPlay', name: m[1].toLowerCase(), not: false, steps: [{ k: 'special', on: m[1].toLowerCase(), mine: false, one: true }] }]
+	if ((m = s.match(/^generate the printed resource on your (\w+ support)$/i))) return [{ k: 'resource', r: '', on: m[1].toLowerCase() }]
+	if ((m = s.match(/^the villain and each minion engaged with you get -(\d+) ATK while attacking you this phase$/i))) return (['villain', 'myMinions'] as const).map((who): Step => ({ k: 'bonus', stat: 'atk', n: -Number(m![1]), who, vsMe: true }))
+	if (/^flip to alter-ego form$/i.test(s)) return [{ k: 'toAlter', who: 'hero' }]
+	if (/^take damage equal to its ATK$/i.test(s)) return [{ k: 'dmg', n: { expr: "that enemy's ATK" }, to: 'hero' }]
+	if ((m = s.match(/^if (.+?) is in play, (?:he|she|it) (schemes|attacks you)$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'ifInPlay', name: m[1].toLowerCase(), not: false, steps: [{ k: 'enemyAttacks', who: `named:${m[1].toLowerCase()}`, ...(/^s/i.test(m[2]) ? { scheme: true as const } : {}) }] }]
+	if ((m = s.match(/^search your hand, deck, discard pile, and play area for (.+?) and place it facedown under this card$/i))) return [{ k: 'stashNamed', name: m[1].toLowerCase() }]
+	if ((m = s.match(/^the player who defeated this scheme searches the encounter deck, discard pile, and set-aside area for (.+?) and reveals it$/i))) return [{ k: 'encSearch', what: m[1], then: 'reveal', discard: true }]
+	// "a Cyclops card": one of that hero's own
+	if ((m = s.match(/^choose an? (.+?) card in your discard pile and add it to your hand$/i)) && NAMES.identities.has(m[1].toLowerCase())) return [{ k: 'search', what: `${m[1]} card`, zone: 'discard', then: 'hand' }]
 	if (/^discard a card from your hand with the highest cost$/i.test(s)) return [{ k: 'cost', c: { k: 'cards', act: 'discard', from: 'hand', what: [{ kind: 'card', top: true }], n: 1, text: 'discard a card with the highest cost' } }]
 	// an obligation that waits for your next event: parse() adds the tax and what discards it
 	if (/^the next event you play costs \d+ additional resources$/i.test(s) || /^discard this obligation after you play an event$/i.test(s)) return [{ k: 'noop' }]
@@ -917,7 +942,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^deal yourself (\d+|an?) (?:facedown )?encounter cards?$/i)))
 		return Array.from({ length: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 }, () => ({ k: 'dealEncounter', each: false }) as Step)
 	if ((m = s.match(/^deal damage to an enemy equal to your (ATK|THW)$/i))) return [{ k: 'dmg', n: 'X', to: 'enemy' }]
-	if ((m = s.match(/^remove (\d+) threat from among schemes in play$/i))) return [{ k: 'thwart', n: Number(m[1]), from: 'scheme' }]
+	if ((m = s.match(/^remove (\d+) threat from among schemes in play$/i))) return [{ k: 'thwart', n: Number(m[1]), from: 'scheme', among: true }]
 	if ((m = s.match(/^choose and discard (\d+|a) cards? from your hand$/i))) return [{ k: 'discardHand', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1, random: false, each: false }]
 	if (/^(?:put this card into play|any player can do this|\(limit once per round per player\.?\))$/i.test(s)) return [{ k: 'noop' }]
 	// ── Ultron's drones: the top card of a deck, facedown, as a 1/1/1 minion
@@ -1356,7 +1381,8 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 		const st = sentence(p, names, villainNames)
 		// "If X, Y. Otherwise, Z." → Z is the "No" answer of the question about X
 		const prev = out[out.length - 1]
-		const already = p.match(/^if you (?:were|are) already (stunned|confused), (.+?) instead\.?$/i)
+		// with or without "instead": the status card just given doesn't count
+		const already = p.match(/^if you (?:were|are) already (stunned|confused), (.+?)(?: instead)?\.?$/i)
 		if (already && prev?.k === 'status' && prev.who === 'hero') {
 			const alt = sentence(already[2], names, villainNames)
 			if (alt) {
@@ -1520,6 +1546,8 @@ export interface PowerMoment {
 	/** the target is unique, confused, not Elite, or has an upgrade */
 	cond?: 'unique' | 'confused' | 'upgrade' | 'nonelite'
 	result?: 'hurt' | 'cleared'
+	/** "when you use your "Optic Blast" ability" */
+	ability?: string
 	/** an attack with this keyword (any: some keyword) */
 	kw?: 'ranged' | 'any'
 	/** "when you would attack … instead": the attack doesn't happen */
@@ -1732,6 +1760,7 @@ function powerMoment(c: CardData, t0: string): Moment | null {
 	const t = t0.replace('sp/dr', 'sp//dr').replace(/ in (solid|phased) mass form$/, '').replace(/ (?:to make|performs?) /, ' makes ').replace(/ makes a basic (thwart|attack) or (?:a )?basic (thwart|attack)(?: action)?$/, ' makes a basic $1 or $2')
 	let m: RegExpMatchArray | null
 	const when = /^when/.test(t) || /^after you exhaust your hero to /.test(t0)
+	if ((m = t.match(/^when you use your ["“](optic blast)["”] ability$/))) return { on: 'using', power: { acts: ['attack'], actor: { is: 'you' }, ability: m[1] } }
 	if ((m = t.match(/^(?:when|after) you play an? (?:(aggression|justice|leadership|protection) )?((?:attack|thwart|defense)(?: or (?:attack|thwart|defense))*) event$/)))
 		return { on: when ? 'playing' : 'playedEvent', power: { acts: m[2].split(' or ').map(actOf), actor: { is: 'you' }, ...(m[1] ? { aspect: m[1] } : {}) } }
 	const on = when ? 'using' : 'used'
@@ -2094,6 +2123,7 @@ function cardMoment(c: CardData, ab: Ability, t0: string): Moment | null {
 	}
 	// abilities
 	if ((m = t.match(/^after you (?:resolve|trigger|use) (?:your |[\w .-]+'s? )?"(.+?)" ability$/))) return { on: 'abUsed', label: m[1], ...you }
+	if ((m = t.match(/^after you resolve the +["“]special["”] ability on your (\w+) support$/))) return { on: 'abUsed', label: 'special', what: `${m[1]} support`, ...you }
 	if (/^after you (?:resolve|trigger) the ability of a preparation card you control$/.test(t)) return { on: 'abUsed', what: 'preparation card', ...you }
 	if (/^after you resolve an ability on your identity or an identity-specific card$/.test(t)) return { on: 'abUsed', kit: true, ...you }
 	return null
@@ -2284,8 +2314,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 				return !!q
 			}
 			// an obligation that stays in front of you may do something first
-			if (c.t === 'obligation' && /^exhaust each ally you control\.?$/i.test(sent)) {
-				out.abilities.push({ timing: 'whenRevealed', cost: [], steps: [{ k: 'exhaust', who: 'eachAlly' }], text: sent })
+			if (c.t === 'obligation' && /^(search|flip|exhaust|place|put|discard|attach|shuffle) /i.test(sent)) {
+				out.abilities.push({ timing: 'whenRevealed', cost: [], steps: effect(sent, names, villainNames), text: sent })
 				continue
 			}
 			// a keyword that shares its line with other text
@@ -2329,6 +2359,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		if (u) out.uses = Number(u[1])
 	}
 	const lines: string[] = []
+	const D = (s: Step) => `⟪do ${JSON.stringify(s)}⟫`
 	// "Surge.<b>When Revealed</b>: …" — a new ability starts at a bold timing word, even on the same line
 	const raw = (c.x ?? '')
 		.replace(/^([^<\n—]{2,40}?)\s*—\s*(<b>Special<\/b>)\s*:/gm, '<i>$1</i> — $2:')
@@ -2341,6 +2372,10 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		.replace(/<b>(Forced (?:Interrupt|Response))<\/b> (?=When|After)/g, '<b>$1</b>: ')
 		.replace(/^Restricted\.? (?:<i>)?\(Max 2[^)]*\)\.?(?:<\/i>)?/gm, 'Restricted.')
 		.replace(/When Reveled/g, 'When Revealed')
+		// Blizzard
+		.replace(/Choose a non-\[\[ELITE\]\] minion → until the end of the round, treat that minion's text box as if it were blank .*$/m, `${D({ k: 'blankMinion' })}.`)
+		// Lost Visor
+		.replace(/→ add [^.]+? to your hand and remove ([^.]+?) from the game\./, (_w, x: string) => `→ ${D({ k: 'unstash' })}. Remove ${x} from the game.`)
 		.replace("Hydra's Hunter's", "Hydra Hunter's")
 		.replace(/\bWolfbane\b/g, 'Wolfsbane')
 		.replace(/\.<i>(?!\()[^<(]*\)<\/i>/g, '.') // a reminder that lost its first bracket
@@ -2356,7 +2391,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		if ((/^(•|-\s?[A-Z])/.test(l) || /^\[(physical|energy|mental|wild)\]\s*[-–—]/i.test(l)) && lines.length) lines[lines.length - 1] += '\n' + l
 		else lines.push(l)
 	}
-	if (c.t === 'obligation' && !lines.some((l) => /^(when revealed|forced|action|hero action)/i.test(l))) {
+	if (c.t === 'obligation' && !lines.some((l) => /^(when revealed|forced|action|hero action|alter-ego action)/i.test(l))) {
 		const body = lines.filter((l) => !/^give to the /i.test(l)).join('\n')
 		out.abilities.push({ timing: 'whenRevealed', cost: [], steps: effect(body, names, villainNames), text: body })
 		// "The next event you play costs 3 additional resources. Discard this obligation after you play an event.": it stays until then
@@ -2440,7 +2475,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			const lim = body.match(/\(limit once per (round|phase)(?: per player)?\.?\)/i)
 			if (lim) {
 				ab.limit = lim[1].toLowerCase() as 'round'
-				body = body.replace(lim[0], '').trim()
+				body = body.replace(lim[0], '').trim().replace(/\.\s*\.$/, '.')
 			}
 			body = body.replace(/\(max \d+ per [^)]*\)/i, '').trim()
 			if (/\(limit once per round for each aspect\.?\)/i.test(body)) {
@@ -2473,6 +2508,12 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			}
 			if (ab.trigger && /^discard this card instead of healing damage\.?$/i.test(body)) body = '⟪do {"k":"noRecover"}⟫. Discard this card.'
 			body = body.replace(/discard the top card of the encounter deck and resolve each "Preparation" ability on that card/i, '⟪do {"k":"prepare"}⟫')
+			// Ruby Quartz Visor: a resource (and keywords) for one ability
+			const aid = timing === 'resource' && body.match(/^(.+ resource) for your ["“](.+?)["”] ability\.\s*([\s\S]*)$/i)
+			if (aid) {
+				ab.only = aid[2].toLowerCase()
+				body = `${aid[1]}. ${aid[3]}`
+			}
 			let printed = ''
 			const arrow = body.split('→')
 			// an arrow inside a bullet is that option's cost, not the ability's

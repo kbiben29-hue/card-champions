@@ -3001,3 +3001,232 @@ test('Groot never has more than 10 growth counters', () => {
 	g.insts[me].ctr = 9
 	assert.equal(settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] })).insts[me].ctr, 10)
 })
+
+/** Storm in hero form with this weather in play */
+function storm(sky: string, hand: string[] = [], play: string[] = []) {
+	const f = fight('storm', hand, play)
+	const g = settle(f.g)
+	const sp = g.players[0].special!
+	const old = Object.values(g.insts).find((x) => x.zone === 'play' && card(x.code).st === sp.set)
+	const u = [...sp.deck, ...(old ? [old.uid] : [])].find((v) => g.insts[v].code === sky)!
+	const all = [...sp.deck, ...(old ? [old.uid] : [])]
+	for (const v of all) g.insts[v].zone = 'spDeck'
+	g.insts[u].zone = 'play'
+	sp.deck = all.filter((v) => v !== u)
+	const of = (code: string) => all.find((v) => g.insts[v].code === code)!
+	return { ...f, g, u, of }
+}
+const [CLEAR, HURRICANE, THUNDER, BLIZZARD] = ['36002', '36003', '36004', '36005']
+const pickCard = (g: Game, u: number) => apply(g, { t: 'answer', player: g.queue[0].who, value: u })
+
+test('Storm: one weather card is in play from the start; Weather Control swaps it and uses its Special ability, once per round', () => {
+	const s = game('rhino', ['storm'])
+	const g0 = ready(s)
+	assert.equal(g0.players[0].special!.deck.length, 3)
+	assert.equal(Object.values(g0.insts).filter((x) => x.zone === 'play' && /Weather/.test(card(x.code).tr ?? '')).length, 1)
+	assert.equal(g0.players[0].deck.some((u) => card(g0.insts[u].code).st === 'storm_weather_deck'), false)
+	const { g, me, v, u, of } = storm(CLEAR)
+	const atk = [stat(g, me, 'atk'), stat(g, v, 'atk')]
+	const a = apply(g, { t: 'ability', player: 0, uid: me, ab: 0 })
+	assert.equal(a.queue[0].kind, 'searchPick')
+	assert.equal((a.queue[0] as { options: number[] }).options.length, 3)
+	const b = pickCard(a, of(THUNDER))
+	assert.deepEqual([b.insts[u].zone, b.insts[of(THUNDER)].zone, b.players[0].special!.deck.length, b.queue.length], ['spDeck', 'play', 3, 0])
+	assert.deepEqual([stat(b, me, 'atk'), stat(b, v, 'atk')], atk.map((n) => n + 1))
+	assert.equal(b.insts[v].dmg, 2)
+	assert.throws(() => apply(b, { t: 'ability', player: 0, uid: me, ab: 0 }))
+})
+
+test("Storm: her Crown makes the weather's resource, her Cape readies her after its Special ability", () => {
+	const { g, ids, me, of } = storm(HURRICANE, ['36009'], ['36006', '36007'])
+	const crown = (x: Game) => apply(x, { t: 'ability', player: 0, uid: ids[1], ab: 0 }).players[0].pool
+	assert.equal(crown(g), 'p')
+	g.insts[me].ex = true
+	let a = pickCard(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] }), of(CLEAR))
+	assert.equal(a.players[0].hand.length, 1)
+	assert.ok(atWindow(a))
+	a = useCard(a, "Storm's Cape")
+	assert.deepEqual([a.insts[me].ex, a.insts[ids[2]].ex, a.queue.length], [false, true, 0])
+	assert.equal(crown(a), 'w')
+})
+
+test('Storm: Lightning Bolt, Torrential Rain and Flash Freeze use only their own weather', () => {
+	const pay = ['01088', '01088']
+	const bolt = (sky: string) => {
+		const f = storm(sky, ['36011', ...pay])
+		const a = settle(apply(f.g, { t: 'play', player: 0, uid: f.ids[0], pay: [] }))
+		return a.insts[f.v].dmg
+	}
+	assert.deepEqual([bolt(THUNDER), bolt(HURRICANE)], [10, 8])
+	const rain = (sky: string) => {
+		const f = storm(sky, ['36010', ...pay])
+		f.g.insts[f.main].thr = 6
+		const side = put(f.g, '01107', 'side', -1)
+		f.g.insts[side].thr = 2
+		let a = apply(f.g, { t: 'play', player: 0, uid: f.ids[0], pay: [] })
+		// 3 threat, divided: 1 from the main scheme, 2 from the side scheme
+		a = pickCard(a, f.main)
+		a = pickCard(a, side)
+		a = pickCard(a, side)
+		a = settle(a)
+		return [a.insts[f.main].thr, a.insts[side].zone]
+	}
+	assert.deepEqual(rain(CLEAR), [5, 'encDiscard'])
+	assert.deepEqual(rain(HURRICANE), [3, 'encDiscard'])
+	// Blizzard: -1 ATK for everybody, and a minion loses its text until the end of the round
+	const f = storm(BLIZZARD, ['36012', '01088'])
+	const guard = put(f.g, '01101', 'engaged', -1)
+	assert.ok(kw(f.g, guard, 'guard'))
+	let a = strike(f.g)
+	while (a.queue[0] && !atWindow(a)) a = answer(a, null)
+	const used = settle(useCard(a, 'Play Flash Freeze'))
+	assert.equal(used.insts[f.me].dmg, 0)
+	assert.equal(!!kw(used, guard, 'guard'), false)
+	assert.equal(stat(used, guard, 'atk'), 0)
+	const later = settle(apply(used, { t: 'endTurn', player: 0 }))
+	assert.equal(later.round, f.g.round + 1)
+	assert.ok(kw(later, guard, 'guard'))
+})
+
+test('Storm: Blast of Wind on another player still uses her own weather', () => {
+	const t = ready(game('rhino', ['spider_man', 'storm']))
+	const p = t.players[1]
+	p.form = 'hero'
+	t.insts[p.ident].code = p.hero
+	t.active = 1
+	const sky = Object.values(t.insts).find((x) => x.zone === 'play' && x.owner === 1 && /Weather/.test(card(x.code).tr ?? ''))!
+	sky.code = CLEAR
+	p.hand = []
+	const wind = put(t, '36013', 'hand', 1)
+	put(t, '01088', 'hand', 1)
+	put(t, '01088', 'hand', 1)
+	const m = put(t, '01102', 'engaged', -1)
+	const n = t.players[0].hand.length
+	let a = apply(t, { t: 'play', player: 1, uid: wind, pay: [] })
+	assert.equal(a.queue[0].kind, 'choose')
+	a = settle(answer(a, 0))
+	assert.equal(a.insts[t.areas[0].villain].dmg, 3)
+	assert.ok(a.insts[m].dmg === 3 || a.insts[m].zone === 'encDiscard')
+	assert.deepEqual([a.players[0].hand.length, a.players[1].hand.length], [n, 1])
+})
+
+test("Storm's obligation and nemesis: Claustrophobia, Knife Fight, Leader of the Morlocks", () => {
+	const { g, me, v } = storm(CLEAR)
+	const obl = encCard(g, '36030')
+	const a = settle(revealCard(g, obl))
+	assert.deepEqual([a.players[0].form, a.insts[obl].zone], ['alter', 'play'])
+	a.players[0].flippedThisRound = false
+	assert.throws(() => apply(a, { t: 'flip', player: 0 }), /Claustrophobia/)
+	a.insts[me].ex = false
+	const act1 = actionsFor(a, 0, obl).find((x) => !x.why)!
+	const b = settle(apply(a, act1.intent))
+	assert.deepEqual([b.insts[obl].zone, b.insts[me].ex], ['removed', true])
+	assert.equal(settle(apply(b, { t: 'flip', player: 0 })).players[0].form, 'hero')
+	const knife = settle(revealCard(g, encCard(g, '36034')))
+	assert.equal(knife.insts[me].dmg - g.insts[me].dmg, stat(g, v, 'atk'))
+	assert.equal(knife.insts[v].dmg - g.insts[v].dmg, stat(g, me, 'atk'))
+	// a stronger enemy is the one she fights
+	const cal = put(g, '36031', 'engaged', -1)
+	const c = settle(revealCard(g, encCard(g, '36034')))
+	assert.equal(c.insts[v].dmg, g.insts[v].dmg)
+	assert.equal(c.insts[me].dmg - g.insts[me].dmg, 3)
+	assert.equal(c.insts[cal].dmg, 0) // Callisto got a tough status card first
+	const steps = parse(card('36032')).abilities[0].steps
+	const d = settle(resolveSteps(g, steps, { area: 0, player: 0, src: v }))
+	assert.ok(d.log.some((l) => /reveals Knife Fight/.test(l.t)))
+})
+
+test('Cyclops: Optic Blast needs an enemy with an upgrade; his Visor pays for it with piercing and ranged; Full Blast adds 8 and overkill', () => {
+	const { g, ids, me, v } = fight('cyclops', ['33005', '01088', '33008'], ['33003'])
+	const blast = (x: Game) => apply(x, { t: 'ability', player: 0, uid: me, ab: 0 })
+	assert.ok(actionsFor(g, 0, me).find((a) => /deal 3 damage/i.test(a.label))!.why)
+	assert.throws(() => blast(g))
+	assert.throws(() => apply(g, { t: 'ability', player: 0, uid: ids[3], ab: 0 }), /by itself/)
+	const m = put(g, '01102', 'engaged', -1)
+	g.players[0].pool = 'e'
+	let a = settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [], target: v }))
+	assert.equal(a.insts[ids[0]].host, v)
+	a.insts[v].tough = 1
+	// the Visor pays, the tough status card is gone, Exploit Weakness adds 1
+	const b = settle(until(blast(a), 'x'))
+	assert.deepEqual([b.insts[v].dmg, b.insts[v].tough, b.insts[ids[3]].ex, b.players[0].hand.length], [4, 0, true, 2])
+	assert.throws(() => blast(b))
+	// Full Blast on a minion: 3 + 8, the rest goes to the villain
+	a.insts[ids[0]].host = m
+	a.insts[v].tough = 0
+	let c = blast(a)
+	assert.ok(atWindow(c))
+	c = settle(useCard(c, 'Play Full Blast'))
+	assert.equal(c.insts[m].zone, 'encDiscard')
+	assert.equal(c.insts[v].dmg, 12 - card('01102').hp!)
+	assert.equal(c.insts[me].ex, true)
+	// without the Visor a card pays
+	a.insts[ids[3]].ex = true
+	a.insts[ids[0]].host = v
+	const d = settle(until(blast(a), 'x'))
+	assert.equal(d.insts[v].dmg, 4)
+	assert.equal(d.players[0].hand.length, 1)
+	// Full Blast is only for Optic Blast
+	assert.equal(atWindow(hit(a, v)), false)
+})
+
+test('Cyclops: Ricochet Beam and Exploit Weakness; Field Commander keeps his upgrades on minions and gives him the first turn', () => {
+	const { g, ids, v } = fight('cyclops', ['33009', '01088'], ['33004'])
+	const on = put(g, '33006', 'play', 0, v)
+	const m = put(g, '01102', 'engaged', -1)
+	const onM = put(g, '33007', 'play', 0, m)
+	const only = apply(g, { t: 'play', player: 0, uid: ids[0], pay: [], target: v })
+	assert.equal(only.queue[0].kind, 'target')
+	const a = settle(pickCard(only, v))
+	assert.equal(a.insts[v].dmg, 6)
+	const later = settle(apply(g, { t: 'endTurn', player: 0 }))
+	assert.deepEqual([later.insts[on].zone, later.insts[onM].zone], ['discard', 'play'])
+	// two players: he goes first although the other one is the first player
+	const t = ready(game('rhino', ['spider_man', 'cyclops']))
+	put(t, '33004', 'play', 1)
+	Object.values(t.insts).find((x) => x.code === '33004' && x.zone === 'play')!.ctrl = 1
+	const end = (x: Game) => {
+		const y = settle(apply(x, { t: 'endTurn', player: x.active }))
+		y.insts[y.areas[0].main].thr = 0
+		for (const q of y.players) y.insts[q.ident].dmg = 0
+		return y
+	}
+	const r2 = end(end(t))
+	assert.deepEqual([r2.round, r2.areas[0].first, r2.active], [2, 1, 1])
+	const r3 = end(end(r2))
+	assert.deepEqual([r3.round, r3.areas[0].first, r3.active], [3, 0, 1])
+	const next = end(r3)
+	assert.deepEqual([next.round, next.active], [3, 0])
+	assert.equal(end(next).round, 4)
+})
+
+test("Cyclops' obligation and nemesis: Lost Visor, Mister Sinister, Concussive Force", () => {
+	const { g, ids, me, v, main } = fight('cyclops', [], ['33003'])
+	put(g, '33005', 'play', 0, v)
+	for (const u of g.players[0].deck) if (g.insts[u].code === '33003') g.insts[u].code = '01088' // the other copy
+	const obl = encCard(g, '33027')
+	const a = settle(revealCard(g, obl))
+	assert.deepEqual([a.insts[ids[0]].zone, a.insts[ids[0]].host, a.insts[obl].zone], ['removed', obl, 'play'])
+	assert.throws(() => hit(a, v), /Lost Visor/)
+	assert.ok(actionsFor(a, 0, me).find((x) => /deal 3 damage/i.test(x.label))!.why)
+	a.players[0].form = 'alter'
+	a.insts[me].code = a.players[0].alter
+	const b = settle(apply(a, actionsFor(a, 0, obl).find((x) => !x.why)!.intent))
+	assert.deepEqual([b.insts[ids[0]].zone, b.insts[obl].zone], ['hand', 'removed'])
+	// "You are stunned. If you are already stunned, take 2 damage."
+	const boost = parse(card('33028')).abilities.find((x) => x.timing === 'boost')!.steps
+	const s1 = settle(resolveSteps(g, boost, { area: 0, player: 0, src: v }))
+	assert.deepEqual([s1.insts[me].stun, s1.insts[me].dmg], [1, g.insts[me].dmg])
+	assert.equal(settle(resolveSteps(s1, boost, { area: 0, player: 0, src: v })).insts[me].dmg, g.insts[me].dmg + 2)
+	// Concussive Force
+	const force = encCard(g, '33031')
+	assert.equal(settle(revealCard(g, force)).insts[me].dmg, g.insts[me].dmg + 2)
+	const sin = put(g, '33028', 'engaged', -1)
+	stack(g, [BOOSTS[0], BOOSTS[0]])
+	const c = settle(revealCard(g, force))
+	assert.equal(c.insts[me].dmg - g.insts[me].dmg, stat(g, sin, 'atk'))
+	const h = structuredClone(g)
+	h.players[0].form = 'alter'
+	h.insts[me].code = h.players[0].alter
+	assert.equal(settle(revealCard(h, force)).insts[main].thr - h.insts[main].thr, stat(h, sin, 'sch'))
+})

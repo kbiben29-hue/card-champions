@@ -486,7 +486,7 @@ export function Board({
 		})
 	}, [g, me, area])
 
-	// Doctor Strange: the top card of the Invocation deck lies faceup; tap it to use it
+	// Doctor Strange: the top card of the Invocation deck lies faceup; tap it to use it (Storm: her Weather deck)
 	const spellTop = topSpell(g, me)
 	const spell = pl.special && spellTop !== undefined && (
 		<Pile label={pl.special.name} n={pl.special.deck.length} code={g.insts[spellTop].code} onTap={() => tapCard(spellTop)} />

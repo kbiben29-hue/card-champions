@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**39 of 209 jobs done. 2295 of 4187 cards (55%) need nothing more.**
+**41 of 209 jobs done. 2324 of 4187 cards (56%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (20/71)
+## 2. Heroes (22/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -66,26 +66,26 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-stld** ~~Star-Lord (Peter Quill)~~
 - [x] **H-gam** ~~Gamora (Gamora)~~
 - [x] **H-drax** ~~Drax (Drax)~~
-- [ ] **H-storm** Storm (Ororo Munroe) · 15
-- [ ] **H-cyclops** Cyclops (Scott Summers) · 10
+- [x] **H-storm** ~~Storm (Ororo Munroe)~~
+- [x] **H-cyclops** ~~Cyclops (Scott Summers)~~
 - [ ] **H-phoenix** Phoenix (Jean Grey) · 5
 - [ ] **H-ant** Ant-Man (Scott Lang) · 8
 - [ ] **H-daredevil** Daredevil (Matt Murdock) · 14
-- [ ] **H-vision** Vision (Vision) · 10
-- [ ] **H-falcon** Falcon (Sam Wilson) · 18
+- [ ] **H-vision** Vision (Vision) · 9
+- [ ] **H-falcon** Falcon (Sam Wilson) · 15
 - [ ] **H-winter_soldier** Winter Soldier (Bucky Barnes) · 3
 - [ ] **H-ms_marvel** Ms. Marvel (Kamala Khan) · 10
 - [ ] **H-she_hulk** She-Hulk (Jennifer Walters) · 3
 - [ ] **H-nick_fury** Nick Fury (Nick Fury) · 23
-- [ ] **H-gambit** Gambit (Remy LeBeau) · 8
+- [ ] **H-gambit** Gambit (Remy LeBeau) · 7
 - [ ] **H-rogue** Rogue (Anna Marie) · 10
 - [ ] **H-magneto** Magneto (Erik Lehnsherr) · 10
 - [ ] **H-nightcrawler** Nightcrawler (Kurt Wagner) · 13
-- [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 9
+- [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 10
 - [ ] **H-wsp** Wasp (Nadia Van Dyne) · 7
 - [ ] **H-qsv** Quicksilver (Pietro Maximoff) · 6
 - [ ] **H-nebu** Nebula (Nebula) · 14
-- [ ] **H-valk** Valkyrie (Brunnhilde) · 7
+- [ ] **H-valk** Valkyrie (Brunnhilde) · 6
 - [ ] **H-warm** War Machine (James Rhodes) · 4
 - [ ] **H-iceman** Iceman (Bobby Drake) · 14
 - [ ] **H-colossus** Colossus (Piotr Rasputin) · 9
@@ -93,28 +93,28 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-psylocke** Psylocke (Betsy Braddock) · 18
 - [ ] **H-jubilee** Jubilee (Jubilation Lee) · 5
 - [ ] **H-x23** X-23 (Laura Kinney) · 13
-- [ ] **H-shadowcat** Shadowcat (Kitty Pryde) · 14
+- [ ] **H-shadowcat** Shadowcat (Kitty Pryde) · 13
 - [ ] **H-angel** Angel (Warren Worthington III) · 10
 - [ ] **H-elektra** Elektra (Elektra Natchios) · 21
 - [ ] **H-luke_cage** Luke Cage (Luke Cage) · 13
-- [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 20
+- [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 19
 - [ ] **H-iron_fist** Iron Fist (Danny Rand) · 16
 - [ ] **H-warlock** Adam Warlock (Adam Warlock) · 8
-- [ ] **H-nova** Nova (Sam Alexander) · 8
+- [ ] **H-nova** Nova (Sam Alexander) · 7
 - [ ] **H-spider_woman** Spider-Woman (Jessica Drew) · 5
 - [ ] **H-black_panther_shuri** Black Panther (Shuri) · 11
 - [ ] **H-silk** Silk (Cindy Moon) · 28
-- [ ] **H-ironheart** Ironheart (Riri Williams) · 13
-- [ ] **H-hercules** Hercules (Hercules) · 17
+- [ ] **H-ironheart** Ironheart (Riri Williams) · 12
+- [ ] **H-hercules** Hercules (Hercules) · 18
 - [ ] **H-bishop** Bishop (Lucas Bishop) · 7
-- [ ] **H-domino** Domino (Neena Thurman) · 12
+- [ ] **H-domino** Domino (Neena Thurman) · 10
 - [ ] **H-magik** Magik (Illyana Rasputin) · 9
-- [ ] **H-spectrum** Spectrum (Monica Rambeau) · 22
+- [ ] **H-spectrum** Spectrum (Monica Rambeau) · 21
 - [ ] **H-maria_hill** Maria Hill (Maria Hill) · 23
 - [ ] **H-tigra** Tigra (Greer Nelson) · 9
 - [ ] **H-hulkling** Hulkling (Teddy Altman) · 9
-- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 19
-- [ ] **H-echo** Echo (Maya Lopez) · 13
+- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 18
+- [ ] **H-echo** Echo (Maya Lopez) · 12
 - [ ] **H-spiderham** Spider-Ham (Peter Porker) · 11
 - [ ] **H-spdr** SP//dr Suit (SP//dr Suit) · 17
 
@@ -220,36 +220,36 @@ By the box they came in.
 - [ ] **M-core** Core Set · 5
 - [ ] **M-gob** The Green Goblin · 8
 - [ ] **M-ron** Ronan Modular Set · 5
-- [ ] **M-trors** The Rise of Red Skull · 10
+- [ ] **M-trors** The Rise of Red Skull · 5
 - [ ] **M-toafk** The Once and Future Kang · 13
 - [ ] **M-gmw** The Galaxy's Most Wanted · 37
 - [ ] **M-mts** The Mad Titan's Shadow · 21
 - [ ] **M-hood** The Hood · 30
-- [ ] **M-sm** Sinister Motives · 56
+- [ ] **M-sm** Sinister Motives · 55
 - [ ] **M-nova** Nova · 5
 - [ ] **M-ironheart** Ironheart · 4
 - [ ] **M-spiderham** Spider-Ham · 2
 - [ ] **M-spdr** SP//dr · 5
-- [ ] **M-mut_gen** Mutant Genesis · 50
+- [ ] **M-mut_gen** Mutant Genesis · 49
 - [ ] **M-wolv** Wolverine · 4
 - [ ] **M-storm** Storm · 3
 - [ ] **M-gambit** Gambit · 4
 - [ ] **M-rogue** Rogue · 4
-- [ ] **M-mojo** Mojo Mania · 37
+- [ ] **M-mojo** Mojo Mania · 35
 - [ ] **M-next_evol** NeXt Evolution · 35
 - [ ] **M-deadpool** Deadpool · 6
-- [ ] **M-aoa** Age of Apocalypse · 86
+- [ ] **M-aoa** Age of Apocalypse · 85
 - [ ] **M-iceman** Iceman · 3
 - [ ] **M-jubilee** Jubilee · 5
 - [ ] **M-ncrawler** Nightcrawler · 4
 - [ ] **M-magneto** Magneto · 3
-- [ ] **M-aos** Agents of S.H.I.E.L.D. · 54
+- [ ] **M-aos** Agents of S.H.I.E.L.D. · 53
 - [ ] **M-bp** Black Panther · 2
 - [ ] **M-silk** Silk · 4
 - [ ] **M-falcon** Falcon · 5
 - [ ] **M-winter** Winter Soldier · 5
 - [ ] **M-tt** Trickster Takeover · 8
-- [ ] **M-cw** Civil War · 73
-- [ ] **M-synthezoid** Synthezoid Smackdown · 15
+- [ ] **M-cw** Civil War · 69
+- [ ] **M-synthezoid** Synthezoid Smackdown · 14
 - [ ] **M-hercules** Hercules · 1
 - [ ] **M-fne** Fear No Evil · 137

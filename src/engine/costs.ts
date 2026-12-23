@@ -166,6 +166,7 @@ function one(p: string, names: string[]): Cost[] {
 	const steps = (...st: Step[]): Cost[] => [{ k: 'do', text: p, steps: st }]
 	if (/^deal (?:a player 1 facedown encounter card|1 facedown encounter card to a player)$/i.test(p)) return steps({ k: 'choosePlayer' }, { k: 'dealEncounter', each: false })
 	if (/^deal the first player 1 encounter card$/i.test(p)) return steps({ k: 'dealEncounter', each: false, first: true })
+	if (/^choose an enemy with the highest ATK$/i.test(p)) return steps({ k: 'topFoe' })
 	if (/^take damage equal to its printed cost$/i.test(p)) return steps({ k: 'dmg', n: { expr: 'its printed cost' }, to: 'hero' })
 	if ((m = p.match(/^discard 1 card from the top of your deck for each (.+)$/i))) return steps({ k: 'mill', n: { mul: 1, count: m[1] } })
 	if (/^remove a confused or stunned status card from attached enemy$/i.test(p)) return steps({ k: 'clearStatus', who: 'attached' })
