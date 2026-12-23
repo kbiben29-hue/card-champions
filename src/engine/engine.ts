@@ -95,7 +95,9 @@ function counting(g: Game, us: number[]): boolean {
 	for (const u of us) I(g, u).icons = undefined
 	return [...us].reverse().map((u) => tell(g, 'counting', u)).some(Boolean)
 }
-const COUNTS_BOOSTS = /milled:boost|boosts"|number of boost icons|boost icons on/i
+/** … and the star icon beside them */
+const areaIcons = (g: Game, u: number): number => boostOf(g, u) + (has(C(g, u), 'boostS') ? 1 : 0)
+const COUNTS_BOOSTS = /milled:(boost|area)|area icons? discarded|perIcon|boosts"|number of boost icons|boost icons on/i
 
 /** "your hero's ATK", "that card's printed cost", "the number of boost icons on that card", "the amount of threat on Bomb Scare" */
 export function evalExpr(g: Game, area: number, p: number, src: number, that: number | undefined, expr: string, milled: number[] = [], paid?: Ctx['paid']): number {
@@ -110,6 +112,8 @@ export function evalExpr(g: Game, area: number, p: number, src: number, that: nu
 		if (k === 'types') return new Set(milled.map((u) => C(g, u).t)).size
 		if (k === 'treachery') return milled.filter((u) => C(g, u).t === 'treachery').length
 		if (k === 'boost') return milled.reduce((a, u) => a + boostOf(g, u), 0)
+		if (k === 'area') return milled.reduce((a, u) => a + areaIcons(g, u), 0)
+		if (k === 'printed') return milled.reduce((a, u) => a + (C(g, u).boost ?? 0) + (has(C(g, u), 'boostS') ? 1 : 0), 0)
 		if (k === 'star') return milled.filter((u) => has(C(g, u), 'boostS')).length
 		if (k === 'resource') return milled.reduce((a, u) => a + printedRes(g, u).length, 0)
 		return milled.reduce((a, u) => a + [...printedRes(g, u)].filter((r) => r === RES[k]).length, 0)
@@ -140,6 +144,7 @@ export function evalExpr(g: Game, area: number, p: number, src: number, that: nu
 		if ((m = e.match(/^the number of \[(energy|mental|physical)\] resources in your hand$/))) return (pl?.hand ?? []).reduce((a, u) => a + [...printedRes(g, u)].filter((r) => r === m![1][0]).length, 0)
 		if ((m = e.match(/^(\d+) more than the (?:number of )?boost icons on that card$/))) return Number(m[1]) + (that !== undefined && g.insts[that] ? boostOf(g, that) : 0)
 		if ((m = e.match(/^(\d+) more than the number of boost icons on the discarded encounter card$/))) return Number(m[1]) + milled.reduce((a, u) => a + boostOf(g, u), 0)
+		if (/^the number of area icons? discarded this way$/.test(e)) return milled.reduce((a, u) => a + areaIcons(g, u), 0)
 		if (/^the number of icons in that card's boost area$/.test(e)) return that !== undefined && g.insts[that] ? boostOf(g, that) + (has(C(g, that), 'boostS') ? 1 : 0) : 0
 		if (/^(his|her|its) total atk$/.test(e)) return statOf(src, 'atk')
 		if (/^the number of cards in your hand$/.test(e)) return pl?.hand.length ?? 0
@@ -779,7 +784,9 @@ function draw(g: Game, p: number, n: number) {
 function tell(g: Game, on: Ev['on'], uid?: number, more: Partial<Ev> = {}): boolean {
 	if (g.phase === 'setup') return false
 	const x = uid !== undefined ? I(g, uid) : undefined
-	const player = x ? (x.ctrl >= 0 ? x.ctrl : x.owner >= 0 ? x.owner : undefined) : undefined
+	let player = x ? (x.ctrl >= 0 ? x.ctrl : x.owner >= 0 ? x.owner : undefined) : undefined
+	// an encounter card is attached by whoever reveals it
+	if (on === 'attachedTo' && player === undefined) player = [...g.jobs].reverse().find((q) => q.k === 'reveal')?.player
 	return emit(g, { on, area: x?.area ?? 0, player, card: uid, ...more })
 }
 /** A card is in play now: it entered play, engaged somebody, or was attached. The last one pushed resolves first. */
@@ -913,15 +920,16 @@ function drawEncounter(g: Game, area: number): number | null {
 	return top
 }
 
-function dealTo(g: Game, p: number) {
+function dealTo(g: Game, p: number, uid?: number) {
 	const ev: Ev = { on: 'dealing', area: g.players[p].area, player: p }
-	if (g.phase !== 'setup' && onEvent(g, ev).length) g.jobs.push({ k: 'dealOne', player: p, step: 0 })
-	else dealNow(g, p)
+	if (g.phase !== 'setup' && onEvent(g, ev).length) g.jobs.push({ k: 'dealOne', player: p, step: 0, uid })
+	else dealNow(g, p, uid)
 }
-function dealNow(g: Game, p: number) {
+function dealNow(g: Game, p: number, uid?: number) {
 	const area = g.players[p].area
-	const u = drawEncounter(g, area)
+	const u = uid ?? drawEncounter(g, area)
 	if (u === null) return
+	g.areas[area].encDiscard = g.areas[area].encDiscard.filter((x) => x !== u)
 	const i = I(g, u)
 	i.zone = 'dealt'
 	i.ctrl = p
@@ -1312,6 +1320,7 @@ function endPlayerPhase(g: Game, area: number) {
 		if (pl.out) continue
 		pl.pool = ''
 		pl.gained = pl.gainedRound
+		pl.tireless = undefined
 		// discard down happened through the 'discardDown' prompt answered at end of turn
 		drawUp(g, p)
 		for (const x of Object.values(g.insts)) if (x.uid === pl.ident || (x.ctrl === p && x.zone === 'play')) readyCard(g, x.uid)
@@ -1332,7 +1341,7 @@ function endRound(g: Game) {
 	g.plays = undefined
 	g.shown = undefined
 	g.cheapNext = undefined
-	for (const pl of g.players) pl.gained = pl.gainedRound = undefined
+	for (const pl of g.players) pl.gained = pl.gainedRound = pl.tireless = undefined
 	for (const ar of g.areas) {
 		// Temporary cards
 		for (const x of Object.values(g.insts)) if (x.area === ar.id && (x.zone === 'play' || x.zone === 'attached') && kw(g, x.uid, 'temporary') && !keeps(g, x)) discard(g, x.uid)
@@ -1394,7 +1403,7 @@ function step(g: Game, j: Job): boolean {
 				emit(g, { on: 'dealing', area: g.players[j.player].area, player: j.player })
 				return false
 			}
-			if (!j.off) dealNow(g, j.player)
+			if (!j.off) dealNow(g, j.player, j.uid)
 			return true
 		case 'discardDown':
 			return true
@@ -1492,7 +1501,16 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			I(g, b).zone = 'boost'
 			I(g, b).host = j.enemy
 			j.boosts.push(b)
+			j.fresh = [...(j.fresh ?? []), b]
 		}
+	}
+	/** "After an attacking enemy is given a facedown boost card": one card at a time */
+	const given = () => {
+		while (j.fresh?.length) {
+			j.given = j.fresh.shift()
+			if (j.mode === 'attack' && emit(g, foeEv('foeGiven', j.given))) return true
+		}
+		return false
 	}
 	if (j.step === 0) {
 		if (j.auto) j.mode = pl.form === 'hero' ? 'attack' : 'scheme'
@@ -1531,6 +1549,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		return false
 	}
 	if (j.step === 1) {
+		if (given()) return false
 		j.step = 2
 		if (j.mode === 'attack') {
 			const opts: number[] = []
@@ -1566,6 +1585,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		// turn the boost cards faceup, one at a time
 		if (j.extra > 0) dealBoosts(j.extra)
 		j.extra = 0
+		if (given()) return false
 		const b = j.boosts[j.turn ?? 0]
 		if (b === undefined) {
 			j.step = 3
@@ -1707,6 +1727,8 @@ const heroName = (g: Game, p: number) => formCard(g, p).n
 // ───────── reveal ─────────
 
 function stepReveal(g: Game, j: Extract<Job, { k: 'reveal' }>): boolean {
+	// a defeated player's waiting cards were discarded with them
+	if (j.step === 0 && g.players[j.player]?.out && g.insts[j.uid]?.zone !== 'dealt') return true
 	const i = g.insts[j.uid]
 	if (!i) return true
 	const c = face(i)
@@ -2728,6 +2750,17 @@ function liftThreat(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): numb
 	return k
 }
 
+/** Falcon: "You may discard the top card of the encounter deck to deal 1 additional damage for each icon": asked once the target is known, before the damage. */
+function dares(g: Game, j: Extract<Job, { k: 'steps' }>, s: Extract<Step, { k: 'dmg' | 'thwart' }>, t: number[]): boolean {
+	if (!s.dare || t.length !== 1) return false
+	const what = s.k === 'dmg' ? 'damage' : 'threat'
+	const now: Step = s.k === 'dmg' ? { ...s, dare: undefined, to: 'that' } : { ...s, dare: undefined, from: 'that' }
+	const more: Step[] = [{ k: 'encMill', n: 1 }, { k: 'powerPlus', n: { expr: 'milled:area', mul: s.dare } }]
+	j.steps = [...j.steps.slice(0, j.i), { k: 'choose', options: [{ label: `Discard the top encounter card: ${s.dare} more ${what} for each of its icons`, steps: more }, { label: `No, just ${typeof s.n === 'number' ? s.n : 'the'} ${what}`, steps: [] }] }, { k: 'aimAt', uid: t[0] }, now, ...j.steps.slice(j.i + 1)]
+	j.pick = undefined
+	return true
+}
+
 const divides = (g: Game, uid: number, mode: 'attack' | 'thwart') => (mode === 'attack' ? /basic attack power \(ATK\) can be divided among enemies/i : /basic thwart power \(THW\) can be divided among schemes/i).test(C(g, uid).x ?? '')
 const splitTargets = (g: Game, of: 'dmg' | 'thwart', ctx: Ctx) => (of === 'dmg' ? targetsFor(g, 'enemy', ctx, ctx.how === 'attack') : ctx.basic ? thwartTargets(g, ctx.player) : targetsFor(g, 'scheme', ctx)).filter((u) => of === 'dmg' || I(g, u).thr > 0)
 
@@ -2913,7 +2946,11 @@ function momentText(g: Game, ev: Ev): string {
 	if (ev.on === 'engages') return `${n} engaged you.`
 	if (ev.on === 'spent') return `You spent ${n}.`
 	if (ev.on === 'milled') return `${n} was discarded from the top of your deck.`
-	if (ev.on === 'abUsed') return `You used ${n}.`
+	if (ev.on === 'abUsed') {
+		const m = ev.label === 'eagle-eyed' ? g.areas[ev.area].milled : undefined
+		return `You used ${n}${m?.length ? ` and discarded ${m.map((u) => `${nameOf(g, u)} (${areaIcons(g, u)} icons)`).join(', ')}` : ''}.`
+	}
+	if (ev.on === 'foeGiven') return `${foe} is given a facedown boost card.`
 	if (ev.on === 'falling') return `${n} would be defeated!`
 	if (ev.on === 'defeat' || ev.on === 'fell') return `${n} is defeated.`
 	if (ev.on === 'leaves') return `${n} leaves play.`
@@ -2977,7 +3014,7 @@ function abilitiesOf(g: Game, uid: number): Ability[] {
 	}
 	return P(g, uid).abilities
 }
-const limKey = (k: number, ab: Ability) => (ab.limit === 'round' ? 100 + k : k)
+const limKey = (k: number, ab: Ability) => (ab.limit === 'card' ? 200 + k : ab.limit === 'round' ? 100 + k : k)
 /** "If / While …, this card gains: "…"": does it have the ability right now? */
 function holds(g: Game, uid: number, ab: Ability): boolean {
 	const x = I(g, uid)
@@ -3479,6 +3516,9 @@ export function costOf(g: Game, p: number, uid: number): number {
 	for (const c of g.cheapNext ?? []) if (isNext(g, c, p, uid)) n -= c.n
 	return Math.max(0, n - (g.players[p].cheap ?? 0))
 }
+/** Falcon: "During the player phase, play with the top card of the encounter deck faceup." */
+export const encTopShown = (g: Game, area: number): number | undefined =>
+	g.phase === 'player' && g.areas[area].players.some((p) => !g.players[p].out && /^During the player phase, play with the top card of the encounter deck faceup/im.test(formCard(g, p).x ?? '') && !heroOf(g, p).blank) ? g.areas[area].encDeck[0] : undefined
 /** Is this the "next Avenger ally you play this phase"? */
 function isNext(g: Game, c: NonNullable<Game['cheapNext']>[number], p: number, uid: number): boolean {
 	if (c.area !== g.players[p].area || (c.player !== undefined && c.player !== p)) return false
@@ -3563,6 +3603,8 @@ function spend(g: Game, p: number, cost: number, pay: number[], paidFor: number)
 	}
 	for (const r of used) pl.pool = pl.pool.replace(r, '')
 	g.paid = worth(used) + rs
+	// "Limit once per card": the next card you pay for is another one
+	for (const x of Object.values(g.insts)) if (x.ctrl === p && x.used) x.used = x.used.filter((n) => n < 200 || n >= 300)
 	for (const u of cards) {
 		moveTo(g, u, 'discard')
 		g.spent = [...(g.spent ?? []), { card: u, player: p, paidFor }]
@@ -3732,6 +3774,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'dmg': {
 			const t = refs(s.to)
 			if (!t) return false
+			if (dares(g, j, s, t)) return false
 			const n1 = nval(g, s.n, area, stat(g, g.players[p].ident, 'atk'), p, src, ctx.that, ctx.milled, ctx.paid)
 			const nOf = (u: number) => (onIt(s.n) ? nval(g, s.n, area, 0, p, src, u) : n1)
 			let any = 0
@@ -3780,6 +3823,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			}
 			const t = refs(s.from)
 			if (!t) return false
+			if (dares(g, j, s, t)) return false
 			const first = t.length === 1 && onIt(s.n) ? t[0] : ctx.that
 			const n = nval(g, s.n, area, stat(g, g.players[p].ident, 'thw'), p, src, first, ctx.milled, ctx.paid)
 			let any = 0
@@ -4829,7 +4873,10 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return next()
 		case 'encReshuffle': {
 			const ar = g.areas[area]
-			ar.encDeck = shuffle(g, [...ar.encDeck, ...ar.encDiscard.splice(0)])
+			const back = ar.encDiscard.filter((u) => !s.what || isWhat(g, u, s.what))
+			ar.encDiscard = ar.encDiscard.filter((u) => !back.includes(u))
+			ar.encDeck = shuffle(g, [...ar.encDeck, ...back])
+			if (s.what) log(g, `${srcName}: ${back.length} card${back.length === 1 ? '' : 's'} shuffled into the encounter deck.`, p)
 			for (const u of ar.encDeck) I(g, u).zone = 'encDeck'
 			return next()
 		}
@@ -5138,18 +5185,23 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			// "that enemy" is still the one before the cards were discarded
 			if (ctx.foe === undefined && ctx.that !== undefined && IN_PLAY.includes(g.insts[ctx.that]?.zone)) ctx.foe = ctx.that
 			ctx.that = last
-			ctx.milled = out
+			ctx.milled = ar.milled = out
 			ctx.did = k > 0
 			if (k) log(g, `${srcName}: ${k} encounter card${k > 1 ? 's' : ''} discarded${last !== undefined ? ` (last: ${nameOf(g, last)})` : ''}.`, p)
-			void ar
 			// somebody is going to count their boost icons: later in this effect, or in the effect this is the cost of
 			if (out.length && COUNTS_BOOSTS.test(JSON.stringify(g.jobs.flatMap((x) => (x === j ? j.steps.slice(j.i + 1) : 'steps' in x && 'ctx' in x && ctx.bill !== undefined && x.ctx.bill === ctx.bill ? x.steps ?? [] : []))))) {
 				const last = next()
+				for (const u of out) tell(g, 'encMilled', u, { player: p })
 				counting(g, out)
 				if (last) g.jobs = g.jobs.filter((x) => x !== j)
 				return false
 			}
-			return next()
+			const done = next()
+			if (out.map((u) => tell(g, 'encMilled', u, { player: p })).some(Boolean)) {
+				if (done) g.jobs = g.jobs.filter((x) => x !== j)
+				return false
+			}
+			return done
 		}
 		case 'deckMill': {
 			const ps = s.each ? g.areas[area].players.filter((q) => !g.players[q].out) : [p]
@@ -5497,6 +5549,50 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (u !== undefined && g.insts[u]) counting(g, [u])
 			return last
 		}
+		case 'peekBoost': {
+			const aj = attackJob(g)
+			const now = aj?.given
+			const top = g.areas[area].encDeck[0]
+			if (!aj || now === undefined || !aj.boosts.includes(now)) return next()
+			const icons = (u: number) => `${nameOf(g, u)} (${evalExpr(g, area, p, src, undefined, 'milled:printed', [u])} icons)`
+			if (top !== undefined && j.pick === undefined) {
+				ask(g, { who: p, kind: 'searchPick', options: [now, top], text: `${srcName}: the boost card is ${icons(now)}, the top encounter card is ${icons(top)}. Which one is the boost card? You draw a card for each of its icons.`, card: src })
+				return false
+			}
+			if (top !== undefined && j.pick === top) {
+				const x = I(g, top)
+				g.areas[area].encDeck[0] = now
+				Object.assign(I(g, now), { zone: 'encDeck', host: undefined })
+				Object.assign(x, { zone: 'boost', host: aj.enemy, icons: undefined })
+				aj.boosts = aj.boosts.map((u) => (u === now ? top : u))
+				aj.given = top
+				log(g, `${srcName}: the boost card and the top encounter card trade places.`, p)
+			}
+			j.pick = undefined
+			ctx.milled = [aj.given!]
+			return next()
+		}
+		case 'perIcon': {
+			const n = (ctx.milled ?? g.areas[area].milled ?? []).reduce((a, u) => a + areaIcons(g, u), 0)
+			log(g, `${srcName}: ${n} icon${n === 1 ? '' : 's'}.`, p)
+			j.steps = [...j.steps.slice(0, j.i), ...Array.from({ length: n }, () => s.steps).flat(), ...j.steps.slice(j.i + 1)]
+			return j.i >= j.steps.length
+		}
+		case 'dealThat': {
+			const u = ctx.that
+			const to = firstPlayer(g, area)
+			const last = next()
+			if (u !== undefined && to !== undefined && I(g, u).zone === 'encDiscard') {
+				log(g, `${srcName}: ${nameOf(g, u)} is dealt to ${g.players[to].name}.`, p)
+				dealTo(g, to, u)
+				if (last) g.jobs = g.jobs.filter((x) => x !== j)
+				return false
+			}
+			return last
+		}
+		case 'tireless':
+			g.players[p].tireless = true
+			return next()
 		case 'recount': {
 			const u = drawEncounter(g, area)
 			if (u === null || ctx.that === undefined) return next()
@@ -5523,6 +5619,11 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'foeActivates': {
 			j.i++
+			if (s.that) {
+				const u = ctx.that
+				if (u !== undefined && ['villain', 'engaged'].includes(g.insts[u]?.zone)) g.jobs.push({ ...activation(g, area, u, p, 'attack'), auto: true })
+				return false
+			}
 			for (const x of Object.values(g.insts)) if (x.area === area && x.zone === 'engaged' && nameOf(g, x.uid).toLowerCase() === s.name) g.jobs.push(activation(g, area, x.uid, p, g.players[p].form === 'hero' ? 'attack' : 'scheme'))
 			return false
 		}
@@ -5893,7 +5994,7 @@ export function apply(g0: Game, it: Intent): Game {
 				if (aj && v !== null && head.options.includes(v)) {
 					aj.defender = v
 					const d = I(g, v)
-					d.ex = true
+					if (d.zone !== 'identity' || !g.players[d.owner].tireless) d.ex = true
 					if (d.zone !== 'identity') {
 						// an ally defends: it takes the whole attack
 						log(g, `${nameOf(g, v)} defends.`, p)

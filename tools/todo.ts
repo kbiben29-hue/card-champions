@@ -49,7 +49,7 @@ const RULES: Rule[] = [
 const LIVE_WINDOWS = new Set(['villainAttacksYou', 'attackDamage', 'treachery'])
 /** Grow these as the shared rules get done (first: the trigger text; second: constant text). */
 const LIVE_TRIGGERS: RegExp[] = [/^when you play a card from your hand$/i, /^when a \[*sense\]* upgrade would leave play$/i] // cheaper() in engine.ts: offered on the card itself; moveTo(): Daredevil's Sense deck
-const LIVE_TEXT: RegExp[] = [/(ATK|THW)\) can be divided among (enemies|schemes) as you choose/i, /may play \[*\w+\]* events attached to this card as if they were in your hand/i, /^otherwise, attach to the villain/i, /begins the game with an? \[*(Invocation|Weather|Sense)\]* deck/i] // newGame(): SPECIAL_DECKS
+const LIVE_TEXT: RegExp[] = [/(ATK|THW)\) can be divided among (enemies|schemes) as you choose/i, /^during the player phase, play with the top card of the encounter deck faceup/i, /may play \[*\w+\]* events attached to this card as if they were in your hand/i, /^otherwise, attach to the villain/i, /begins the game with an? \[*(Invocation|Weather|Sense)\]* deck/i] // newGame(): SPECIAL_DECKS
 const fires = (c: CardData, a: Ability) => {
 	if (momentOf(c, a)) return true // emit() in engine.ts announces it
 	if (ARMOUR.test(a.text)) return true // armour: damage() in engine.ts

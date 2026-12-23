@@ -12,7 +12,7 @@ import { BigBanner, flashScreen, flipCard, type Floater, Floaters, GameOver, Int
 import { animateArrival, effectsOn, type Fx, FxLayer, HERO_FX, heroFx, setEffects } from './fx'
 import { card, has } from '../data/data'
 import {
-	actionsFor,
+	actionsFor, encTopShown,
 	topSpell,
 	allies,
 	attachments,
@@ -498,6 +498,9 @@ export function Board({
 	const villain = g.insts[ar.villain]
 	const main = g.insts[ar.main]
 	const enc = ar.encDeck.length
+	// Falcon sees the top card during the player phase; tap it to read it
+	const encUp = encTopShown(g, area)
+	const encPile = (label: string) => (encUp !== undefined ? <Pile label={label} n={enc} code={g.insts[encUp].code} onTap={() => tapCard(encUp)} /> : <Pile label={label} n={enc} back />)
 	const encTop = ar.encDiscard[ar.encDiscard.length - 1]
 	const others = ar.players.filter((p) => p !== me)
 	const boostCards = Object.values(g.insts).filter((x) => x.zone === 'boost' && x.area === area && x.host !== undefined)
@@ -546,7 +549,7 @@ export function Board({
 				<div className="env-slot">
 					{inZone(g, area, 'env').map((x) => tile(x, { size: 's' }))}
 					<div className="piles">
-						<Pile label="Deck" n={enc} back />
+						{encPile('Deck')}
 						<Pile label="Discard" n={ar.encDiscard.length} code={encTop !== undefined ? g.insts[encTop]?.code : undefined} />
 					</div>
 				</div>
@@ -808,7 +811,7 @@ export function Board({
 				{inZone(g, area, 'env').length > 0 && <div className="group">{inZone(g, area, 'env').map((x) => tile(x, { size: 's', label: true }))}</div>}
 			</section>
 			<section className="piles-row">
-				<Pile label="Encounter" n={enc} back />
+				{encPile('Encounter')}
 				<Pile label="Discard" n={ar.encDiscard.length} code={encTop !== undefined ? g.insts[encTop]?.code : undefined} />
 			</section>
 			<section className="along">

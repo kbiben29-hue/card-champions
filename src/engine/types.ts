@@ -89,6 +89,8 @@ export interface Player {
 	id: number
 	/** Schadenfreude: heals this much whenever they damage an enemy, until the end of their turn */
 	leech?: number
+	/** defends without exhausting until the end of the phase (Draw Their Fire) */
+	tireless?: true
 	/** the card being played costs this much less (only while it is paid for) */
 	cheap?: number
 	/** traits gained until the end of the phase (Rocket Boots: Aerial) */
@@ -139,6 +141,8 @@ export interface Area {
 	main: number
 	encDeck: number[]
 	encDiscard: number[]
+	/** the encounter cards an effect discarded last (Talon Line counts their icons) */
+	milled?: number[]
 	expert: boolean
 	result?: 'win' | 'lose'
 	/** competitive: 'registration' | 'resistance' */
@@ -292,7 +296,7 @@ export type Job =
 	/** facing / less / cap / told: damage these steps are about to deal, like in PowerJob */
 	| { k: 'steps'; steps: Step[]; ctx: Ctx; i: number; /** paying a cost */ cost?: true; pick?: number; picks?: number[]; facing?: number; told?: string[]; less?: Record<number, number | 'all'>; cap?: Record<number, number> }
 	/** an encounter card that some card may still stop from being dealt */
-	| { k: 'dealOne'; player: number; step: number; off?: boolean }
+	| { k: 'dealOne'; player: number; step: number; off?: boolean; /** this card, not the top one */ uid?: number }
 	/** threat that some card may still prevent */
 	| { k: 'place'; uid: number; n: number; ctx: Ctx; step: number; less?: number | 'all' }
 	| { k: 'villainPhase'; area: number; step: number; who?: number; told?: string[] }
@@ -309,6 +313,9 @@ export type Job =
 			perBoost?: number
 			/** its threat goes on this scheme instead of the main scheme */
 			onto?: number
+			/** boost cards just dealt, not announced yet (foeGiven), and the one announced now */
+			fresh?: number[]
+			given?: number
 			/** the boost card being turned faceup (index), announced, and how it is cancelled */
 			turn?: number
 			peek?: boolean

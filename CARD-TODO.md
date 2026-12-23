@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**47 of 209 jobs done. 2395 of 4188 cards (57%) need nothing more.**
+**49 of 209 jobs done. 2408 of 4188 cards (57%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (28/71)
+## 2. Heroes (30/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -72,8 +72,8 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-ant** ~~Ant-Man (Scott Lang)~~
 - [x] **H-daredevil** ~~Daredevil (Matt Murdock)~~
 - [x] **H-vision** ~~Vision (Vision)~~
-- [ ] **H-falcon** Falcon (Sam Wilson) · 15
-- [ ] **H-winter_soldier** Winter Soldier (Bucky Barnes) · 3
+- [x] **H-falcon** ~~Falcon (Sam Wilson)~~
+- [x] **H-winter_soldier** ~~Winter Soldier (Bucky Barnes)~~
 - [ ] **H-ms_marvel** Ms. Marvel (Kamala Khan) · 9
 - [ ] **H-she_hulk** She-Hulk (Jennifer Walters) · 3
 - [ ] **H-nick_fury** Nick Fury (Nick Fury) · 22
@@ -113,7 +113,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-maria_hill** Maria Hill (Maria Hill) · 23
 - [ ] **H-tigra** Tigra (Greer Nelson) · 9
 - [ ] **H-hulkling** Hulkling (Teddy Altman) · 9
-- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 16
+- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 15
 - [ ] **H-echo** Echo (Maya Lopez) · 11
 - [ ] **H-spiderham** Spider-Ham (Peter Porker) · 10
 - [ ] **H-spdr** SP//dr Suit (SP//dr Suit) · 17
@@ -129,7 +129,7 @@ The cards any hero can put in a deck.
 - [ ] **A-aggression-t-z** Aggression T-Z · 7
 - [ ] **A-justice-a-c** Justice A-C · 11
 - [ ] **A-justice-d-h** Justice D-H · 18
-- [ ] **A-justice-i-p** Justice I-P · 17
+- [ ] **A-justice-i-p** Justice I-P · 16
 - [ ] **A-justice-q-s** Justice Q-S · 16
 - [ ] **A-justice-t-z** Justice T-Z · 7
 - [ ] **A-leadership-a-c** Leadership A-C · 18

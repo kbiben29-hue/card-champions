@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios } from '../data/data'
-import { actionsFor, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
+import { actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -3800,4 +3800,147 @@ test('Vision against Vision: his mass form is about him, not about the villain w
 	assert.equal(stat(g, v, 'atk'), def)
 	const a = hit(g, v)
 	assert.equal(a.insts[v].dmg, 2)
+})
+
+const STAR = '01158' // 1 boost icon and a star: 2 icons for Falcon
+const falcon = (top: string[], hand: string[] = [], play: string[] = []) => {
+	const f = fight('falcon', hand, play)
+	return { ...f, top: stack(f.g, top) }
+}
+const optionsOf = (g: Game) => (g.queue[0] as { options: unknown[] }).options
+
+test('Falcon: Bird of Prey and Bird\'s-Eye View may discard the top encounter card first, stars count, one attack', () => {
+	const f = falcon([STAR], ['53003', ...PAY])
+	f.g.insts[f.v].tough = 0
+	const a = playIt(f.g, f.ids[0], f.v)
+	assert.equal(a.queue[0]?.kind, 'choose')
+	assert.equal(a.insts[f.v].dmg, 0) // asked before the damage
+	assert.equal(settle(answer(a, 0)).insts[f.v].dmg, 6)
+	assert.equal(settle(answer(a, 1)).insts[f.v].dmg, 4)
+	f.g.insts[f.v].tough = 1
+	assert.equal(settle(answer(playIt(f.g, f.ids[0], f.v), 0)).insts[f.v].dmg, 0) // the extra damage is no second hit
+	const t = falcon(['01151'], ['53004', ...PAY])
+	t.g.insts[t.main].thr = 6 // (at 7 the scheme is complete)
+	const b = playIt(t.g, t.ids[0], t.main)
+	assert.equal(settle(answer(b, 0)).insts[t.main].thr, 0)
+	assert.equal(settle(answer(b, 1)).insts[t.main].thr, 3)
+})
+
+test('Falcon: Redwing goes home and hits for the icons; Battlefield Awareness adds them to a basic power', () => {
+	const f = falcon([STAR], [], ['53002'])
+	let a = useAct(f.g, f.ids[0], /Exhaust Redwing/i)
+	while (a.queue[0]?.kind !== 'choose') a = answer(a)
+	a = answer(a, 0)
+	if (a.queue[0]?.kind === 'target') a = answer(a, f.v)
+	a = settle(a)
+	assert.deepEqual([a.insts[f.v].dmg, a.insts[f.ids[0]].zone], [2, 'hand'])
+	const h = falcon(['01151'], [], ['53010'])
+	const atk = stat(h.g, h.me, 'atk')
+	const b = settle(useCard(hit(h.g, h.v), 'Battlefield'))
+	assert.deepEqual([b.insts[h.v].dmg, b.insts[h.ids[0]].ex], [atk + 3, true])
+})
+
+test('Falcon: the top encounter card is faceup during the player phase; Talon Line does one thing for each icon', () => {
+	const f = falcon([STAR, '01151'], ['53003', ...PAY], ['53012'])
+	assert.equal(encTopShown(f.g, 0), f.top[0])
+	assert.equal(encTopShown(fight('spider_man').g, 0), undefined)
+	let a = answer(playIt(f.g, f.ids[0], f.v), 1)
+	while (a.queue.length && !atWindow(a)) a = answer(a)
+	// Eagle-Eyed discarded the star card: 2 icons
+	assert.match(a.queue[0].text, /2 icons/)
+	a = useCard(a, 'Talon Line')
+	a.insts[f.me].ex = true
+	assert.equal(a.queue[0]?.kind, 'choose')
+	a = answer(a, 0)
+	if (a.queue[0]?.kind === 'target') a = answer(a, f.me)
+	assert.equal(a.queue[0]?.kind, 'choose')
+	a = answer(a, 1)
+	if (a.queue[0]?.kind === 'target') a = answer(a, f.v)
+	assert.deepEqual([a.insts[f.me].ex, a.insts[f.v].stun, a.queue.length], [false, 1, 0])
+})
+
+test('Falcon: Up, Up, and Away swaps the boost card with the top one and draws for its icons', () => {
+	const f = falcon(['01186', '01102'], ['53005', ...PAY])
+	const [low, high] = f.top
+	let a = strike(f.g)
+	while (!atWindow(a)) a = answer(a, null)
+	assert.match(a.queue[0].text, /facedown boost card/)
+	a = useCard(a, 'Play Up, Up')
+	assert.deepEqual(optionsOf(a), [low, high])
+	const n = a.players[0].hand.length
+	const swap = answer(a, high)
+	// (Eagle-Eyed then discards what is on top now)
+	assert.deepEqual([swap.insts[high].zone, swap.insts[low].zone, swap.players[0].hand.length], ['boost', 'encDiscard', n + 2])
+	const keep = answer(a, low)
+	assert.deepEqual([keep.insts[low].zone, keep.insts[high].zone, keep.players[0].hand.length], ['boost', 'encDiscard', n])
+	const atk = stat(f.g, f.v, 'atk')
+	assert.equal(settle(swap).insts[f.me].dmg, atk + 2)
+	assert.equal(settle(keep).insts[f.me].dmg, atk)
+})
+
+test('Falcon: the Flock helps once per card, Draw Their Fire defends without exhausting, Aerial Evacuation sends both heroes home', () => {
+	const f = falcon([], ['53003', '53004', ...PAY, ...PAY], ['53006'])
+	f.g.insts[f.ids[f.ids.length - 1]].ctr = 5
+	const flock = f.ids[f.ids.length - 1]
+	const can = (g: Game) => actionsFor(g, 0, flock).some((o) => /bird counter/i.test(o.label) && !o.why)
+	const a = useAct(f.g, flock, /bird counter/i)
+	assert.equal(a.players[0].pool, 'e')
+	assert.equal(can(a), false)
+	const b = settle(playIt(a, f.ids[0], f.v))
+	assert.equal(can(b), true)
+
+	const d = falcon([])
+	d.g.players[0].tireless = true
+	const c = settle(strike(d.g), true)
+	assert.equal(c.insts[d.me].ex, false)
+	d.g.players[0].tireless = undefined
+	assert.equal(settle(strike(d.g), true).insts[d.me].ex, true)
+	const step = settle(resolveSteps(d.g, parse(card('53011')).abilities[0].steps, { area: 0, player: 0, src: d.me }))
+	assert.equal(step.players[0].tireless, true)
+
+	let g = ready(game('rhino', ['falcon', 'spider_man']))
+	g = settle(g)
+	for (const p of g.players) {
+		p.form = 'hero'
+		g.insts[p.ident].code = p.hero
+	}
+	put(g, '53008', 'play')
+	const spidey = g.players[1].ident
+	let e = resolveSteps(g, [{ k: 'dmg', n: 3, to: 'hero' }], { area: 0, player: 1, src: g.areas[0].villain })
+	while (!atWindow(e)) e = answer(e, null)
+	e = settle(useCard(e, 'Aerial Evacuation'))
+	assert.deepEqual([e.insts[spidey].dmg, e.players[0].form, e.players[1].form], [0, 'alter', 'alter'])
+})
+
+test("Falcon's nemesis: Serpents discarded from the deck are dealt to the first player, Adder-tisement shuffles them back", () => {
+	const f = falcon(['53032', '01186'])
+	put(f.g, '53031', 'side', -1)
+	const a = settle(resolveSteps(f.g, [{ k: 'encMill', n: 2 }], { area: 0, player: 0, src: f.me }))
+	assert.deepEqual([a.insts[f.top[0]].zone, a.insts[f.top[0]].ctrl, a.insts[f.top[1]].zone], ['dealt', 0, 'encDiscard'])
+	assert.ok(!a.areas[0].encDiscard.includes(f.top[0]))
+	const s = encCard(f.g, '53032')
+	const o = encCard(f.g, '01186')
+	f.g.areas[0].encDiscard.push(s, o)
+	const b = settle(resolveSteps(f.g, parse(card('53033')).abilities[0].steps, { area: 0, player: 0, src: f.me }))
+	assert.deepEqual([b.areas[0].encDeck.includes(s), b.insts[s].zone, b.areas[0].encDiscard.includes(o)], [true, 'encDeck', true])
+})
+
+test('Winter Soldier: Red Room Programming, Hydra Hit Squad and High-Tech Armament', () => {
+	const f = fight('winter_soldier', ['01088', '01020'])
+	const cost = Math.max(...f.ids.map((u) => card(f.g.insts[u].code).cost ?? 0))
+	assert.ok(cost > 0)
+	const o = put(f.g, '54027', 'play', -1)
+	const two = parse(card('54027')).abilities[0].steps.at(-1) as unknown as { options: { steps: never[] }[] }
+	const a = settle(resolveSteps(f.g, two.options[1].steps, { area: 0, player: 0, src: o }))
+	assert.deepEqual([a.insts[f.me].dmg, a.players[0].hand.length, a.insts[o].zone], [cost, 1, 'encDiscard'])
+
+	const thug = encCard(f.g, '54031')
+	f.g.areas[0].encDiscard.push(thug)
+	const b = settle(resolveSteps(f.g, parse(card('54029')).abilities[0].steps, { area: 0, player: 0, src: f.me }))
+	assert.equal(b.insts[thug].zone, 'engaged')
+
+	const [arm] = stack(f.g, ['54030'])
+	const c = settle(resolveSteps(f.g, [{ k: 'revealTop' }], { area: 0, player: 0, src: f.me }))
+	assert.deepEqual([c.insts[arm].zone, c.insts[arm].host], ['attached', f.v])
+	assert.equal(c.insts[f.me].dmg, stat(c, f.v, 'atk'))
 })
