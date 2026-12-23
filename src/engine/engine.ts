@@ -53,7 +53,7 @@ export function face(x: { code: string; as?: Inst['as']; blank?: true }): CardDa
 const NO_TEXT: Parsed = { keywords: {}, mods: [], rules: [], abilities: [], notes: [], grants: [] }
 /** "… as if it were blank, except for keywords": a mass form upgrade stays Permanent, and stays your mass form */
 const ONLY_PERMANENT: Parsed = { ...NO_TEXT, keywords: { permanent: true } }
-const isMass = (c: CardData) => c.t === 'upgrade' && c.f === 'hero' && /^mass form\./i.test(c.x ?? '')
+const isMass = (c: CardData) => c.t === 'upgrade' && c.f === 'hero' && /^(?:mass|suit) form\./i.test(c.x ?? '')
 const noText = (x: { code: string }) => (isMass(card(x.code)) ? ONLY_PERMANENT : NO_TEXT)
 /** What its text says now (nothing while it is treated as blank). */
 const textOf = (x: { code: string; as?: Inst['as']; blank?: true }): Parsed => (x.as || x.blank ? noText(x) : parse(card(x.code)))
@@ -187,6 +187,7 @@ export function countOf(g: Game, area: number, p: number, what: string, src = -1
 		const n = [...(g.paid ?? '')].filter((r) => !pays[1] || r === pays[1][0]).length
 		return pays[2] ? Math.max(0, Math.min(n, (g.paid ?? '').length - (g.insts[src] ? (C(g, src).cost ?? 0) : 0))) : n
 	}
+	if (w === 'threat on your suit form upgrade') return massOf(g, p)?.thr ?? 0
 	if (/^acceleration tokens? on the main scheme$/.test(w)) return I(g, g.areas[area].main).ctr
 	if (/^villains? under routed$/.test(w)) return g.areas[area].routed?.length ?? 0
 	if (/^facedown encounter cards? in front of you$/.test(w)) return Object.values(g.insts).filter((x) => x.zone === 'dealt' && x.ctrl === p).length
@@ -1645,11 +1646,18 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		j.step = 4
 		const boost = j.boostTotal ?? 0
 		if (j.mode === 'scheme') {
-			const n = Math.max(0, stat(g, j.enemy, 'sch') + boost + (j.plus ?? 0))
+			let n = Math.max(0, stat(g, j.enemy, 'sch') + boost + (j.plus ?? 0))
 			const at = { area: j.area, player: j.target, src: j.enemy }
 			if (j.removes) log(g, `${removeThreat(g, g.areas[j.area].main, n, at)} threat is removed from the main scheme instead.`, j.target)
 			else {
 				const on = j.onto !== undefined && g.insts[j.onto]?.zone === 'side' ? j.onto : g.areas[j.area].main
+				// Stealth: "Place 1 threat from that activation here instead of on the main scheme"
+				const suit = j.skim !== undefined ? g.insts[j.skim] : undefined
+				if (suit?.zone === 'play' && n > 0 && suit.thr <= 5) {
+					n--
+					addThreat(g, suit, 1, at)
+					log(g, `1 threat goes on ${nameOf(g, suit.uid)} instead.`, j.target)
+				}
 				placeThreat(g, on, n, at)
 				j.dealt = n
 				log(g, `${ename} places ${n} threat on ${on === g.areas[j.area].main ? 'the main scheme' : nameOf(g, on)}.`, j.target)
@@ -1897,7 +1905,7 @@ function stepPlace(g: Game, j: Extract<Job, { k: 'place' }>): boolean {
 		return false
 	}
 	const n = j.less === 'all' ? 0 : Math.max(0, j.n - (j.less ?? 0))
-	if (n < j.n) log(g, `${j.n - n} threat is prevented.`)
+	if (n < j.n - (j.moved ?? 0)) log(g, `${j.n - n - (j.moved ?? 0)} threat is prevented.`)
 	if (n) addThreat(g, i, n, j.ctx)
 	return true
 }
@@ -2015,7 +2023,7 @@ function setStatus(g: Game, uid: number, s: 'stun' | 'conf' | 'tough') {
 	const i = g.insts[uid]
 	if (!i) return
 	if (s !== 'tough' && (kw(g, uid, 'stalwart') || stopped(g, s, uid, s === 'stun' ? "can't be stunned" : "can't be confused"))) return
-	const max = s !== 'tough' && kw(g, uid, 'steady') ? 2 : 1
+	const max = s === 'tough' ? (textOf(i).rules.some((r) => r.k === 'toughs') ? Infinity : 1) : kw(g, uid, 'steady') ? 2 : 1
 	const k = s
 	// "When … would be stunned or confused, discard this card instead"
 	if (s !== 'tough' && i[k] < max && emit(g, statusEv(g, 'statusing', uid))) return
@@ -2044,7 +2052,7 @@ function heal(g: Game, uid: number, n: number | 'all'): number {
 export function hasTrait(g: Game, p: number, trait: string): boolean {
 	const t = trait.toLowerCase()
 	const pl = g.players[p]
-	if (/ mass form$/.test(t)) return inMass(g, p, t.replace(/ mass form$/, ''))
+	if (/ (?:mass|suit) form$/.test(t)) return inMass(g, p, t.replace(/ (?:mass|suit) form$/, ''))
 	return (formCard(g, p).tr ?? '').toLowerCase().replace(/\./g, ' ').split(/\s+/).includes(t) || (pl.gained ?? []).includes(t) || grantedTraits(g, pl.ident).includes(plainTrait(t))
 }
 
@@ -2731,7 +2739,7 @@ function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
 		log(g, `All ${n} damage to ${nameOf(g, t)} is prevented.`, pj.player)
 		n = 0
 	}
-	if (gains.includes('piercing')) dropTough(g, t)
+	if (gains.includes('piercing')) while (x.tough > 0) dropTough(g, t)
 	const left = Math.max(0, stat(g, t, 'hp') - x.dmg)
 	const minion = x.zone === 'engaged'
 	const dealt = damage(g, t, n, ctx)
@@ -2741,7 +2749,10 @@ function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
 	pj.hits = { ...(pj.hits ?? {}), [t]: (pj.hits?.[t] ?? 0) + dealt }
 	pj.over = { ...(pj.over ?? {}), [t]: Math.max(0, dealt - left) }
 	pj.alive = pj.alive.filter((u) => u !== t)
-	if (dead) pj.killed = true
+	if (dead) {
+		pj.killed = true
+		pj.fallen = Math.max(0, x.facedown ? 1 : (face(x).sch ?? 0))
+	}
 	else pj.alive.push(t)
 	if (minion && dead && dealt > left && gains.includes('overkill')) {
 		strike(g, g.areas[pj.area].villain, dealt - left, ctx)
@@ -2860,7 +2871,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 	}
 	if (j.step === 4) {
 		j.step = 5
-		for (const x of j.after) if (!x.if || (x.if === 'hurt' ? j.dealt > 0 : x.if === 'killed' ? j.killed : j.cleared)) pushSteps(g, x.steps, x.ctx)
+		for (const x of j.after) if (!x.if || (x.if === 'hurt' ? j.dealt > 0 : x.if === 'killed' ? j.killed : j.cleared)) pushSteps(g, x.steps, { ...x.ctx, lifted: j.mode === 'thwart' ? j.dealt : undefined, fallen: j.fallen })
 		return false
 	}
 	if (j.basic && a?.zone === 'play' && j.cons !== 'none') {
@@ -3211,12 +3222,13 @@ function canPay(g: Game, p: number, src: number, cost: Cost[], hand = g.players[
 	const x = I(g, src)
 	const on = (c: { hero?: true }) => (c.hero ? heroOf(g, p) : x)
 	const res: ResCost[] = []
+	const suit = massOf(g, p)?.thr
 	for (const c of cost) {
 		if (c.k === 'exhaust') {
 			if (on(c).ex) return false
 			taken.push(on(c).uid)
 		} else if (c.k === 'counter' && on(c).ctr < c.n) return false
-		else if (c.k === 'drain' && !on(c)[c.of]) return false
+		else if (c.k === 'drain' && !(c.suit ? suit : on(c)[c.of])) return false
 		else if (c.k === 'deck' && !g.players[p].deck.length) return false
 		else if (c.k === 'hurt' && heroOf(g, p).tough) return false
 		else if (c.k === 'if' && costIf(g, p, src, c.text) === false) return false
@@ -3408,7 +3420,7 @@ function stepCost(g: Game, j: Extract<Job, { k: 'steps' }>, c: Cost, next: () =>
 			return swap([{ k: 'dmg', n, to: 'hero' }])
 		}
 		case 'drain': {
-			const x = c.hero ? heroOf(g, p) : I(g, src)
+			const x = c.hero ? heroOf(g, p) : ((c.suit && massOf(g, p)) || I(g, src))
 			const max = Math.min(c.max ?? x[c.of], x[c.of])
 			const n = c.all ? max : askN(max, c.of === 'thr' ? 'how much threat do you remove?' : 'how many counters do you remove?')
 			if (n === null) return false
@@ -3718,6 +3730,10 @@ function fixedTargets(g: Game, who: Who, ctx: Ctx): number[] | null {
 			return [ctx.src]
 		case 'hero':
 			return [g.players[p].ident]
+		case 'suit':
+			return [massOf(g, p)?.uid].filter((u) => u !== undefined)
+		case 'villainAndMine':
+			return [ar.villain, ...engaged(g, p).map((m) => m.uid)]
 		case 'eachUpgrade':
 			return Object.values(g.insts).filter((x) => x.zone === 'play' && x.ctrl === p && face(x).t === 'upgrade').map((x) => x.uid)
 		case 'eachHero':
@@ -3842,12 +3858,15 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (t.length) log(g, `${srcName}: removes ${n + more} threat from ${t.map((u) => (g.insts[u] ? nameOf(g, u) : 'a scheme')).join(', ')}.`, p)
 			if (t.length === 1 && ['scheme', 'side'].includes(s.from)) ctx.that = t[0]
 			ctx.did = any > 0
+			ctx.lifted = any
 			return next()
 		}
 		case 'threat': {
 			const t = refs(s.on)
 			if (!t) return false
-			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
+			const own = typeof s.n === 'object' && 'expr' in s.n ? ({ lifted: ctx.lifted ?? 0, fallen: ctx.fallen ?? 0 } as Record<string, number>)[s.n.expr] : undefined
+			const n = own ?? nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
+			if (s.on === 'suit' && t.length) log(g, `${srcName}: ${n} threat on ${nameOf(g, t[0])}.`, p)
 			for (const u of t) placeThreat(g, u, n, ctx)
 			ctx.did = t.length > 0
 			return next()
@@ -3914,7 +3933,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'resource': {
 			const from = s.on ? table(g, area).find((x) => x.ctrl === p && isWhat(g, x.uid, s.on!)) : undefined
-			const r = s.r + (from ? printedRes(g, from.uid) : '')
+			const r = s.r.repeat(s.n === undefined ? 1 : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)) + (from ? printedRes(g, from.uid) : '')
 			g.players[p].pool += r
 			log(g, `${srcName}: +${r.length} resource.`, p)
 			return next()
@@ -5518,6 +5537,27 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			}
 			return next()
 		}
+		case 'skim': {
+			const aj = attackJob(g)
+			if (aj) aj.skim = src
+			return next()
+		}
+		case 'divert': {
+			const pl = [...g.jobs].reverse().find((x): x is Extract<Job, { k: 'place' }> => x.k === 'place')
+			const suit = massOf(g, p)
+			const n = pl && suit && pl.less !== 'all' ? Math.min(s.n, pl.n - (pl.less ?? 0)) : 0
+			if (pl && suit && n > 0) {
+				pl.moved = (pl.moved ?? 0) + n
+				pl.less = ((pl.less as number | undefined) ?? 0) + n
+				addThreat(g, suit, n, ctx)
+				log(g, `${srcName}: ${n} threat goes on ${nameOf(g, suit.uid)} instead.`, p)
+			}
+			return next()
+		}
+		case 'ifSuit':
+			j.i++
+			pushSteps(g, massOf(g, p)?.thr ? s.yes : s.no, ctx)
+			return false
 		case 'schemeRemoves': {
 			const aj = attackJob(g)
 			if (aj) aj.removes = true
@@ -5900,7 +5940,7 @@ function playedAbility(pr: Pick<Parsed, 'abilities'>, g: Game, p: number): Abili
 	const idle = (a: Ability) => a.steps[0]?.k === 'ifTrait' && !a.steps[0].no.length && a.steps.length === 1 && !hasTrait(g, p, a.steps[0].trait)
 	return (all.length > 1 ? all.find((a) => !idle(a)) : undefined) ?? all[0] ?? pr.abilities[0]
 }
-/** Your mass form upgrade (Vision, Shadowcat), in alter-ego form too; also while its text box is blank. */
+/** Your mass / suit form upgrade (Vision, Shadowcat, Nick Fury), in alter-ego form too; also while its text box is blank. */
 const massOf = (g: Game, p: number): Inst | undefined => Object.values(g.insts).find((x) => x.zone === 'play' && x.ctrl === p && !x.facedown && isMass(card(x.code)))
 const massName = (g: Game, p: number) => {
 	const x = massOf(g, p)
@@ -5912,14 +5952,15 @@ function turnMass(g: Game, p: number, to?: string, by?: number): boolean {
 	const x = massOf(g, p)
 	const other = x && (card(x.code).back ? card(card(x.code).back!) : CARDS.find((c) => c.back === x.code))
 	if (!x || !other || (to && other.n.toLowerCase() !== to)) return false
-	const no = banned(g, 'mass', g.players[p].ident)
+	const kind = /^suit/i.test(card(x.code).x ?? '') ? 'suit' : 'mass'
+	const no = kind === 'mass' ? banned(g, 'mass', g.players[p].ident) : undefined
 	if (no && no.uid !== by) {
-		log(g, `${g.players[p].name} can't change mass form (${face(no).n}).`, p)
+		log(g, `${g.players[p].name} can't change ${kind} form (${face(no).n}).`, p)
 		return false
 	}
 	x.code = other.c
 	x.used = undefined
-	log(g, `${heroName(g, p)} changes to ${other.n} mass form.`, p)
+	log(g, `${heroName(g, p)} changes to ${other.n} ${kind} form.`, p)
 	const ev = { area: g.players[p].area, player: p, card: g.players[p].ident, mass: x.uid }
 	emit(g, { on: 'changed', ...ev })
 	emit(g, { on: 'changing', ...ev })

@@ -119,6 +119,8 @@ function one(p: string, names: string[]): Cost[] {
 	if ((m = p.match(/^(?:remove|discard) (\d+|an?) [\w -]*?counters? (?:from (.+)|here)$/i)) && (!m[2] || isThis(m[2]) || isHero(m[2]) || /^(here|it|this)$/i.test(m[2]))) return [{ k: 'counter', n: count(m[1]), ...(m[2] && !isThis(m[2]) && isHero(m[2]) ? onHero : {}) }]
 	if ((m = p.match(/^(?:remove|discard) (up to \d+|any number of|each) ([\w -]*?)(counters?|threat) (?:from )?(.+)$/i)) && (isThis(m[4]) || isHero(m[4]) || /^(here|it|this)$/i.test(m[4])))
 		return [{ k: 'drain', of: /threat/i.test(m[3]) ? 'thr' : 'ctr', ...(/^each/i.test(m[1]) ? { all: true as const } : /\d/.test(m[1]) ? { max: Number(m[1].match(/\d+/)![0]) } : {}), ...(!isThis(m[4]) && isHero(m[4]) ? onHero : {}) }]
+	// Nick Fury
+	if ((m = p.match(/^remove (?:1|up to (\d+)) threat from your suit form upgrade$/i))) return [{ k: 'drain', of: 'thr', max: Number(m[1] ?? 1), suit: true }]
 	// resources
 	if ((m = p.match(/^spend (\d+|an?|one|x|up to \d+)?\s*((?:\[\w+\]\s*)*)(printed )?resources?( of any type| of the same type| of different types)?$/i))) {
 		const r = [...m[2].matchAll(/\[(\w+)\]/g)].map((x) => RES[x[1].toLowerCase()] ?? '').join('')

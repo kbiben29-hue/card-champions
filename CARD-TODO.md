@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**51 of 209 jobs done. 2420 of 4188 cards (58%) need nothing more.**
+**52 of 209 jobs done. 2437 of 4188 cards (58%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (32/71)
+## 2. Heroes (33/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -76,7 +76,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-winter_soldier** ~~Winter Soldier (Bucky Barnes)~~
 - [x] **H-ms_marvel** ~~Ms. Marvel (Kamala Khan)~~
 - [x] **H-she_hulk** ~~She-Hulk (Jennifer Walters)~~
-- [ ] **H-nick_fury** Nick Fury (Nick Fury) · 22
+- [x] **H-nick_fury** ~~Nick Fury (Nick Fury)~~
 - [ ] **H-gambit** Gambit (Remy LeBeau) · 7
 - [ ] **H-rogue** Rogue (Anna Marie) · 10
 - [ ] **H-magneto** Magneto (Erik Lehnsherr) · 10
@@ -96,7 +96,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-shadowcat** ~~Shadowcat (Kitty Pryde)~~
 - [ ] **H-angel** Angel (Warren Worthington III) · 9
 - [ ] **H-elektra** Elektra (Elektra Natchios) · 20
-- [ ] **H-luke_cage** Luke Cage (Luke Cage) · 13
+- [ ] **H-luke_cage** Luke Cage (Luke Cage) · 11
 - [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 19
 - [ ] **H-iron_fist** Iron Fist (Danny Rand) · 16
 - [ ] **H-warlock** Adam Warlock (Adam Warlock) · 7
@@ -226,7 +226,7 @@ By the box they came in.
 - [ ] **M-mts** The Mad Titan's Shadow · 21
 - [ ] **M-hood** The Hood · 30
 - [ ] **M-sm** Sinister Motives · 55
-- [ ] **M-nova** Nova · 5
+- [ ] **M-nova** Nova · 4
 - [ ] **M-ironheart** Ironheart · 4
 - [ ] **M-spiderham** Spider-Ham · 2
 - [ ] **M-spdr** SP//dr · 5

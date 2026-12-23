@@ -178,6 +178,9 @@ export interface Ctx {
 	picks?: number[]
 	/** the last step of a sequence (Wakanda Forever!) */
 	final?: boolean
+	/** threat the last step (or the thwart that is over) removed; printed SCH of the enemy the attack defeated */
+	lifted?: number
+	fallen?: number
 	/** players an enemy attacked because of this card (Hail Hydra!) */
 	attacked?: number[]
 	/** the card that let you play this event ("if you exhausted Wolverine's Claws to play this card") */
@@ -271,6 +274,8 @@ export interface PowerJob {
 	assault?: true
 	cleared?: boolean
 	killed?: boolean
+	/** printed SCH of the enemy it defeated last */
+	fallen?: number
 	cancelled?: boolean
 	/** "Prevent all damage from this attack" (back: in expert mode the attacker takes it) */
 	shut?: true | 'back'
@@ -298,7 +303,7 @@ export type Job =
 	/** an encounter card that some card may still stop from being dealt */
 	| { k: 'dealOne'; player: number; step: number; off?: boolean; /** this card, not the top one */ uid?: number }
 	/** threat that some card may still prevent */
-	| { k: 'place'; uid: number; n: number; ctx: Ctx; step: number; less?: number | 'all' }
+	| { k: 'place'; uid: number; n: number; ctx: Ctx; step: number; less?: number | 'all'; /** of that, put somewhere else */ moved?: number }
 	| { k: 'villainPhase'; area: number; step: number; who?: number; told?: string[] }
 	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; /** the card whose steps wait to know if it really attacked */ by?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[]
 			/** attacks a hero, schemes against an alter-ego: decided when it starts */
@@ -313,6 +318,8 @@ export type Job =
 			perBoost?: number
 			/** its threat goes on this scheme instead of the main scheme */
 			onto?: number
+			/** 1 of its threat goes on this card instead (Stealth) */
+			skim?: number
 			/** boost cards just dealt, not announced yet (foeGiven), and the one announced now */
 			fresh?: number[]
 			given?: number

@@ -1056,7 +1056,7 @@ function Tile({ g, x, size, glow, selected, marked, label, ...rest }: { g: Game;
 				{x.zone === 'main' && (x.mctr ?? 0) > 0 && <span className="badge ctr">● {x.mctr}</span>}
 				{x.stun > 0 && <span className="badge st stun">STUN{x.stun > 1 ? ` ×${x.stun}` : ''}</span>}
 				{x.conf > 0 && <span className="badge st conf">CONF{x.conf > 1 ? ` ×${x.conf}` : ''}</span>}
-				{x.tough > 0 && <span className="badge st tough">TOUGH</span>}
+				{x.tough > 0 && <span className="badge st tough">TOUGH{x.tough > 1 ? ` ×${x.tough}` : ''}</span>}
 				{(pr.keywords.guard || (x.zone === 'engaged' && kw(g, x.uid, 'guard') > 0)) && <span className="badge kw">GUARD</span>}
 				{(pr.keywords.patrol || (x.zone === 'engaged' && kw(g, x.uid, 'patrol') > 0)) && <span className="badge kw">PATROL</span>}
 				{(c.ic?.cri ?? 0) > 0 && <span className="badge kw crisis">CRISIS</span>}
@@ -1379,7 +1379,7 @@ function Viewer({
 		x.ex ? 'exhausted' : '',
 		x.stun ? 'stunned' : '',
 		x.conf ? 'confused' : '',
-		x.tough ? 'tough' : '',
+		x.tough ? (x.tough > 1 ? `tough ×${x.tough}` : 'tough') : '',
 	]
 		.filter(Boolean)
 		.join(' · ')

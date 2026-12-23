@@ -150,6 +150,8 @@ export type Rule =
 	| { k: 'freeScheme' }
 	/** says something the game does anyway */
 	| { k: 'fine' }
+	/** any number of tough status cards */
+	| { k: 'toughs' }
 	/** "You take the first turn during the player phase" (Field Commander) */
 	| { k: 'firstTurn' }
 	/** this hero's own upgrades stay on minions at the end of the round */
@@ -192,7 +194,7 @@ export function readCond(text: string): Cond | null {
 	if ((m = t.match(/^(you control|any player controls) an? (.+)$/))) return { k: 'control', what: m[2].replace(/\./g, ''), n: 1, ...(m[1] === 'you control' ? {} : { anyone: true as const }) }
 	if (/^there is a side scheme in the victory display$/.test(t)) return { k: 'schemeWon' }
 	if (/^this card is in the victory display$/.test(t)) return { k: 'selfWon' }
-	if ((m = t.match(/^(?:vision is|you are) in (dense|intangible|phased|solid) mass form$/))) return { k: 'mass', is: m[1] }
+	if ((m = t.match(/^(?:vision is|you are) in (dense|intangible|phased|solid|assault|stealth) (?:mass|suit) form$/))) return { k: 'mass', is: m[1] }
 	if ((m = t.match(/^an? (\w+) environment is in play$/))) return { k: 'traitEnv', trait: m[1] }
 	if ((m = t.match(/^you are the (.+) player$/))) return { k: 'player', names: m[1].split(/ or /) }
 	if ((m = t.match(new RegExp(`^${PRONOUN} has (\\d+) or more remaining hit points$`)))) return { k: 'left', n: Number(m[1]) }
@@ -665,7 +667,8 @@ export function readConstant(sentence: string, c: CardData, known: (name: string
 		if (bans) return { ...out, rules: bans }
 	}
 	if (/^events attached to this card may be played as if they were in your hand\.?$/i.test(s)) return { ...out, rules: [{ k: 'fine' }] } // asIfInHand() in engine.ts
-	if (/^mass form\.?$/i.test(s)) return { ...out, rules: [{ k: 'fine' }] } // massOf() in engine.ts
+	if (/ can have any number of tough status cards\.?$/i.test(s)) return { ...out, rules: [{ k: 'toughs' }] } // setStatus() in engine.ts
+	if (/^(?:mass|suit) form\.?$/i.test(s)) return { ...out, rules: [{ k: 'fine' }] } // massOf() in engine.ts
 	const sick = s.match(/^while (.+?) is (engaged with you|attached to your identity), you are (confused|stunned)\.?$/i)
 	if (sick && (known(low(sick[1])) || low(sick[1]) === 'this card')) return { ...out, rules: [{ k: 'afflict', s: /^c/i.test(sick[3]) ? 'conf' : 'stun', ...(/^e/i.test(sick[2]) ? { if: [{ k: 'engaged' as const }] } : {}) }] }
 	// "While …, " / "If …, " in front

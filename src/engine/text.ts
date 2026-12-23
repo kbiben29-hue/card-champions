@@ -15,6 +15,8 @@ export type Who =
 	| 'eachEnemy'
 	| 'eachMinion'
 	| 'myMinions' // each minion engaged with you
+	| 'villainAndMine' // the villain and each minion engaged with you: one step, so extra damage goes to each
+	| 'suit' // your suit form upgrade (Nick Fury)
 	| 'scheme'
 	| 'main'
 	| 'side'
@@ -55,7 +57,7 @@ export type Step =
 	| { k: 'surgeIfNot'; by?: 'milled' }
 	| { k: 'activate'; mode: 'attack' | 'scheme' | 'activate'; minions?: boolean }
 	/** on: plus whatever is printed on this card of yours (Storm's Crown) */
-	| { k: 'resource'; r: string; on?: string }
+	| { k: 'resource'; r: string; on?: string; n?: Num }
 	| { k: 'discardRandom'; n: number; each?: boolean }
 	| { k: 'discardControl'; kinds: string[] }
 	| { k: 'nemesis' }
@@ -150,6 +152,11 @@ export type Step =
 	| { k: 'exhaustKind'; trait: string; kind: string }
 	/** this card's own text box is blank until the end of the phase */
 	| { k: 'hushSelf' }
+	/** 1 threat of the scheme going on lands on this card if it has 5 or less (Stealth); up to n of the threat about to be placed goes on your suit form upgrade */
+	| { k: 'skim' }
+	| { k: 'divert'; n: number }
+	/** is there threat on your suit form upgrade? */
+	| { k: 'ifSuit'; yes: Step[]; no: Step[] }
 	| { k: 'shuffleIn' }
 	| { k: 'attachSelf'; who: Who }
 	/** this card goes on an ally, who then changes sides (Beguiled); that: the ally just discarded from the deck */
@@ -349,7 +356,7 @@ export type Cost =
 	/** discard up to `max` from your deck; take up to `max` damage; remove counters / threat from here */
 	| { k: 'deck'; max: number }
 	| { k: 'hurt'; max?: number }
-	| { k: 'drain'; of: 'ctr' | 'thr'; max?: number; all?: true; hero?: true }
+	| { k: 'drain'; of: 'ctr' | 'thr'; max?: number; all?: true; hero?: true; /** from your suit form upgrade */ suit?: true }
 	| { k: 'if'; text: string }
 	| { k: 'or'; options: { label: string; cost: Cost[] }[] }
 	/** paid by doing something an effect could also do ("take 1 damage", "choose an enemy") */
@@ -481,6 +488,9 @@ export function whoOf(s: string, names: string[]): Who | null {
 	if (/^(the villain|each villain)$/.test(s)) return 'villain'
 	if (/^each enemy$/.test(s)) return 'eachEnemy'
 	if (/^each minion engaged with (you|that player)$/.test(s)) return 'myMinions'
+	if (/^the villain and each minion engaged with (you|that player)$/.test(s)) return 'villainAndMine'
+	if (/^your suit form upgrade$/.test(s)) return 'suit'
+	if (/^the engaged player's identity$/.test(s)) return 'hero'
 	if (/^each minion$/.test(s)) return 'eachMinion'
 	if (/^(a scheme|1 scheme|any scheme)$/.test(s)) return 'scheme'
 	if (/^the main scheme$/.test(s)) return 'main'
@@ -636,7 +646,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	}
 	// Vision, Shadowcat: the mass form upgrade
 	if (/^(?:change mass form by flipping|flip) your mass form upgrade(?: over)?$/i.test(s)) return [{ k: 'mass' }]
-	if ((m = s.match(/^(?:change|flip your mass form upgrade) to (dense|intangible|solid|phased)(?: mass form)?$/i))) return [{ k: 'mass', to: m[1].toLowerCase() }]
+	if ((m = s.match(/^(?:change|flip your mass form upgrade) to (dense|intangible|solid|phased|assault|stealth)(?: (?:mass|suit) form)?$/i))) return [{ k: 'mass', to: m[1].toLowerCase() }]
 	if ((m = s.match(/^(you may )?(?:choose|discard) an attachment((?: on| from) (?:that|the attacking) enemy)? with the text ["“](hero \w+)["”] or ["“](hero \w+)["”]( from that enemy)?(?: and discard (?:that attachment|it))?$/i)))
 		return [{ k: 'pry', on: m[2] || m[5] ? 'that' : 'any', has: [m[3].toLowerCase(), m[4].toLowerCase()], ...(m[1] ? { may: true as const } : {}) }]
 	if (/^stun the attacking enemy after that attack resolves$/i.test(s)) return [{ k: 'atEnd', steps: [{ k: 'status', s: 'stun', who: 'that' }] }]
@@ -1118,7 +1128,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^(each player )?discards? (\d+|a|an) (random )?cards? (?:at random )?from (?:your|their) hand$/i)))
 		return [{ k: 'discardHand', n: /^\d+$/.test(m[2]) ? Number(m[2]) : 1, random: !!m[3] || /at random/i.test(s), each: !!m[1] }]
 	if ((m = s.match(/^deal (\d+) indirect damage to (each player|you|each hero)$/i))) return [{ k: 'dmg', n: Number(m[1]), to: /you/i.test(m[2]) ? 'hero' : 'eachHero' }]
-	if ((m = s.match(/^deal (\d+|X) damage to the villain and each minion engaged with (?:you|that player)$/i))) return [{ k: 'dmg', n: num(m[1]), to: 'villain' }, { k: 'dmg', n: num(m[1]), to: 'myMinions' }]
+	if ((m = s.match(/^deal (\d+|X) damage to the villain and each minion engaged with (?:you|that player)$/i))) return [{ k: 'dmg', n: num(m[1]), to: 'villainAndMine' }]
 	if ((m = s.match(/^(.+?) (?:cannot|can't) take (?:any )?damage (?:this phase|until the end of the phase)$/i))) {
 		const w = whoOf(m[1], names)
 		return w ? [{ k: 'shield' }] : null
@@ -2525,6 +2535,24 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	}
 	const lines: string[] = []
 	const D = (s: Step) => `⟪do ${JSON.stringify(s)}⟫`
+	/** whole effects of single cards, as steps (the printed words stay in Ability.text) */
+	const known1 = (b: string) =>
+		b
+			// Nick Fury: threat on his suit form upgrade
+			.replace(/If this attack defeats an enemy, choose:\n• Place threat on your suit form upgrade equal to that enemy's printed SCH\.\n• Change to Stealth suit form\./, () => `${D({ k: 'powerEnd', if: 'killed', steps: [{ k: 'choose', options: [{ label: "Place threat on your suit form upgrade equal to that enemy's printed SCH", steps: [{ k: 'threat', n: { expr: 'fallen' }, on: 'suit' }] }, { label: 'Change to Stealth suit form', steps: [{ k: 'mass', to: 'stealth' }] }] }] })}.`)
+			.replace(/If you are in Stealth suit form, you may place that threat on your suit form upgrade\. Otherwise, you may change to Stealth suit form\./, () => `${D({ k: 'ifTrait', trait: 'stealth suit form', yes: [{ k: 'ifDid', steps: [{ k: 'choose', options: [{ label: 'Place that threat on your suit form upgrade', steps: [{ k: 'threat', n: { expr: 'lifted' }, on: 'suit' }] }, { label: 'No', steps: [] }] }] }], no: [{ k: 'choose', options: [{ label: 'Change to Stealth suit form', steps: [{ k: 'mass', to: 'stealth' }] }, { label: 'No', steps: [] }] }] })}.`)
+			.replace(/place the removed threat on your suit form upgrade\./, () => `${D({ k: 'powerEnd', steps: [{ k: 'threat', n: { expr: 'lifted' }, on: 'suit' }] })}.`)
+			.replace(/this attack deals 1 additional damage for each threat removed this way\./, (w) => (c.st === 'nick_fury' ? `${D({ k: 'powerPlus', n: { mul: 1, count: 'thing paid' } })}.` : w))
+			.replace(/generate a \[mental\] resource for each threat you removed this way\./, () => `${D({ k: 'resource', r: 'm', n: { mul: 1, count: 'thing paid' } })}.`)
+			.replace(/Place 1 threat from that activation here instead of on the main scheme if there is 5 or less threat on this card\./, () => `${D({ k: 'skim' })}.`)
+			.replace(/place up to (\d+) of that threat on your suit form upgrade instead\./, (_w, n) => `${D({ k: 'divert', n: Number(n) })}.`)
+			.replace(/move 1 threat from a scheme to your suit form upgrade\./, () => `${D({ k: 'thwart', n: 1, from: 'scheme' })}. ${D({ k: 'ifDid', steps: [{ k: 'threat', n: 1, on: 'suit' }] })}.`)
+			.replace(/If there is no threat on your suit form upgrade, this card gains surge\. Otherwise, choose to either take 1 damage for each .+? In either case, discard this card\./, () => `${D({ k: 'ifSuit', no: [{ k: 'surge' }], yes: [{ k: 'choose', options: [{ label: 'Take 1 damage for each threat on your suit form upgrade', steps: [{ k: 'dmg', n: { mul: 1, count: 'threat on your suit form upgrade' }, to: 'hero' }] }, { label: 'Remove each threat from your suit form upgrade', steps: [{ k: 'allBut', n: 0, on: 'suit' }] }] }] })}. ${D({ k: 'discardSelf' })}.`)
+			.replace(/If ([A-Z][\w ]+) is not in play, find (?:him|her|it) and put (?:him|her|it) into play engaged with the ([A-Z][\w ]+) player\./, (_w, x: string, y: string) => `${D({ k: 'ifInPlay', name: x.toLowerCase(), not: true, steps: [{ k: 'asPlayer', name: y.toLowerCase(), steps: [{ k: 'encSearch', what: x, then: 'engage', discard: true }] }] })}.`)
+			// Blizzard
+			.replace(/Choose a non-ELITE minion → until the end of the round, treat that minion's text box as if it were blank .*$/m, `${D({ k: 'blankMinion' })}.`)
+			// Lost Visor
+			.replace(/→ add [^.]+? to your hand and remove ([^.]+?) from the game\./, (_w, x: string) => `→ ${D({ k: 'unstash' })}. Remove ${x} from the game.`)
 	// "Surge.<b>When Revealed</b>: …" — a new ability starts at a bold timing word, even on the same line
 	const raw = (c.x ?? '')
 		.replace(/^([^<\n—]{2,40}?)\s*—\s*(<b>Special<\/b>)\s*:/gm, '<i>$1</i> — $2:')
@@ -2541,10 +2569,6 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		.replace(/^(?:\[star\] )?(When [^,.:\n]+ schemes, place that threat on [^,.\n]+, if able\.)/gm, '<b>Forced Interrupt</b>: $1')
 		// Burning Hunger: "Then, …" belongs to the condition before it
 		.replace(/(If you have the \S+ trait, [^.\n]+)\. Then, (?=[a-z])/g, '$1; ')
-		// Blizzard
-		.replace(/Choose a non-\[\[ELITE\]\] minion → until the end of the round, treat that minion's text box as if it were blank .*$/m, `${D({ k: 'blankMinion' })}.`)
-		// Lost Visor
-		.replace(/→ add [^.]+? to your hand and remove ([^.]+?) from the game\./, (_w, x: string) => `→ ${D({ k: 'unstash' })}. Remove ${x} from the game.`)
 		.replace("Hydra's Hunter's", "Hydra Hunter's")
 		.replace(/\bWolfbane\b/g, 'Wolfsbane')
 		.replace(/\.<i>(?!\()[^<(]*\)<\/i>/g, '.') // a reminder that lost its first bracket
@@ -2624,7 +2648,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		const tm = head && TIMING.find(([re]) => re.test(head[1].trim()))
 		if (head && tm) {
 			const [, label, tag, rest] = head
-			let body = rest.trim()
+			let body = known1(rest.trim())
 			const timing = tm[1]
 			const ab: Ability = { timing, form: tm[2], tag: tag?.trim(), cost: [], steps: [], text: (star ? '★ ' : '') + line.replace(/⟦(.+?)⟧\s*/, '') }
 			if (abName) ab.name = abName
@@ -2684,7 +2708,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 				// Phoenix Force: "…, RESTRAINED side faceup. Place 4 power counters on it."
 				body = body.replace(/^put your (.+?) upgrade into play, \S+ side faceup\. place (\d+) [\w ]*?counters on it\.?$/i, (_w, x: string, n: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase(), ctr: Number(n) })}⟫`)
 			// "Put your mass form upgrade into play, Intangible side faceup."
-			if (timing === 'setup' && ident) body = body.replace(/^put your mass form upgrade into play, (\w+) side faceup\.?$/i, (_w, x: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase() })}⟫`)
+			if (timing === 'setup' && ident) body = body.replace(/^put your (?:mass|suit) form upgrade into play, (\w+) side faceup\.?$/i, (_w, x: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase() })}⟫`)
 			if (timing === 'setup' && ident) body = body.replace(/^put (?:your |the )?([^,.]+?)(?: (?:upgrade|support))? into play\.?$/i, (_w, x: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase() })}⟫`)
 			// "Forced Response: After your turn ends, if this card is in your hand, …"
 			if (ab.trigger && /^if this card is in your hand, /i.test(body)) {

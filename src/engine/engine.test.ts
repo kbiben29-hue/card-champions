@@ -4058,3 +4058,134 @@ test('George Stacy: an event attached to him can be played as if in hand, three 
 	const a = settle(playIt(g, f.ids[0], f.v))
 	assert.deepEqual([a.insts[f.ids[0]].zone, a.insts[f.v].dmg > 0], ['discard', true])
 })
+
+/** Nick Fury in this suit, with this much threat on it */
+function fury(suit: 'assault' | 'stealth', thr = 0, hand: string[] = [], play: string[] = []) {
+	const f = fight('nick_fury', hand, play)
+	const s = Object.values(f.g.insts).find((x) => /^50035/.test(x.code))!
+	assert.deepEqual([s.zone, s.code], ['play', '50035a']) // Suit Up: he starts in Assault
+	if (suit === 'stealth') s.code = '50035b'
+	s.thr = thr
+	return { ...f, s: s.uid }
+}
+const FUEL = ['01088', '01089', '01090', '01088', '01089', '01090']
+
+test('Nick Fury: attacking breaks cover, and Assault turns threat into damage', () => {
+	const f = fury('stealth', 5)
+	let a = apply(f.g, { t: 'basic', player: 0, power: 'attack', target: f.v })
+	assert.equal(a.insts[f.s].code, '50035a')
+	assert.ok(atWindow(a))
+	a = useCard(a, 'Assault')
+	a = settle(answer(a, 2)) // 3 threat
+	assert.deepEqual([a.insts[f.s].thr, a.insts[f.v].dmg], [2, 2 + 3])
+	// Spray Fire: the extra damage goes to every enemy it hits
+	const e = fury('assault', 1, ['50039', ...FUEL])
+	const m = put(e.g, '50060', 'engaged', -1)
+	let b = playIt(e.g, e.ids[0])
+	while (!atWindow(b)) b = answer(b, 0)
+	b = settle(useCard(b, 'Assault'))
+	assert.deepEqual([b.insts[e.v].dmg, b.insts[m].dmg, b.insts[e.s].thr], [4, 4, 0])
+})
+
+test('Nick Fury: in Stealth enemies scheme instead and leave 1 threat on the suit, up to 6', () => {
+	for (const [had, takes] of [[5, 1], [6, 0]]) {
+		const f = fury('stealth', had)
+		const before = f.g.insts[f.main].thr
+		const a = settle(strike(f.g))
+		const total = stat(f.g, f.v, 'sch')
+		assert.equal(a.insts[f.me].dmg, 0)
+		assert.deepEqual([a.insts[f.s].thr, a.insts[f.main].thr - before], [had + takes, total - takes])
+	}
+	const f = fury('assault', 0)
+	assert.ok(settle(strike(f.g)).insts[f.me].dmg > 0)
+})
+
+test('Nick Fury: threat gathered by thwarts, Maria Hill, Covert Surveillance, Eyepatch Camera and Secret Agent', () => {
+	const f = fury('assault', 0, ['50038', ...FUEL], ['50036', '50046'])
+	f.g.insts[f.main].thr = 6
+	const a = settle(apply(f.g, { t: 'basic', player: 0, power: 'thwart', target: f.main }))
+	assert.deepEqual([a.insts[f.s].thr, a.insts[f.main].thr], [1, 4])
+	const maria = f.ids[f.ids.length - 2]
+	const b = settle(apply(f.g, { t: 'ally', player: 0, uid: maria, power: 'thwart', target: f.main }))
+	assert.deepEqual([b.insts[f.s].thr, b.insts[f.main].thr], [2, 4])
+	// Covert Surveillance: Stealth from Assault, or the threat when already there
+	let c = playIt(f.g, f.ids[0], f.main)
+	while (c.queue[0]?.kind === 'target') c = answer(c, f.main)
+	assert.deepEqual(optionsOf(c), ['Change to Stealth suit form', 'No'])
+	c = answer(c, 0)
+	assert.deepEqual([c.insts[f.s].code, c.insts[f.s].thr], ['50035b', 0])
+	f.g.insts[f.s].code = '50035b'
+	let d = playIt(f.g, f.ids[0], f.main)
+	while (d.queue[0]?.kind === 'target') d = answer(d, f.main)
+	d = answer(d, 0)
+	assert.deepEqual([d.insts[f.s].code, d.insts[f.s].thr, d.insts[f.main].thr], ['50035b', 2, 4])
+
+	const e = fury('assault', 0, [], ['50043', '50046'])
+	const had = (e.g.insts[e.main].thr = 2)
+	let x = resolveSteps(e.g, [{ k: 'threat', n: 4, on: 'main' }], { area: 0, player: 0, src: e.v })
+	assert.ok(atWindow(x))
+	x = settle(useCard(x, 'Eyepatch'))
+	// 3 of the 4 go on the suit; then Secret Agent moves 1 more
+	assert.deepEqual([x.insts[e.s].thr, x.insts[e.main].thr, x.insts[e.ids[0]].zone], [4, had, 'discard'])
+})
+
+test("Nick Fury: spending the suit's threat: Watch, Flying Car, Intelligence Analysis; Concentrated Fire and Infiltrate", () => {
+	const f = fury('assault', 3, ['50037', ...FUEL], ['50040', '50044', '50045'])
+	const [car, watch] = f.ids.slice(-3)
+	let a = useAct(f.g, watch, /mental/i)
+	a = settle(answer(a, 1))
+	assert.deepEqual([a.players[0].pool, a.insts[f.s].thr, a.insts[watch].ex], ['mm', 1, true])
+	f.g.insts[f.me].ex = true
+	a = settle(useAct(f.g, car, /ready/i))
+	assert.deepEqual([a.insts[f.me].ex, a.insts[f.s].thr], [false, 2])
+	const dry = structuredClone(f.g)
+	dry.insts[f.s].thr = 0
+	assert.ok(!actionsFor(dry, 0, car).some((o) => !o.why))
+	let r = reveal(f.g, '01186').g
+	assert.ok(atWindow(r))
+	r = settle(useCard(r, 'Intelligence'))
+	assert.deepEqual([r.insts[f.s].thr, r.insts[f.main].thr], [2, f.g.insts[f.main].thr])
+
+	f.g.insts[f.s].thr = 0
+	const m = put(f.g, '50062', 'engaged', -1)
+	f.g.insts[m].code = '50060' // SCH 2
+	f.g.insts[m].dmg = 3
+	let c = playIt(f.g, f.ids[0], m)
+	while (c.queue[0]?.kind === 'target') c = answer(c, m)
+	assert.match(String(optionsOf(c)[0]), /printed SCH/)
+	assert.equal(settle(answer(c, 0)).insts[f.s].thr, 2)
+	assert.equal(settle(answer(c, 1)).insts[f.s].code, '50035b')
+
+	const home = structuredClone(f.g)
+	home.players[0].form = 'alter'
+	home.insts[f.me].code = home.players[0].alter
+	assert.equal(settle(useAct(home, f.me, /stealth/i)).insts[f.s].code, '50035b')
+})
+
+test("Nick Fury's obligation and nemesis: Discovered, Orion's many tough cards, Acquire Infinity Formula, Leviathan Soldier", () => {
+	const f = fury('stealth', 2)
+	const top = f.g.areas[0].encDeck[0]
+	const a = reveal(f.g, '50059').g
+	assert.equal(a.insts[f.s].code, '50035a')
+	const hurt = settle(answer(a, 0))
+	assert.deepEqual([hurt.insts[f.me].dmg, hurt.insts[f.s].thr, hurt.insts[top].zone], [2, 2, 'encDeck'])
+	const lost = settle(answer(a, 1))
+	assert.deepEqual([lost.insts[f.me].dmg, lost.insts[f.s].thr], [0, 0])
+	f.g.insts[f.s].thr = 0
+	assert.notEqual(settle(reveal(f.g, '50059').g).insts[top].zone, 'encDeck')
+
+	const side = put(f.g, '50061', 'side', -1)
+	f.g.insts[side].thr = 5
+	const deal = (g: Game) => settle(resolveSteps(g, [{ k: 'dmg', n: 1, to: 'hero' }], { area: 0, player: 0, src: f.v }))
+	const b = deal(f.g)
+	const orion = Object.values(b.insts).find((x) => x.code === '50060')!
+	assert.deepEqual([orion.zone, orion.tough], ['engaged', 1])
+	const c = deal(deal(b))
+	assert.equal(c.insts[orion.uid].tough, 3)
+	// piercing takes them all
+	const p = settle(resolveSteps(c, [{ k: 'dmg', n: 1, to: 'that', sure: true }], { area: 0, player: 0, src: f.me, that: orion.uid }))
+	assert.deepEqual([p.insts[orion.uid].dmg, p.insts[orion.uid].tough], [1, 4])
+
+	const s = put(f.g, '50062', 'engaged', -1)
+	assert.equal(settle(act(f.g, s, 'scheme')).insts[f.me].dmg, 1)
+})
