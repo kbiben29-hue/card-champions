@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**45 of 209 jobs done. 2370 of 4187 cards (57%) need nothing more.**
+**47 of 209 jobs done. 2395 of 4188 cards (57%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (26/71)
+## 2. Heroes (28/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -71,7 +71,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-phoenix** ~~Phoenix (Jean Grey)~~
 - [x] **H-ant** ~~Ant-Man (Scott Lang)~~
 - [x] **H-daredevil** ~~Daredevil (Matt Murdock)~~
-- [ ] **H-vision** Vision (Vision) · 9
+- [x] **H-vision** ~~Vision (Vision)~~
 - [ ] **H-falcon** Falcon (Sam Wilson) · 15
 - [ ] **H-winter_soldier** Winter Soldier (Bucky Barnes) · 3
 - [ ] **H-ms_marvel** Ms. Marvel (Kamala Khan) · 9
@@ -93,7 +93,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-psylocke** Psylocke (Betsy Braddock) · 18
 - [ ] **H-jubilee** Jubilee (Jubilation Lee) · 4
 - [ ] **H-x23** X-23 (Laura Kinney) · 13
-- [ ] **H-shadowcat** Shadowcat (Kitty Pryde) · 13
+- [x] **H-shadowcat** ~~Shadowcat (Kitty Pryde)~~
 - [ ] **H-angel** Angel (Warren Worthington III) · 9
 - [ ] **H-elektra** Elektra (Elektra Natchios) · 20
 - [ ] **H-luke_cage** Luke Cage (Luke Cage) · 13
@@ -125,7 +125,7 @@ The cards any hero can put in a deck.
 - [ ] **A-aggression-a-c** Aggression A-C · 15
 - [ ] **A-aggression-d-h** Aggression D-H · 10
 - [ ] **A-aggression-i-p** Aggression I-P · 9
-- [ ] **A-aggression-q-s** Aggression Q-S · 5
+- [ ] **A-aggression-q-s** Aggression Q-S · 4
 - [ ] **A-aggression-t-z** Aggression T-Z · 7
 - [ ] **A-justice-a-c** Justice A-C · 11
 - [ ] **A-justice-d-h** Justice D-H · 18
@@ -138,7 +138,7 @@ The cards any hero can put in a deck.
 - [ ] **A-leadership-q-s** Leadership Q-S · 20
 - [ ] **A-leadership-t-z** Leadership T-Z · 13
 - [ ] **A-protection-a-c** Protection A-C · 5
-- [ ] **A-protection-d-h** Protection D-H · 5
+- [ ] **A-protection-d-h** Protection D-H · 4
 - [ ] **A-protection-i-p** Protection I-P · 26
 - [ ] **A-protection-q-s** Protection Q-S · 9
 - [ ] **A-protection-t-z** Protection T-Z · 6
@@ -211,7 +211,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-captain_america_leader** Captain America (Resistance) (Civil War) · 9
 - [ ] **S-spider_woman_leader** Spider-Woman (Resistance) (Civil War) · 11
 - [ ] **S-she_hulk_leader** She-Hulk (Registration) (Synthezoid Smackdown) · 6
-- [ ] **S-vision_leader** Vision (Resistance) (Synthezoid Smackdown) · 22
+- [ ] **S-vision_leader** Vision (Resistance) (Synthezoid Smackdown) · 20
 
 ## 5. Modular sets and everything else (0/36)
 

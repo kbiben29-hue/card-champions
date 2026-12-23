@@ -62,6 +62,10 @@ export type Step =
 	| { k: 'bonus'; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number; who: Who; fight?: true; /** only while it attacks you */ vsMe?: true }
 	| { k: 'noDamage'; steps: Step[] }
 	| { k: 'flipSelf' }
+	/** turn your mass form upgrade over (to: only to this side) */
+	| { k: 'mass'; to?: string }
+	/** discard an attachment whose printed text has one of these abilities ("hero action") from that enemy, or from anything */
+	| { k: 'pry'; on: 'that' | 'any'; has: string[]; may?: true }
 	| { k: 'choose'; options: { label: string; steps: Step[] }[] }
 	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'shuffle' | 'under'; top?: number; may?: boolean; /** up to this many, one after the other */ upTo?: number }
 	| { k: 'deckUntil'; what: string; then?: 'hand' | 'play' }
@@ -602,6 +606,14 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const st = sentence(m[1], names, villainNames)
 		if (st) return [...st, { k: 'surge' }]
 	}
+	// Vision, Shadowcat: the mass form upgrade
+	if (/^(?:change mass form by flipping|flip) your mass form upgrade(?: over)?$/i.test(s)) return [{ k: 'mass' }]
+	if ((m = s.match(/^(?:change|flip your mass form upgrade) to (dense|intangible|solid|phased)(?: mass form)?$/i))) return [{ k: 'mass', to: m[1].toLowerCase() }]
+	if ((m = s.match(/^(you may )?(?:choose|discard) an attachment((?: on| from) (?:that|the attacking) enemy)? with the text ["“](hero \w+)["”] or ["“](hero \w+)["”]( from that enemy)?(?: and discard (?:that attachment|it))?$/i)))
+		return [{ k: 'pry', on: m[2] || m[5] ? 'that' : 'any', has: [m[3].toLowerCase(), m[4].toLowerCase()], ...(m[1] ? { may: true as const } : {}) }]
+	if (/^stun the attacking enemy after that attack resolves$/i.test(s)) return [{ k: 'atEnd', steps: [{ k: 'status', s: 'stun', who: 'that' }] }]
+	if ((m = s.match(/^the player who defeated this scheme searches the encounter deck, discard pile, and set-aside area for a copy of the (.+?) minion and puts it into play engaged with them$/i))) return [{ k: 'encSearch', what: `${m[1]} minion`, then: 'engage', discard: true }]
+	if ((m = s.match(/^search the encounter deck, discard pile, and set-aside area for (.+?) and put it into play$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'encSearch', what: m[1], then: 'play', discard: true }]
 	// Ant-Man, Wasp: two hero forms
 	if ((m = s.match(/^change to your (giant|tiny|other) hero form$/i))) return [{ k: 'flip', to: m[1].toLowerCase() }]
 	if (/^you cannot change form until your next turn ends$/i.test(s)) return [{ k: 'noFlip' }]
@@ -1011,7 +1023,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	// ── Ultron's drones: the top card of a deck, facedown, as a 1/1/1 minion
 	if ((m = s.match(/^(each player|the first player|you|the engaged player|that player) puts? the top (\d+ )?cards? of (?:their|your|the) deck into play facedown, engaged with (?:them|you) as (?:a )?drone minions?$/i)))
 		return [{ k: 'drone', n: m[2] ? Number(m[2]) : 1, each: /each/i.test(m[1]), first: /first/i.test(m[1]) }]
-	if ((m = s.match(/^put the top card of (?:your|the) deck into play facedown, engaged with you as a drone minion$/i))) return [{ k: 'drone', n: 1, each: false }]
+	if ((m = s.match(/^put the top (\d+ )?cards? of (?:your|the) deck into play facedown, engaged with you as (?:a )?drone minions?$/i))) return [{ k: 'drone', n: Number(m[1] ?? 1), each: false }]
 	// ── searches continue in the next sentence: "Put that minion into play engaged with you."
 	if ((m = s.match(/^(put|reveal) (?:that|the chosen) (minion|side scheme|card|attachment|environment)(?: into play)?(?: engaged with (you|the first player))?$/i)))
 		return [{ k: 'thatCard', then: m[1].toLowerCase() === 'reveal' ? 'reveal' : m[3]?.toLowerCase() === 'the first player' ? 'engageFirst' : m[2].toLowerCase() === 'minion' ? 'engage' : 'play' }]
@@ -1572,7 +1584,11 @@ export type CardMoment = 'enters' | 'played' | 'playingAny' | 'engages' | 'revea
 export interface Moment {
 	/** a defeat, or the main scheme losing its last threat */
 	lastThreat?: true
-	on: 'villainPhaseBegins' | 'recovering' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'boosting' | 'boosted' | 'hurting' | 'hurt' | 'statusing' | 'statusOn' | 'toughOff' | 'threatening' | 'threatened' | 'lifted' | 'completing' | CardMoment
+	on: 'villainPhaseBegins' | 'recovering' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'boosting' | 'boosted' | 'hurting' | 'hurt' | 'statusing' | 'statusOn' | 'toughOff' | 'threatening' | 'threatened' | 'lifted' | 'completing' | 'ignored' | CardMoment
+	/** changing mass form: any change, or to this very side */
+	mass?: 'any' | 'this'
+	/** what was ignored on the minion or scheme */
+	past?: ('guard' | 'patrol' | 'cri')[]
 	/** whose moment: yours, this card's own, or any player's (default) */
 	who?: 'you' | 'self' | 'hero' | 'ally'
 	/** changing form: to which one ("this" = the side with the text) */
@@ -1638,6 +1654,8 @@ export interface PowerMoment {
 	instead?: true
 	/** events of this aspect */
 	aspect?: string
+	/** "in Solid mass form": the form it was done in, whatever it is by now */
+	mass?: string
 }
 
 /** A card described in a trigger: "you", "an ally you control", "attached minion", "a Sentinel minion", "Ronan the Accuser". */
@@ -1841,7 +1859,10 @@ const knownExpr = (x: string) => /^(?:twice )?the number of (?:cards|\[(?:energy
 const actOf = (w: string): Act => (/^attack/.test(w) ? 'attack' : /^thwart/.test(w) ? 'thwart' : 'defend')
 /** "After you attack or thwart", "When Groot makes a basic attack", "After Nova uses a basic power", "After you play an Attack event"… */
 function powerMoment(c: CardData, t0: string): Moment | null {
-	const t = t0.replace('sp/dr', 'sp//dr').replace(/ in (solid|phased) mass form$/, '').replace(/ (?:to make|performs?) /, ' makes ').replace(/ makes a basic (thwart|attack) or (?:a )?basic (thwart|attack)(?: action)?$/, ' makes a basic $1 or $2')
+	const form = t0.match(/ in (solid|phased) mass form$/)
+	const q = form && powerMoment(c, t0.slice(0, form.index))
+	if (q?.power) return { ...q, power: { ...q.power, mass: form![1] } }
+	const t = t0.replace('sp/dr', 'sp//dr').replace(/ (?:to make|performs?) /, ' makes ').replace(/ makes a basic (thwart|attack) or (?:a )?basic (thwart|attack)(?: action)?$/, ' makes a basic $1 or $2')
 	let m: RegExpMatchArray | null
 	const when = /^when/.test(t) || /^after you exhaust your hero to /.test(t0)
 	if ((m = t.match(/^when you use your ["“](optic blast)["”] ability$/))) return { on: 'using', power: { acts: ['attack'], actor: { is: 'you' }, ability: m[1] } }
@@ -2117,6 +2138,8 @@ function readMoment(c: CardData, ab: Ability): Moment | null {
 		return { on: m[1] === 'when' ? 'changing' : 'changed', who: 'you', ...(m[2] === 'form' ? {} : { to: m[2] === 'hero form' ? ('hero' as const) : ('alter' as const) }) }
 	if ((m = t.match(/^after an? (?:([\w-]+) )?(player|identity|alter-ego|hero) changes (?:in)?to (hero|alter-ego) form$/))) return { on: 'changed', to: m[3] === 'hero' ? 'hero' : 'alter', ...(m[1] ? { trait: m[1] } : {}) }
 	if ((m = t.match(/^after you change to (giant|tiny) hero form$/))) return { on: 'changed', who: 'you', to: 'hero', now: m[1] }
+	if (/^after you change (?:to this )?mass form$/.test(t)) return { on: 'changed', who: 'you', mass: /this/.test(t) ? 'this' : 'any' }
+	if ((m = t.match(/^after you ignore the (guard or patrol keyword on a minion|crisis icon on a scheme)$/))) return { on: 'ignored', who: 'you', past: /^c/.test(m[1]) ? ['cri'] : ['guard', 'patrol'] }
 	const me = c.n.toLowerCase()
 	if (!ident && (m = t.match(/^after (?:(you) flip|(.+?) flips) to this side$/)) && (m[1] || m[2] === me)) return { on: 'flipped', who: 'self' }
 	// recovering
@@ -2592,6 +2615,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			if (timing === 'setup' && ident)
 				// Phoenix Force: "…, RESTRAINED side faceup. Place 4 power counters on it."
 				body = body.replace(/^put your (.+?) upgrade into play, \S+ side faceup\. place (\d+) [\w ]*?counters on it\.?$/i, (_w, x: string, n: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase(), ctr: Number(n) })}⟫`)
+			// "Put your mass form upgrade into play, Intangible side faceup."
+			if (timing === 'setup' && ident) body = body.replace(/^put your mass form upgrade into play, (\w+) side faceup\.?$/i, (_w, x: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase() })}⟫`)
 			if (timing === 'setup' && ident) body = body.replace(/^put (?:your |the )?([^,.]+?)(?: (?:upgrade|support))? into play\.?$/i, (_w, x: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase() })}⟫`)
 			// "Forced Response: After your turn ends, if this card is in your hand, …"
 			if (ab.trigger && /^if this card is in your hand, /i.test(body)) {
@@ -2700,6 +2725,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		}
 		constant(line)
 	}
+	for (const ab of out.abilities) ab.steps = massSteps(ab.steps)
 	// Wasp Sting: one action for each size, so it is one event that asks what size you are
 	const [x, y] = out.abilities
 	if (c.t === 'event' && out.abilities.length === 2 && x.timing === 'action' && y.timing === 'action' && x.tag === y.tag && !x.cost.length && !y.cost.length && [x, y].every((q) => q.steps.length === 1 && q.steps[0].k === 'ifTrait' && !q.steps[0].no.length)) {
@@ -2709,6 +2735,20 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	}
 	cache.set(c.c, out)
 	return out
+}
+
+/** "If you are in Phased mass form …" and "if you are in: • Solid mass form, …" are never a question: the game knows. */
+function massSteps(steps: Step[]): Step[] {
+	return steps.map((s): Step => {
+		if (s.k === 'choose') {
+			const m = s.options.length === 2 && s.options[0].label.match(/(?:you are|vision is|shadowcat is) in (\w+ mass form)/i)
+			if (m) return { k: 'ifTrait', trait: m[1].toLowerCase(), yes: massSteps(s.options[0].steps), no: massSteps(s.options[1].steps) }
+		}
+		if (s.k === 'branch' && s.rows.every((r) => /^\w+ mass form$/i.test(r.cond)))
+			// one or the other: "Solid: change to Phased" doesn't go on to the Phased line
+			return s.rows.reduceRight<Step>((no, r) => ({ k: 'ifTrait', trait: r.cond.toLowerCase(), yes: massSteps(r.steps), no: no.k === 'noop' ? [] : [no] }), { k: 'noop' })
+		return s
+	})
 }
 
 /** How many steps of a card would be resolved by hand. */

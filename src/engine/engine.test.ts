@@ -1472,11 +1472,11 @@ test('who may play it: traits, cards you control, the victory display', () => {
 	assert.ok(!can(gained, '10030')?.startsWith('play only if'))
 	// S.H.I.E.L.D. Deputy: the dots are no end of a sentence
 	assert.match(can(structuredClone(g), '54033') ?? '', /shield|s\.h\.i\.e\.l\.d/i)
-	// Giant Stomp only while Giant; a form the game can't show yet never blocks a card: Superdense Strike
+	// Giant Stomp only while Giant; Superdense Strike only while Dense (Vision starts Intangible)
 	assert.match(can(fight('ant').g, '12003') ?? '', /giant/)
 	assert.doesNotMatch(can(sized('ant', 'giant').g, '12003') ?? '', /play only if/)
 	assert.match(can(structuredClone(g), '12003') ?? '', /giant/)
-	assert.doesNotMatch(can(fight('vision').g, '26009') ?? '', /play only if/)
+	assert.match(can(fight('vision').g, '26009') ?? '', /dense mass form/)
 	// Mission Planning: a side scheme in the victory display
 	assert.match(can(structuredClone(g), '40017') ?? '', /side scheme/)
 	const won = structuredClone(g)
@@ -3594,4 +3594,210 @@ test("Daredevil's nemesis: Eye on the Target, Bullseye himself, Stolen Sai", () 
 	const atk = stat(f.g, elektra, 'atk')
 	const s = settle(answer(useIt(f.g, sai), 0))
 	assert.deepEqual([s.insts[sai].host, stat(s, elektra, 'atk')], [elektra, atk + 1])
+})
+
+// ───────── Vision, Shadowcat: mass forms ─────────
+const mass = (g: Game) => Object.values(g.insts).find((x) => x.zone === 'play' && /^mass form\./i.test(card(x.code).x ?? ''))!
+const SIDE: Record<string, string> = { intangible: '26002', dense: '26002b', solid: '32031a', phased: '32031b' }
+/** Vision or Shadowcat in hero form and this mass form */
+function dense(form: 'intangible' | 'dense' | 'solid' | 'phased', hand: string[] = [], play: string[] = []) {
+	const f = fight(/^[id]/.test(form) ? 'vision' : 'shadowcat', hand, play)
+	mass(f.g).code = SIDE[form]
+	f.g.insts[f.me].used = undefined
+	return f
+}
+const useAct = (g: Game, uid: number, re: RegExp) => {
+	const o = actionsFor(g, 0, uid).find((x) => re.test(x.label) && !x.why)
+	assert.ok(o, `no ${re} among ${actionsFor(g, 0, uid).map((x) => `${x.label} [${x.why ?? 'ok'}]`).join(' / ')}`)
+	return apply(g, o.intent)
+}
+const playIt = (g: Game, uid: number, target?: number) => apply(g, { t: 'play', player: 0, uid, pay: [], target })
+
+test('Vision: starts Intangible; Dense gives ATK, DEF and REC and a card; once per round', () => {
+	const g0 = ready(game('rhino', ['vision']))
+	assert.equal(mass(g0).code, '26002')
+	assert.equal(g0.players[0].deck.some((u) => /^26002/.test(g0.insts[u].code)), false)
+	assert.equal(g0.players[0].hand.length, 6) // 5 and Intangible
+	const { g, me, v } = dense('intangible')
+	assert.deepEqual([stat(g, me, 'atk'), stat(g, me, 'def'), stat(g, me, 'thw')], [0, 0, 2])
+	assert.deepEqual(attackTargets(g, 0), [])
+	const n = g.players[0].hand.length
+	const a = settle(useAct(g, me, /Density|Change mass form/))
+	assert.equal(mass(a).code, '26002b')
+	assert.equal(a.players[0].hand.length, n + 1)
+	assert.deepEqual([stat(a, me, 'atk'), stat(a, me, 'def')], [2, 2])
+	assert.equal(a.players[0].flippedThisRound, g.players[0].flippedThisRound)
+	assert.ok(actionsFor(a, 0, me).every((x) => !/mass form/i.test(x.label) || x.why))
+	assert.equal(settle(hit(a, v)).insts[v].dmg, 2)
+	const b = structuredClone(a)
+	b.players[0].form = 'alter'
+	b.insts[me].code = b.players[0].alter
+	assert.deepEqual([stat(b, me, 'rec'), handSize(b, 0)], [5, 5])
+	mass(b).code = '26002'
+	assert.deepEqual([stat(b, me, 'rec'), handSize(b, 0)], [3, 6])
+})
+
+test('Vision: Intangible takes 2 less from an attack and cannot defend; Mass Increase stops it all and stuns', () => {
+	const hurt = (form: 'intangible' | 'dense', hand: string[] = []) => {
+		const f = dense(form, hand)
+		f.g.insts[f.me].dmg = 0
+		return f
+	}
+	const swing = (g: Game) => resolveSteps(g, [{ k: 'enemyAttacks', who: 'villain' }], { area: 0, player: 0, src: g.areas[0].villain })
+	const a = swing(hurt('intangible').g)
+	assert.ok(!a.queue.some((q) => q.kind === 'defend' && q.options.includes(a.players[0].ident)))
+	const { g, me, v } = hurt('dense', ['26012', '01088'])
+	let b = swing(g)
+	assert.equal(b.queue[0].kind, 'defend')
+	b = answer(b, me)
+	while (b.queue[0]?.kind !== 'window') b = answer(b)
+	b = settle(answer(b, 0))
+	assert.deepEqual([b.insts[me].dmg, b.insts[v].stun], [0, 1])
+})
+
+test('Vision: Solar Beam does what his form says; the others need their form', () => {
+	const { g, ids, v } = dense('dense', ['26008', '26009', '26010', '26011', ...PAY])
+	assert.deepEqual(ids.slice(1, 4).map((u) => /mass form/.test(playProblem(g, 0, u) ?? '')), [false, true, true])
+	assert.equal(settle(playIt(g, ids[0], v)).insts[v].dmg, 7)
+	const f = dense('intangible', ['26008', '26009', '26010', '26011', ...PAY])
+	f.g.insts[f.main].thr = 6
+	assert.deepEqual(f.ids.slice(1, 4).map((u) => /mass form/.test(playProblem(f.g, 0, u) ?? '')), [true, false, false])
+	const a = settle(playIt(f.g, f.ids[0], f.main))
+	assert.deepEqual([a.insts[f.main].thr, a.insts[f.v].dmg], [1, 0])
+})
+
+test('Just Passing Through gets past a patrol and a crisis icon, other (thwart) events do not', () => {
+	const { g, ids, main } = dense('intangible', ['26010', '26008', ...PAY])
+	g.insts[main].thr = 6
+	put(g, '32058', 'engaged', -1)
+	const a = settle(playIt(g, ids[0], main))
+	assert.equal(a.insts[main].thr, 3)
+	const b = settle(playIt(g, ids[1], main))
+	assert.equal(b.insts[main].thr, 6)
+})
+
+test('Phase Disruption confuses an enemy and discards an attachment with a Hero Action, no other', () => {
+	const { g, ids, v } = dense('intangible', ['26011', ...PAY])
+	const act = CARDS.find((c) => c.t === 'attachment' && /<b>Hero Action/.test(c.x ?? '') && !c.fl?.includes('perm'))!.c
+	const none = CARDS.find((c) => c.t === 'attachment' && c.x && !/Hero (Action|Response)/.test(c.x) && !c.fl?.includes('perm'))!.c
+	const x = put(g, act, 'attached', -1, v)
+	const y = put(g, none, 'attached', -1, v)
+	let a = playIt(g, ids[0])
+	while (a.queue.length) a = answer(a, a.queue[0].kind === 'target' ? v : 0)
+	assert.deepEqual([a.insts[v].conf, a.insts[x].zone === 'attached', a.insts[y].zone], [1, false, 'attached'])
+})
+
+test('Corrupted Programming blanks the mass form text, not the form; Density Control fetches an event', () => {
+	const { g, me } = dense('dense', ['26009', ...PAY])
+	put(g, '26028', 'play', -1)
+	const a = settle(resolveSteps(g, [{ k: 'noop' }], { area: 0, player: 0, src: me }))
+	assert.deepEqual([stat(a, me, 'atk'), hasTrait(a, 0, 'dense mass form'), kw(a, mass(a).uid, 'permanent') > 0], [0, true, true])
+	const f = dense('intangible', [], ['26007'])
+	const gone = put(f.g, '26008', 'hand')
+	f.g.players[0].hand = f.g.players[0].hand.filter((u) => u !== gone)
+	f.g.insts[gone].zone = 'discard'
+	f.g.players[0].discard.push(gone)
+	let b = useAct(f.g, f.me, /mass form/i)
+	assert.equal(b.queue[0]?.kind, 'window')
+	b = answer(b, 0)
+	while (b.queue.length) b = apply(b, autoIntent(b)!)
+	assert.ok(b.players[0].hand.includes(gone))
+})
+
+test('Ultron Unleashed brings Ultron Drones; Relentless Android then makes two', () => {
+	const { g, me } = fight('vision')
+	assert.equal(named(g, 0, 'Ultron Drones').length, 0)
+	const a = settle(resolveSteps(g, parse(card('26030')).abilities[0].steps, { area: 0, player: 0, src: me }))
+	assert.equal(named(a, 0, 'Ultron Drones').length, 1)
+	const drones = (q: Game) => Object.values(q.insts).filter((x) => x.zone === 'engaged' && x.facedown).length
+	assert.equal(drones(a), 1)
+	const b = settle(resolveSteps(a, parse(card('26032')).abilities[0].steps, { area: 0, player: 0, src: me }))
+	assert.equal(drones(b), 3)
+})
+
+test('Shadowcat: Solid may flip after an attack, Phased must; Phased she takes nothing while defending', () => {
+	const g0 = ready(game('rhino', ['shadowcat']))
+	assert.equal(mass(g0).code, '32031a')
+	const s = dense('solid')
+	const a = hit(s.g, s.v)
+	assert.equal(a.queue[0]?.kind, 'window')
+	const yes = settle(answer(a, 0))
+	assert.equal(mass(yes).code, '32031b')
+	assert.equal(mass(settle(answer(a, null))).code, '32031a')
+	const f = dense('phased')
+	const b = settle(hit(f.g, f.v))
+	assert.equal(mass(b).code, '32031a')
+	f.g.insts[f.me].dmg = 0
+	let c = resolveSteps(f.g, [{ k: 'enemyAttacks', who: 'villain' }], { area: 0, player: 0, src: f.v })
+	c = settle(answer(c, f.me))
+	assert.deepEqual([c.insts[f.me].dmg, mass(c).code], [0, '32031a'])
+})
+
+test('Shadowcat: getting past a guard hurts it (Acute Control), past a crisis icon removes threat there', () => {
+	const f = dense('phased', [], ['32034', '32035'])
+	const pawn = put(f.g, '32058', 'engaged', -1)
+	assert.ok(attackTargets(f.g, 0).includes(f.v))
+	let a = hit(f.g, f.v)
+	assert.equal(a.queue[0]?.kind, 'window')
+	a = settle(answer(a, 0))
+	assert.deepEqual([a.insts[pawn].dmg, a.insts[f.v].dmg, mass(a).code], [2, 2, '32031a'])
+	assert.ok(!attackTargets(a, 0).includes(f.v)) // Solid again
+	const crisis = CARDS.find((c) => c.t === 'side_scheme' && c.ic?.cri)!.c
+	const side = put(f.g, crisis, 'side', -1)
+	f.g.insts[side].thr = 5
+	f.g.insts[pawn].zone = 'encDiscard'
+	f.g.insts[f.main].thr = 5
+	let b = apply(f.g, { t: 'basic', player: 0, power: 'thwart', target: f.main })
+	assert.equal(b.queue[0]?.kind, 'window')
+	b = settle(answer(b, 0))
+	assert.deepEqual([b.insts[f.main].thr, b.insts[side].thr], [3, 3])
+})
+
+test('Shadowcat: Airwalk, Quick Shift and Phased Strike follow the form without asking', () => {
+	for (const [form, left] of [['solid', 4], ['phased', 2]] as const) {
+		const f = dense(form, ['32039', ...PAY])
+		f.g.insts[f.main].thr = 6
+		assert.equal(settle(playIt(f.g, f.ids[0], f.main)).insts[f.main].thr, left)
+		const q = dense(form, ['32040'])
+		let a = resolveSteps(q.g, [{ k: 'enemyAttacks', who: 'villain' }], { area: 0, player: 0, src: q.v })
+		while (a.queue[0]?.kind !== 'window') a = answer(a, null)
+		a = answer(a, 0)
+		assert.deepEqual([hasTrait(a, 0, 'phased mass form'), a.players[0].hand.length], [true, form === 'solid' ? 0 : 2])
+	}
+	const act = CARDS.find((c) => c.t === 'attachment' && /<b>Hero Action/.test(c.x ?? '') && !c.fl?.includes('perm'))!.c
+	const p = dense('phased', ['32038', ...PAY])
+	const x = put(p.g, act, 'attached', -1, p.v)
+	const b = playIt(p.g, p.ids[0], p.v)
+	assert.deepEqual((b.queue[0] as { options: string[] }).options.length, 2)
+	assert.notEqual(settle(answer(b, 0)).insts[x].zone, 'attached')
+	assert.equal(settle(answer(b, 1)).insts[x].zone, 'attached')
+})
+
+test('Permanently Phased turns her Phased and keeps her there; White Queen confuses for as long as she is engaged', () => {
+	const f = dense('solid')
+	const o = put(f.g, '32055', 'play', -1)
+	const a = settle(resolveSteps(f.g, parse(card('32055')).abilities[0].steps, { area: 0, player: 0, src: o }))
+	assert.equal(mass(a).code, '32031b')
+	assert.deepEqual(attackTargets(a, 0), [])
+	assert.equal(mass(settle(resolveSteps(a, [{ k: 'mass' }], { area: 0, player: 0, src: f.me }))).code, '32031b')
+	const w = dense('solid')
+	const queen = put(w.g, '32056', 'engaged', -1)
+	w.g.insts[w.main].thr = 5
+	const b = settle(apply(w.g, { t: 'basic', player: 0, power: 'thwart', target: w.main }))
+	const c = settle(resolveSteps(b, [{ k: 'noop' }], { area: 0, player: 0, src: w.me }))
+	assert.equal(c.insts[w.me].conf, 1)
+	discard(c, queen)
+	const d = settle(resolveSteps(c, [{ k: 'noop' }], { area: 0, player: 0, src: w.me }))
+	assert.equal(d.insts[w.me].conf, 0)
+})
+
+test('Vision against Vision: his mass form is about him, not about the villain with his name', () => {
+	const g = settle(apply(ready(game('vision_leader', ['vision'])), { t: 'flip', player: 0 }))
+	const v = g.areas[0].villain
+	assert.equal(card(g.insts[v].code).n, 'Vision')
+	const def = stat(g, v, 'atk')
+	mass(g).code = SIDE.dense
+	assert.equal(stat(g, v, 'atk'), def)
+	const a = hit(g, v)
+	assert.equal(a.insts[v].dmg, 2)
 })

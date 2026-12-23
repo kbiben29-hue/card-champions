@@ -51,10 +51,14 @@ export function face(x: { code: string; as?: Inst['as']; blank?: true }): CardDa
 	return x.as.t === 'minion' ? { ...c, t: 'minion', tr, x: '', sch: c.thw } : { ...c, t: 'ally', tr, x: '', thw: c.sch, ac: 1, tc: 1 }
 }
 const NO_TEXT: Parsed = { keywords: {}, mods: [], rules: [], abilities: [], notes: [], grants: [] }
+/** "… as if it were blank, except for keywords": a mass form upgrade stays Permanent, and stays your mass form */
+const ONLY_PERMANENT: Parsed = { ...NO_TEXT, keywords: { permanent: true } }
+const isMass = (c: CardData) => c.t === 'upgrade' && c.f === 'hero' && /^mass form\./i.test(c.x ?? '')
+const noText = (x: { code: string }) => (isMass(card(x.code)) ? ONLY_PERMANENT : NO_TEXT)
 /** What its text says now (nothing while it is treated as blank). */
-const textOf = (x: { code: string; as?: Inst['as']; blank?: true }): Parsed => (x.as || x.blank ? NO_TEXT : parse(card(x.code)))
+const textOf = (x: { code: string; as?: Inst['as']; blank?: true }): Parsed => (x.as || x.blank ? noText(x) : parse(card(x.code)))
 export const C = (g: Game, uid: number): CardData => face(I(g, uid))
-export const P = (g: Game, uid: number) => (I(g, uid).blank || I(g, uid).as ? NO_TEXT : parse(C(g, uid), altName(g, uid)))
+export const P = (g: Game, uid: number) => (I(g, uid).blank || I(g, uid).as ? noText(I(g, uid)) : parse(C(g, uid), altName(g, uid)))
 const altName = (g: Game, uid: number) => {
 	const i = g.insts[uid]
 	if (!i || i.owner < 0) return undefined
@@ -348,6 +352,8 @@ function standing(g: Game, x: Inst, c: Cond, p: number, who = x.uid): boolean {
 	switch (c.k) {
 		case 'form':
 			return pl?.form === c.is
+		case 'mass':
+			return !!pl && inMass(g, p, c.is)
 		case 'trait':
 			return !!pl && !(c.hero && pl.form !== 'hero') && hasAny(g, pl.ident, c.any)
 		case 'all':
@@ -538,7 +544,8 @@ function getsIt(g: Game, x: Inst, t: Inst, w: Mod['who'], p: number): boolean {
 		const c = face(t)
 		return t.owner < 0 && !t.facedown && !(q.other && x.uid === t.uid) && (!q.type || c.t === q.type) && (!q.name || sameName(c, q.name)) && (!q.trait || traitWords(c).includes(q.trait))
 	}
-	// "Thor gets +1 ATK" on a player's own card is about that player's identity
+	// "Thor gets +1 ATK" on a player's own card is about that player's identity, not about a villain or ally with the same name
+	if (x.owner >= 0 && p >= 0 && [g.players[p].hero, g.players[p].alter].some((k) => sameName(card(k), w.name))) return t.zone === 'identity' && t.owner === p && sameName(face(t), w.name)
 	return !t.facedown && sameName(face(t), w.name) && (x.owner < 0 || x.zone === 'identity' || t.zone !== 'identity' || t.owner === (x.owner >= 0 ? x.owner : p))
 }
 /** What all text in play adds to (or takes from) this stat. */
@@ -567,6 +574,7 @@ function bonusOf(g: Game, uid: number, s: Stat, base: number): number {
 function isWhom(g: Game, x: Inst, t: Inst, w: Whom, p: number): boolean {
 	if (typeof w === 'object' && 'scheme' in w) return t.area === x.area && (w.scheme === 'main' ? t.zone === 'main' : (t.zone === 'side' || (w.scheme === 'other' && t.zone === 'main')) && !(w.scheme !== 'side' && t.uid === x.uid))
 	if (typeof w === 'object' && 'support' in w) return t.zone === 'play' && face(t).t === 'support' && (!w.mine || t.ctrl === p) && (!w.support || hasAny(g, t.uid, [w.support]))
+	if (typeof w === 'object' && 'mass' in w) return t.zone === 'play' && t.ctrl === p && isMass(card(t.code))
 	if (typeof w === 'object' && 'playerCards' in w) return t.owner >= 0 && !t.facedown && hasAny(g, t.uid, [w.playerCards])
 	// "you" on a scheme or environment: every player
 	if (w === 'hero' && p < 0) return t.zone === 'identity'
@@ -642,6 +650,9 @@ function rulesAbout<K extends 'less' | 'ignore' | 'blank'>(g: Game, uid: number,
 }
 /** "Wasp ignores the guard keyword, patrol keyword, and crisis icon" */
 const ignores = (g: Game, uid: number, what: Ignored, basic = false) => rulesAbout(g, uid, 'ignore').some(({ r }) => r.what.includes(what) && (basic || !r.basic))
+/** … or the card itself does: "remove 3 threat from a scheme, ignoring the patrol keyword and the crisis icon" */
+const passes = (g: Game, uid: number | undefined, what: Ignored, src: number, basic = false) =>
+	(uid !== undefined && ignores(g, uid, what, basic)) || (!basic && !!g.insts[src] && new RegExp(`ignoring [^.]*\\b${what === 'cri' ? 'crisis' : what}\\b`, 'i').test(C(g, src).x ?? ''))
 /** "Reduce the damage X takes from each attack by 1" (once per attack, however many times it hits) */
 function reduced(g: Game, uid: number, n: number, ctx: Ctx): number {
 	if (ctx.how !== 'attack' && ctx.how !== 'cons') return n
@@ -688,6 +699,24 @@ function turnSides(g: Game) {
 		if (mute === !!x.blank) continue
 		x.blank = mute ? true : undefined
 		if (by) log(g, `${nameOf(g, x.uid)}'s text box is blank (${nameOf(g, by.x.uid)}).`)
+	}
+}
+/** "While White Queen is engaged with you, you are confused": it comes back however often it is spent, and ends with her. */
+function holdStatus(g: Game) {
+	for (const pl of g.players) {
+		const h = heroOf(g, pl.id)
+		for (const s of ['stun', 'conf'] as const) {
+			const held = !!h.held?.includes(s)
+			const by = pl.out || kw(g, h.uid, 'stalwart') || banned(g, s, h.uid) ? undefined : table(g, pl.area).find((x) => rulesOn(g, x, 'afflict').some((r) => r.s === s) && holder(g, x) === pl.id)
+			if (by && !h[s]) {
+				h[s] = 1
+				if (!held) log(g, `${heroName(g, pl.id)} is ${s === 'stun' ? 'stunned' : 'confused'} while ${nameOf(g, by.uid)} is there.`, pl.id)
+				h.held = [...new Set([...(h.held ?? []), s])]
+			} else if (!by && held) {
+				h[s] = 0
+				h.held = h.held!.filter((q) => q !== s)
+			}
+		}
 	}
 }
 /** Restricted cards beyond what this player may control (two, unless a card says more): they choose from these. */
@@ -1138,9 +1167,10 @@ export function cardFilter(what: string): (c: CardData) => boolean {
 	const alts = body.split(/\s+or\s+|,\s*/).map((x) => x.trim().replace(/^(a|an) /, '')).filter(Boolean)
 	const TYPES = ['ally', 'event', 'upgrade', 'support', 'resource', 'player side scheme', 'minion', 'treachery', 'attachment']
 	const ASP = ['aggression', 'justice', 'leadership', 'protection', 'basic', 'pool']
-	// "a Doctor Strange card": one of that hero's own cards
-	const own = / card$/i.test(what) ? heroes().filter((h) => h.name.toLowerCase() === w).map((h) => h.set) : []
-	if (own.length) return (c) => c.f === 'hero' && own.includes(c.st ?? '')
+	// "a Doctor Strange card", "a Vision event": one of that hero's own cards
+	const kit = what.toLowerCase().match(/^(?:an? )?(.+) (card|event|upgrade|support|ally)$/)
+	const own = kit ? heroes().filter((h) => h.name.toLowerCase() === kit[1]).map((h) => h.set) : []
+	if (own.length) return (c) => c.f === 'hero' && own.includes(c.st ?? '') && (kit![2] === 'card' || c.t === kit![2])
 	const one = (a: string) => (c: CardData) => {
 		// "S.H.I.E.L.D." reads like the traits below: spaces for dots
 		const words = a.split(/\s+/)
@@ -1662,7 +1692,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		for (const ev of after.reverse()) emit(g, ev)
 		if (j.mode === 'attack') {
 			const d = j.defender
-			if (d !== undefined && g.insts[d]?.zone === 'identity') emit(g, defense(j, 'used'))
+			if (d !== undefined && g.insts[d]?.zone === 'identity') emit(g, { ...defense(j, 'used'), form: massName(g, j.target) })
 			if (d !== undefined && g.insts[d]) emit(g, { on: 'defended', area: j.area, player: j.target, card: d, attacker: j.enemy, dealt: j.dealt ?? 0, exact: j.exact })
 			if (!j.dealt) for (const a of j.after ?? []) pushSteps(g, a.steps, a.ctx)
 			strike(g, j.enemy, back, { area: j.area, player: j.target, src: victim })
@@ -1964,6 +1994,8 @@ function setStatus(g: Game, uid: number, s: 'stun' | 'conf' | 'tough') {
 		i[k]++
 		emit(g, statusEv(g, 'statusOn', uid))
 	}
+	// a real status card, on top of one that only counts for now
+	if (s !== 'tough' && i.held?.includes(s)) i.held = i.held.filter((q) => q !== s)
 	if (s !== 'tough' && kw(g, uid, 'vulnerable')) discard(g, uid)
 }
 
@@ -1983,6 +2015,7 @@ function heal(g: Game, uid: number, n: number | 'all'): number {
 export function hasTrait(g: Game, p: number, trait: string): boolean {
 	const t = trait.toLowerCase()
 	const pl = g.players[p]
+	if (/ mass form$/.test(t)) return inMass(g, p, t.replace(/ mass form$/, ''))
 	return (formCard(g, p).tr ?? '').toLowerCase().replace(/\./g, ' ').split(/\s+/).includes(t) || (pl.gained ?? []).includes(t) || grantedTraits(g, pl.ident).includes(plainTrait(t))
 }
 
@@ -2011,6 +2044,7 @@ function advanceMain(g: Game, ar: Area, how: 'threat' | 'counters' | 'effect') {
 /** Defeats, stage changes and the end of the game. */
 function checkState(g: Game) {
 	turnSides(g)
+	holdStatus(g)
 	for (const ar of g.areas) {
 		if (ar.result) continue
 		// "The first player gains control of …"
@@ -2276,7 +2310,7 @@ function openWindow(g: Game, p: number, w: Window, ctx: Ctx) {
 	for (const u of sources) {
 		const abs = abilitiesOf(g, u)
 		abs.forEach((ab, k) => {
-			if (ab.window !== w || momentOf(C(g, u), ab) || (ab.form && ab.form !== pl.form) || usedUp(g, u, k, ab) || !fits(ab)) return
+			if (ab.window !== w || momentOf(C(g, u), ab) || (ab.form && ab.form !== pl.form) || usedUp(g, u, k, ab) || !fits(ab) || labelOff(g, p, I(g, u), ab)) return
 			if (ab.cost.length === 0 && ab.timing === 'interrupt' && I(g, u).zone === 'identity') {
 				// free identity abilities (Spider-Sense) just happen
 				markUsed(g, u, k, ab)
@@ -2296,7 +2330,7 @@ function openWindow(g: Game, p: number, w: Window, ctx: Ctx) {
 		if (c.t !== 'event') continue
 		const abs = parse(c, card(pl.alter).n).abilities
 		abs.forEach((ab, k) => {
-			if (ab.window !== w || momentOf(c, ab) || (ab.form && ab.form !== pl.form) || !fits(ab)) return
+			if (ab.window !== w || momentOf(c, ab) || (ab.form && ab.form !== pl.form) || !fits(ab) || labelOff(g, p, I(g, u), ab)) return
 			if (!rulesProblem(g, p, u) && payFor(g, p, u, ab)) offers.push({ uid: u, ab: k, label: `Play ${c.n} (cost ${costOf(g, p, u)}): ${ab.text.replace(/^[^:]*:\s*/, '')}` })
 		})
 	}
@@ -2345,8 +2379,10 @@ function pending(g: Game, j: Extract<Job, { k: 'event' }>): { uid: number; k: nu
 }
 /** "Other players cannot resolve player card abilities during your turn" */
 const hushed = (g: Game, p: number) => g.phase === 'player' && g.active !== p && g.players[g.active]?.area === g.players[p].area && playArea(g, g.active).some((x) => rulesOn(g, x, 'quiet').length > 0)
+/** "You cannot defend": no (defense) abilities of yours either; the same for (attack) and (thwart). Allies act for themselves. */
+const labelOff = (g: Game, p: number, x: Inst, ab: Ability) => x.owner >= 0 && face(x).t !== 'ally' && !!ab.tag && (['attack', 'thwart', 'defend'] as const).some((a) => ab.tag!.includes(a === 'defend' ? 'defense' : a) && banned(g, a, g.players[p].ident))
 const ready = (g: Game, p: number, x: Inst, k: number, ab: Ability, c: CardData) =>
-	!(x.owner >= 0 && hushed(g, p)) && (!ab.form || ab.form === g.players[p].form) && !usedUp(g, x.uid, k, ab) && (x.zone === 'hand' && !ab.when ? !rulesProblem(g, p, x.uid) && !!payFor(g, p, x.uid, ab) : canPayCost(g, p, x.uid, ab))
+	!(x.owner >= 0 && hushed(g, p)) && !labelOff(g, p, x, ab) && (!ab.form || ab.form === g.players[p].form) && !usedUp(g, x.uid, k, ab) && (x.zone === 'hand' && !ab.when ? !rulesProblem(g, p, x.uid) && !!payFor(g, p, x.uid, ab) : canPayCost(g, p, x.uid, ab))
 
 /** Does this card fit "you", "an ally you control", "attached minion", "a Sentinel minion"…? `x` is the card with the text. */
 function nounFits(g: Game, x: Inst, n: Noun, uid: number | undefined): boolean {
@@ -2467,6 +2503,7 @@ function momentFits(g: Game, x: Inst, m: Moment, ev: Ev): boolean {
 	if (m.power) {
 		const w = m.power
 		if (w.ability && w.ability !== ev.label) return false
+		if (w.mass && w.mass !== ev.form) return false
 		if (!ev.acts?.some((a) => w.acts.includes(a)) || (w.basic && !ev.basic) || (w.actor && !nounFits(g, x, w.actor, ev.card))) return false
 		if (w.aspect && C(g, ev.card!).f !== w.aspect) return false
 		if ((w.result === 'hurt' && !ev.hurt) || (w.result === 'cleared' && !ev.cleared)) return false
@@ -2517,6 +2554,8 @@ function momentFits(g: Game, x: Inst, m: Moment, ev: Ev): boolean {
 		return true
 	}
 	if (m.who === 'you' && h >= 0 && h !== ev.player) return false
+	if (m.mass && (ev.mass === undefined || (m.mass === 'this' && ev.mass !== x.uid))) return false
+	if (m.past && !m.past.includes(ev.past!)) return false
 	if (m.who === 'self' && ev.card !== x.uid) return false
 	if (m.to && m.to !== ev.to) return false
 	if (m.now && !traitWords(formCard(g, ev.player!)).includes(m.now)) return false
@@ -2699,6 +2738,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 	if (g.players[p].out) return true
 	const who = a?.zone === 'identity' ? heroName(g, p) : a ? nameOf(g, j.uid) : ''
 	const ev = { area: j.area, player: p, card: j.uid, acts: [j.mode], basic: j.basic, gains: j.gains, label: j.name }
+	const main = g.areas[j.area].main
 	if (j.step === 0) {
 		if (!a) return true
 		const s = j.mode === 'attack' ? 'stun' : 'conf'
@@ -2764,7 +2804,18 @@ function stepPower(g: Game, j: PowerJob): boolean {
 	if (j.step === 3) {
 		j.step = 4
 		for (const [t, n] of Object.entries(j.hits ?? {})) if (n) emit(g, { on: 'hurt', area: j.area, player: p, card: Number(t), attacker: j.uid, dealt: n, hit: { src: j.uid, player: p, how: 'attack', basic: j.basic, excess: j.over?.[Number(t)] ?? 0, exact: false } })
-		emit(g, { on: 'used', ...ev, targets: j.targets, hurt: j.dealt > 0, cleared: j.cleared })
+		// what your hero got past: the guards of a villain, patrols and crisis icons of a main scheme
+		if (a?.zone === 'identity') {
+			const past = (what: Ignored) => passes(g, j.uid, what, j.ctx.src, j.basic)
+			const told = (u: number, what: 'guard' | 'patrol' | 'cri') => emit(g, { on: 'ignored', area: j.area, player: p, card: u, past: what })
+			const near = (what: 'guard' | 'patrol') => past(what) && engaged(g, p).filter((m) => kw(g, m.uid, what)).forEach((m) => told(m.uid, what))
+			if (j.mode === 'attack' && j.targets.includes(g.areas[j.area].villain)) near('guard')
+			if (j.mode === 'thwart' && j.targets.includes(main)) {
+				near('patrol')
+				if (past('cri')) for (const x of schemes(g, j.area).map((u) => I(g, u))) if ((face(x).ic?.cri ?? 0) + kw(g, x.uid, 'icon:cri') > 0) told(x.uid, 'cri')
+			}
+		}
+		emit(g, { on: 'used', ...ev, form: massName(g, p), targets: j.targets, hurt: j.dealt > 0, cleared: j.cleared })
 		return false
 	}
 	if (j.step === 4) {
@@ -3526,7 +3577,12 @@ function targetsFor(g: Game, who: Who, ctx: Ctx, attackTag = false): number[] {
 	const ar = g.areas[ctx.area]
 	const p = ctx.player
 	/** a crisis icon guards the main scheme, unless whoever thwarts ignores it */
-	const blocked = () => crisis(g, ctx.area) && !(ctx.how === 'thwart' && ignores(g, g.insts[ctx.src]?.zone === 'play' && C(g, ctx.src).t === 'ally' ? ctx.src : g.players[p].ident, 'cri'))
+	const blocked = () => {
+		const by = g.insts[ctx.src]?.zone === 'play' && C(g, ctx.src).t === 'ally' ? ctx.src : g.players[p].ident
+		const past = (what: Ignored) => passes(g, ctx.how === 'thwart' ? by : undefined, what, ctx.src)
+		// (thwart) events and abilities can't get past a patrol either
+		return (crisis(g, ctx.area) && !past('cri')) || (ctx.how === 'thwart' && engaged(g, p).some((m) => kw(g, m.uid, 'patrol')) && !past('patrol'))
+	}
 	switch (who) {
 		case 'upgraded':
 			return targetsFor(g, 'enemy', ctx, attackTag).filter((u) => attachments(g, u).some((a) => face(a).t === 'upgrade'))
@@ -3888,8 +3944,32 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (aj) aj.after = [...(aj.after ?? []), { steps: s.steps, ctx }]
 			return next()
 		}
+		case 'mass':
+			ctx.did = turnMass(g, p, s.to, src)
+			return next()
+		case 'pry': {
+			const on = s.on === 'that' ? (fixedTargets(g, 'that', ctx) ?? []) : undefined
+			const has = new RegExp(`\\b(?:${s.has.join('|')})\\b\\s*(?:\\([^)]*\\)\\s*)?:`, 'i')
+			const opts = table(g, area).filter((x) => face(x).t === 'attachment' && x.host !== undefined && (!on || on.includes(x.host)) && !kw(g, x.uid, 'permanent') && has.test((card(x.code).x ?? '').replace(/<[^>]+>/g, ''))).map((x) => x.uid)
+			ctx.did = false
+			if (!opts.length) return next()
+			if (j.pick === undefined) {
+				ask(g, { who: p, kind: 'choose', options: [...opts.map((u) => `Discard ${nameOf(g, u)} (on ${nameOf(g, I(g, u).host!)})`), ...(s.may ? ['No'] : [])], text: `${srcName}: discard an attachment.`, card: src })
+				return false
+			}
+			const u = opts[j.pick]
+			if (u !== undefined) {
+				discard(g, u)
+				ctx.did = true
+			}
+			return next()
+		}
 		case 'flipSelf': {
 			const x = g.insts[src]
+			if (x && isMass(card(x.code))) {
+				turnMass(g, x.ctrl)
+				return next()
+			}
 			const m = x?.code.match(/^(\d+)([ab])$/)
 			const other = m ? CARDS.find((c) => c.c === m[1] + (m[2] === 'a' ? 'b' : 'a')) : undefined
 			if (x && other && other.t === face(x).t) {
@@ -5474,7 +5554,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (u === undefined || I(g, u).zone !== 'hand') return false
 			const c = C(g, u)
 			const abs = parse(c, card(g.players[p].alter).n).abilities
-			const ab = playedAbility({ abilities: abs })
+			const ab = playedAbility({ abilities: abs }, g, p)
 			g.paid = ''
 			notePlay(g, p, u)
 			log(g, `${g.players[p].name} plays ${c.n} for free.`, p)
@@ -5649,18 +5729,44 @@ function flip(g: Game, p: number, free = false, to = otherForms(g, p).find((c) =
 	emit(g, { on: 'changing', ...ev })
 }
 
-const playedAbility = (pr: Pick<Parsed, 'abilities'>) => pr.abilities.find((a) => a.timing === 'action' || a.timing === 'response' || a.timing === 'interrupt') ?? pr.abilities[0]
+/** Which of a card's abilities playing it uses. Solar Beam has one for each mass form: the one that does something now. */
+function playedAbility(pr: Pick<Parsed, 'abilities'>, g: Game, p: number): Ability | undefined {
+	const all = pr.abilities.filter((a) => a.timing === 'action' || a.timing === 'response' || a.timing === 'interrupt')
+	const idle = (a: Ability) => a.steps[0]?.k === 'ifTrait' && !a.steps[0].no.length && a.steps.length === 1 && !hasTrait(g, p, a.steps[0].trait)
+	return (all.length > 1 ? all.find((a) => !idle(a)) : undefined) ?? all[0] ?? pr.abilities[0]
+}
+/** Your mass form upgrade (Vision, Shadowcat), in alter-ego form too; also while its text box is blank. */
+const massOf = (g: Game, p: number): Inst | undefined => Object.values(g.insts).find((x) => x.zone === 'play' && x.ctrl === p && !x.facedown && isMass(card(x.code)))
+const massName = (g: Game, p: number) => {
+	const x = massOf(g, p)
+	return x && card(x.code).n.toLowerCase()
+}
+const inMass = (g: Game, p: number, name: string) => massName(g, p) === name
+/** Change mass form. It counts as changing form for card effects, not as your form change for the turn (FFG, Vision's insert). */
+function turnMass(g: Game, p: number, to?: string, by?: number): boolean {
+	const x = massOf(g, p)
+	const other = x && (card(x.code).back ? card(card(x.code).back!) : CARDS.find((c) => c.back === x.code))
+	if (!x || !other || (to && other.n.toLowerCase() !== to)) return false
+	const no = banned(g, 'mass', g.players[p].ident)
+	if (no && no.uid !== by) {
+		log(g, `${g.players[p].name} can't change mass form (${face(no).n}).`, p)
+		return false
+	}
+	x.code = other.c
+	x.used = undefined
+	log(g, `${heroName(g, p)} changes to ${other.n} mass form.`, p)
+	const ev = { area: g.players[p].area, player: p, card: g.players[p].ident, mass: x.uid }
+	emit(g, { on: 'changed', ...ev })
+	emit(g, { on: 'changing', ...ev })
+	return true
+}
 const RES_NAME: Record<string, string> = { e: 'energy', m: 'mental', p: 'physical', w: 'wild' }
-/**
- * Forms the game can't show yet, so it can't say no: Vision's mass form (H-vision; MarvelCDB's data only has the Intangible side). Take this out when they work.
- */
-const untracked = (g: Game, p: number, c: Cond) => (c.k === 'inPlay' && /^(dense|intangible)$/.test(c.name))
 /** "Play only if …", "Max 1 per …" and the like (null: nothing against it). */
 export function rulesProblem(g: Game, p: number, uid: number): string | null {
 	const x = I(g, uid)
 	const c = face(x)
 	for (const r of parse(c, card(g.players[p].alter).n).rules) {
-		if (r.k === 'only' && !standing(g, x, r.if, p) && !untracked(g, p, r.if)) return (c.x ?? '').replace(/<[^>]+>|\[\[|\]\]/g, '').match(/play only if (?:S\.H\.I\.E\.L\.D\.|[^.\n])+/i)?.[0].toLowerCase() ?? 'not now'
+		if (r.k === 'only' && !standing(g, x, r.if, p)) return (c.x ?? '').replace(/<[^>]+>|\[\[|\]\]/g, '').match(/play only if (?:S\.H\.I\.E\.L\.D\.|[^.\n])+/i)?.[0].toLowerCase() ?? 'not now'
 		if (r.k === 'max' && r.per === 'player' && Object.values(g.insts).filter((y) => y.zone === 'play' && y.ctrl === p && (r.trait ? traitWords(face(y)).includes(r.trait) : face(y).n === c.n)).length >= r.n) return `max ${r.n} ${r.trait ? `${r.trait} card ` : ''}per player`
 		if (r.k === 'max' && (r.per === 'round' || r.per === 'phase') && (g.plays ?? []).filter((q) => face(q).n === c.n && !(r.per === 'phase' && q.past)).length >= r.n) return `max ${r.n} per ${r.per}`
 		if (r.k === 'confuseToPlay' && !hasAny(g, g.players[p].ident, [r.unless]) && I(g, g.players[p].ident).conf) return 'your identity is already confused'
@@ -5702,7 +5808,7 @@ export function playProblem(g: Game, p: number, uid: number, free = false): stri
 	const pr = parse(c, card(pl.alter).n)
 	if (pr.formOnly && pr.formOnly !== pl.form) return `${pr.formOnly === 'hero' ? 'Hero' : 'Alter-ego'} form only`
 	if (c.t === 'event') {
-		const ab = playedAbility(pr)
+		const ab = playedAbility(pr, g, p)
 		if (ab?.form && ab.form !== pl.form) return `${ab.form === 'hero' ? 'Hero' : 'Alter-Ego'} only`
 		if (ab && (ab.window || momentOf(c, ab)) && (ab.timing === 'interrupt' || ab.timing === 'response')) return `play it ${ab.trigger?.replace(/^when/i, 'when').replace(/^after/i, 'after') ?? 'at its moment'} — the game will offer it then`
 	}
@@ -5710,8 +5816,8 @@ export function playProblem(g: Game, p: number, uid: number, free = false): stri
 	const no = rulesProblem(g, p, uid)
 	if (no) return no
 	if (c.t === 'event') {
-		const tag = pr.abilities.map((a) => a.tag ?? '').join(' ')
-		const x = (['attack', 'thwart'] as const).map((k) => (tag.includes(k) ? banned(g, k, pl.ident) : undefined)).find(Boolean) ?? (tag.includes('attack') || traitWords(c).includes('attack') ? banned(g, 'attackEvent', pl.ident) : undefined)
+		const tag = playedAbility(pr, g, p)?.tag ?? ''
+		const x = (['attack', 'thwart', 'defend'] as const).map((k) => (tag.includes(k === 'defend' ? 'defense' : k) ? banned(g, k, pl.ident) : undefined)).find(Boolean) ?? (tag.includes('attack') || traitWords(c).includes('attack') ? banned(g, 'attackEvent', pl.ident) : undefined)
 		if (x) return `${face(x).n} says you can't`
 	}
 	if (pr.attach && c.t !== 'event' && !attachTargets(g, p, pr.attach, uid).length) return 'nothing to attach it to'
@@ -5722,7 +5828,7 @@ export function playProblem(g: Game, p: number, uid: number, free = false): stri
 		const hint = off && affordable(discounted(g, p, off.n), p, Math.max(0, cost - off.n), [uid], uid) ? `. Tap it to play it for ${off.n} less` : ''
 		return `costs ${cost}${need ? ` (with ${[...need.r].map((r) => RES_NAME[r]).join(' + ')})` : ''}: not enough resources${hint}`
 	}
-	const ab = c.t === 'event' ? playedAbility(pr) : undefined
+	const ab = c.t === 'event' ? playedAbility(pr, g, p) : undefined
 	if (ab && noTarget(g, p, uid, ab)) return 'no enemy has an upgrade attached'
 	if (ab?.cost.length && !(free ? canPay(g, p, uid, ab.cost) : payFor(g, p, uid, ab))) return `you can't pay “${ab.text.split('→')[0].replace(/^[^:]*:\s*/, '').trim()}”`
 	return null
@@ -5737,7 +5843,7 @@ function lay(g: Game, p: number, uid: number, target?: number, via?: string) {
 	const pl = g.players[p]
 	const c = C(g, uid)
 	const pr = parse(c, card(pl.alter).n)
-	const ab = c.t === 'event' ? playedAbility(pr) : undefined
+	const ab = c.t === 'event' ? playedAbility(pr, g, p) : undefined
 	if (pr.rules.some((r) => r.k === 'confuseToPlay' && !hasAny(g, pl.ident, [r.unless]))) setStatus(g, pl.ident, 'conf')
 	if (c.t === 'event') {
 		moveTo(g, uid, 'discard')
@@ -5883,7 +5989,7 @@ export function apply(g0: Game, it: Intent): Game {
 			const why = playProblem(g, p, it.uid)
 			if (why) throw new Error(why)
 			const c = C(g, it.uid)
-			const ab = c.t === 'event' ? playedAbility(parse(c, card(pl.alter).n)) : undefined
+			const ab = c.t === 'event' ? playedAbility(parse(c, card(pl.alter).n), g, p) : undefined
 			const cost = costOf(g, p, it.uid)
 			const pay = it.pay.length ? it.pay : (payFor(g, p, it.uid, ab) ?? [])
 			if (!spend(g, p, cost, pay, it.uid)) throw new Error('not enough resources')
@@ -5913,6 +6019,7 @@ export function apply(g0: Game, it: Intent): Game {
 			if (ab.only) throw new Error(`it pays for ${ab.only} by itself`)
 			if (ab.steps.some((s) => s.k === 'cheaper' || s.k === 'playTop')) throw new Error('use it from the card you play')
 			if (ab.first && firstPlayer(g, pl.area) !== p) throw new Error('only the first player can do this')
+			if (labelOff(g, p, x, ab)) throw new Error(`you can't ${/attack/.test(ab.tag!) ? 'attack' : /thwart/.test(ab.tag!) ? 'thwart' : 'defend'} now`)
 			if (usedUp(g, it.uid, it.ab, ab)) throw new Error('already used')
 			if (!canPayCost(g, p, it.uid, ab)) throw new Error("you can't pay that cost")
 			log(g, `${pl.name} uses ${nameOf(g, it.uid)}.`, p)
@@ -6128,6 +6235,8 @@ export function actionsFor(g: Game, p: number, uid: number): { label: string; in
 					? `${ab.form === 'hero' ? 'hero' : 'alter-ego'} form only`
 					: usedUp(g, uid, k, ab)
 						? 'used'
+						: labelOff(g, p, x, ab)
+							? "you can't now"
 						: ab.only
 							? 'pays by itself when you use that ability'
 						: inPlay

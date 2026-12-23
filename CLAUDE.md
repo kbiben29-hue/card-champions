@@ -106,7 +106,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   attacking …", "if undefended") come from the attack going on (`aim()`). `rulesProblem()` = Play only if / Max 1 per … (`g.plays` = cards played this round);
   "Max 1 per ally" is in `attachTargets(…, uid)`. Always pay with `costOf()` + `payFor()` + `spend(…, paidFor)`, and use `resourcesOf(g, uid, paidFor)` for what a
   card generates, `printedRes()` for its icons. `covers()` checks Requirement types. `tolls()` = "as an additional cost to attack / change form". The ally
-  limit is checked in `checkState()` only. `untracked()`: Vision's mass form doesn't exist in the game yet, so it never blocks a card.
+  limit is checked in `checkState()` only.
   **Gained keywords and traits** (R15; `readGrant()` / `cutGrant()` in constants.ts → `Parsed.grants` ↔ `kw()`, `grantedTraits()`, `icons()`): `Grant.who` like `Mod.who`, or `card`
   = encounter cards while they are revealed ("each Tech attachment gains surge"). Special names in `Grant.kw`: `basic:piercing` (basic attacks), `arrow:ranged` (attacks from Arrow cards),
   `against:overkill` / `against:plus` / `against:blunt` (attacks aimed at it, `gainsOn()`), `lose:ranged`, `icon:acc|haz|cri|amp`. `per` = retaliate X, `copy` = somebody else's keywords / traits.
@@ -122,7 +122,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   **Hero jobs, shared bits**: every discarding step sets `Ctx.milled` (deck, hand, random), so "for each … discarded this way" = `eachNum()` → `milled:<kind>` in `evalExpr()` (`kinds` = resource types, `types` = card types).
   `myMinions` = engaged with you, `eachMinion` = all in play. `ifUndefended` (boosts), `eachSpared` ("each player who was not attacked this way"; `ActivateJob.by` reports a real attack back to the
   card's steps as `ctx.attacked` / `did`), `topAttack`, `stash` / `unstash` (cards facedown on a card: zone `removed` with `host`), `dmg.thru` (ignores tough), rule `onlyRes`; `worthFor()` = what resources count for.
-  Identity **Setup** abilities run from `newGame()`: `bringIn` cards start in play before the opening hand, searches wait until after the mulligans; setups with anything else (mass forms, weather…)
+  Identity **Setup** abilities run from `newGame()`: `bringIn` cards start in play before the opening hand, searches wait until after the mulligans; setups with anything else
   are skipped until that hero's job. A `cost` step also works as an effect ("discard a Preparation card you control"; `mine`, `playable` on card costs). `playThat` = play an event for free,
   `again` = repeat this attack, `collect` / `swapStash` = a card from the collection facedown under this one, `noRecover` (moment `recovering`), `Inst.bonus.prey` = +ATK against one enemy, `ActivateJob.onto` = where a scheme's
   threat goes, rules `raise` (main scheme target) and `quiet` (other players' cards during your turn). Choices that exhaust your identity are hidden while it is exhausted.
@@ -149,6 +149,10 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   counted per target. `cheapNext` ("the next Avenger ally played this phase costs 1 less", `g.cheapNext`; every card that says it) is used up by `notePlay()`: call it wherever a card is played. `gainedRound` = traits until the end of the round, cost act `remove` = from the game, `Moment.lastThreat` = the main scheme's last threat counts too.
   A minion's name in "X attacks you" is `named:x`, never the villain. Options of a `choose` that can't be done (nothing to discard, nobody to attach to) are hidden. Whoever uses a Hero (defense) ability becomes the target (`use()`).
   Phoenix: `bringIn.ctr` = starts in play with counters; `off:amp` grant = loses a printed icon; permanent side schemes stay without threat (`falls()`). Card text MarvelCDB lacks goes in `data/missing-text.json` (read off the picture; build-data.mjs uses it).
+  **Mass forms** (Vision, Shadowcat): one upgrade with two sides that stays in play (`massOf()`; `back` in the data, build-data.mjs makes Vision's Dense side `26002b` out of `back_text`). `turnMass()` turns it (steps `mass`, `flipSelf`) and announces `changed` / `changing`
+  with `Ev.mass` (it counts as changing form for card effects, not as the form change of the turn). "in X mass form": `Cond` `mass`, `ifTrait` with "x mass form" (`massSteps()` makes it so in every choice or list), `PowerMoment.mass` = the form the attack was made in. A blank one stays Permanent and stays your form.
+  Moment `ignored` = guard / patrol / crisis your hero got past (`passes()`; also events that say "ignoring …"); (thwart) events are stopped by patrol. `labelOff()`: who can't attack / thwart / defend can't use such abilities. Step `pry` = discard an attachment with a printed Hero Action / Response. Rule `afflict` + `Inst.held` = "while …, you are confused".
+  A name on a player's own card means that player's identity (`getsIt()`), never a villain with the same name. `playedAbility()` picks the half of Solar Beam that does something now.
   Obligations with only an Alter-Ego Action stay in front of you: their plain orders ("Search …", "Flip …") are a When Revealed, the rest is constant text.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),

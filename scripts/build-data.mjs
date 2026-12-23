@@ -29,6 +29,7 @@ function compact(c) {
 	}
 	if (!base.type_code) return null
 	const o = { c: c.code, n: base.name, t: base.type_code, f: base.faction_code, p: c.pack_code, q: c.quantity ?? 1 }
+	if (c.front_img && !c.hidden) img = c.front_img
 	if (img !== c.code) o.img = img
 	const put = (k, v) => {
 		if (v !== undefined && v !== null && v !== '' && v !== false) o[k] = v
@@ -80,6 +81,14 @@ function compact(c) {
 	if (Object.keys(icons).length) o.ic = icons
 	return o
 }
+
+// a two-sided player card printed as one entry (Vision's Intangible / Dense): its back becomes a card of its own, "26002b"
+for (const c of [...raw])
+	if (c.back_text && !c.back_link && !c.duplicate_of && ['upgrade', 'support'].includes(c.type_code)) {
+		raw.push({ ...c, code: `${c.code}b`, name: c.back_name ?? c.name, text: c.back_text, back_text: undefined, hidden: true })
+		c.back_link = `${c.code}b`
+		c.front_img = `${c.code}a` // MarvelCDB's pictures are 26002a and 26002b
+	}
 
 const cards = raw.map(compact).filter(Boolean)
 const packOrder = new Map(packs.map((p, i) => [p.code, i]))

@@ -49,7 +49,10 @@ export type Cond =
 	| { k: 'present'; kind: 'minion' | 'enemy' | 'side scheme'; trait?: string; mine?: true; other?: true }
 	| { k: 'alive'; name: string }
 	| { k: 'isOn'; name: string; host: string }
-	| { k: 'nowDefending' }
+	/** you: about your hero, on another card (Phased) */
+	| { k: 'nowDefending'; you?: true }
+	/** "you are in Dense mass form" (Vision, Shadowcat): massForm() in engine.ts */
+	| { k: 'mass'; is: string }
 	| { k: 'named'; name: string; trait: string }
 	| { k: 'firstControls'; name: string }
 	| { k: 'wonMinions'; trait: string; n: number }
@@ -59,10 +62,10 @@ export type Cond =
 	| { k: 'not'; c: Cond }
 
 /** What a card can be kept from: things that happen to it … and things it does. `threat`: threat removed from it. */
-export type Act = 'damage' | 'defeat' | 'ready' | 'leave' | 'discard' | 'stun' | 'conf' | 'cancel' | 'heal' | 'threat' | 'attacked' | 'upgrades' | 'playerCards' | 'attack' | 'thwart' | 'defend' | 'recover' | 'activate' | 'basicAttack' | 'attackEvent' | 'flip' | 'toAlter' | 'toHero'
+export type Act = 'damage' | 'defeat' | 'ready' | 'leave' | 'discard' | 'stun' | 'conf' | 'cancel' | 'heal' | 'threat' | 'attacked' | 'upgrades' | 'playerCards' | 'attack' | 'thwart' | 'defend' | 'recover' | 'activate' | 'basicAttack' | 'attackEvent' | 'flip' | 'mass' | 'toAlter' | 'toHero'
 /** Only when it comes from here. not: anybody but these identities; res: from cards without this printed icon */
 export interface By { how?: 'thwart' | 'attack'; friendly?: true; playerCard?: true; upgradesOf?: string; not?: string[]; res?: string; you?: true }
-export type Whom = Subject | { scheme: 'main' | 'side' | 'other' | 'otherSide' } | { support: string; mine?: true } | { playerCards: string }
+export type Whom = Subject | { scheme: 'main' | 'side' | 'other' | 'otherSide' } | { support: string; mine?: true } | { playerCards: string } | { mass: true }
 /** what the attack / thwart / defense is aimed at */
 export type At = 'self' | 'attached' | 'villain' | 'minion' | 'side'
 
@@ -151,6 +154,8 @@ export type Rule =
 	| { k: 'firstTurn' }
 	/** this hero's own upgrades stay on minions at the end of the round */
 	| { k: 'keepTemp' }
+	/** "While X is engaged with you, you are confused": holdStatus() in engine.ts */
+	| { k: 'afflict'; s: 'stun' | 'conf'; if?: Cond[] }
 	/** "The first player gains control of …" */
 	| { k: 'firstPlayers' }
 
@@ -187,7 +192,7 @@ export function readCond(text: string): Cond | null {
 	if ((m = t.match(/^(you control|any player controls) an? (.+)$/))) return { k: 'control', what: m[2].replace(/\./g, ''), n: 1, ...(m[1] === 'you control' ? {} : { anyone: true as const }) }
 	if (/^there is a side scheme in the victory display$/.test(t)) return { k: 'schemeWon' }
 	if (/^this card is in the victory display$/.test(t)) return { k: 'selfWon' }
-	if ((m = t.match(/^(?:vision is|you are) in (dense|intangible|phased|solid) mass form$/))) return { k: 'inPlay', name: m[1] }
+	if ((m = t.match(/^(?:vision is|you are) in (dense|intangible|phased|solid) mass form$/))) return { k: 'mass', is: m[1] }
 	if ((m = t.match(/^an? (\w+) environment is in play$/))) return { k: 'traitEnv', trait: m[1] }
 	if ((m = t.match(/^you are the (.+) player$/))) return { k: 'player', names: m[1].split(/ or /) }
 	if ((m = t.match(new RegExp(`^${PRONOUN} has (\\d+) or more remaining hit points$`)))) return { k: 'left', n: Number(m[1]) }
@@ -223,7 +228,8 @@ export function readCond(text: string): Cond | null {
 	if ((m = t.match(/^(?:this card is )?attached to an? (minion|villain|ally|hero|identity)$/))) return { k: 'hostIs', is: m[1] as 'minion' }
 	if ((m = t.match(/^([a-z][\w' -]+) is on its (\w+) side$/))) return { k: 'shows', name: m[1], trait: m[2] }
 	if (/^this card is in play$/.test(t)) return { k: 'players', n: 1 } // it is, while its text counts
-	if (new RegExp(`^(?:${PRONOUN}|shadowcat) is defending$`).test(t)) return { k: 'nowDefending' }
+	if (t === 'shadowcat is defending') return { k: 'nowDefending', you: true }
+	if (new RegExp(`^${PRONOUN} is defending$`).test(t)) return { k: 'nowDefending' }
 	if ((m = t.match(/^an? (?:([\w!.' -]+) )?(minion|enemy|side scheme) is in play$/))) return { k: 'present', kind: m[2] as 'minion', ...(m[1] ? { trait: plainTrait(m[1]) } : {}) }
 	if ((m = t.match(/^you are engaged with (another|an?) (?:([\w-]+) )?minion$/))) return { k: 'present', kind: 'minion', mine: true, ...(m[1] === 'another' ? { other: true as const } : {}), ...(m[2] ? { trait: plainTrait(m[2]) } : {}) }
 	if ((m = t.match(/^(.+) has any hit points remaining$/))) return { k: 'alive', name: m[1] }
@@ -516,7 +522,7 @@ function readAct(text: string): Ban[] | null {
 		'take damage': ['damage'], 'take any damage': ['damage'], 'be dealt damage': ['damage'], 'be defeated': ['defeat'], ready: ['ready'], 'leave play': ['leave'], 'be discarded': ['discard'],
 		'be stunned': ['stun'], 'be confused': ['conf'], 'be canceled': ['cancel'], 'have upgrades attached': ['upgrades'], 'have player cards attached': ['playerCards'], 'be attacked': ['attacked'],
 		attack: ['attack'], thwart: ['thwart'], defend: ['defend'], recover: ['recover'], activate: ['activate'], 'make basic attacks': ['basicAttack'], 'play attack events': ['attackEvent'],
-		'change form': ['flip'], 'change to alter-ego form': ['toAlter'], 'change to hero form': ['toHero'], 'change from hero form to alter-ego form': ['toAlter'],
+		'change form': ['flip'], 'change mass form': ['mass'], 'change to alter-ego form': ['toAlter'], 'change to hero form': ['toHero'], 'change from hero form to alter-ego form': ['toAlter'],
 	}
 	if (PLAIN[t]) return PLAIN[t].map((act) => ({ act }))
 	let m: RegExpMatchArray | null
@@ -566,6 +572,7 @@ function readBan(sentence: string, known: (name: string) => boolean, ident: bool
 	if (!(m = s.match(/^(.+?) cannot (.+)$/i))) return null
 	const w = readWhom(m[1], known, ident)
 	if (!w) return null
+	if (w.who === 'self' && all.some((q) => q.k === 'nowDefending' && q.you)) w.who = 'hero'
 	const out: Rule[] = []
 	for (const part of m[2].split(/ and cannot | or (?=[a-z])|, (?:or )?/i).map((x) => x.replace(/^or /, '').trim()).filter(Boolean)) {
 		const a = readAct(part)
@@ -612,9 +619,10 @@ function readTreat(sentence: string, c: CardData, known: (name: string) => boole
 	if ((m = t.match(/^take control of attached minion and treat it as an? (?:(.+) )?ally with a blank text box$/))) return one({ k: 'turn', into: 'ally', ...(m[1] ? { trait: m[1] } : {}) })
 	// face() in engine.ts does this for cards that are treated as something else
 	if (/^attach(?:ed)? minion'?s sch is equal to its (?:printed|base) thw and it does not take consequential damage$/.test(t) || /^its thw is equal to its printed sch and it takes 1 consequential damage after it thwarts or attacks$/.test(t)) return one({ k: 'fine' })
-	if ((m = t.match(/^treat (?:the printed text box of (.+?)|(.+?)(?:'s)? (?:printed )?text box) as (?:if it were )?blank$/))) {
+	if ((m = t.match(/^treat (?:the printed text box of (.+?)|(.+?)(?:'s)? (?:printed )?text box) as (?:if it were )?blank(?:, except for keywords)?$/))) {
 		const w = m[1] ?? m[2]
 		let q: RegExpMatchArray | null
+		if (w === 'your mass form upgrade') return one({ k: 'blank', who: { mass: true }, ...under })
 		if ((q = w.match(/^each (\S+) player card$/))) return one({ k: 'blank', who: { playerCards: q[1] }, ...under })
 		if (/^each \S+ support( and each \S+ support)*$/.test(w)) return one(...[...w.matchAll(/each (\S+) support/g)].map((x): Rule => ({ k: 'blank', who: { support: x[1] }, ...under })))
 		const who = w === 'its' ? 'attached' : whom(w)
@@ -651,6 +659,9 @@ export function readConstant(sentence: string, c: CardData, known: (name: string
 		if (c.t === 'main_scheme') for (const r of bans ?? []) if (r.k === 'no' && r.act === 'damage' && r.who === 'self') r.who = 'villain'
 		if (bans) return { ...out, rules: bans }
 	}
+	if (/^mass form\.?$/i.test(s)) return { ...out, rules: [{ k: 'fine' }] } // massOf() in engine.ts
+	const sick = s.match(/^while (.+?) is (engaged with you|attached to your identity), you are (confused|stunned)\.?$/i)
+	if (sick && (known(low(sick[1])) || low(sick[1]) === 'this card')) return { ...out, rules: [{ k: 'afflict', s: /^c/i.test(sick[3]) ? 'conf' : 'stun', ...(/^e/i.test(sick[2]) ? { if: [{ k: 'engaged' as const }] } : {}) }] }
 	// "While …, " / "If …, " in front
 	const conds: Cond[] = []
 	let lead = ''

@@ -51,6 +51,8 @@ export interface Inst {
 	host?: number
 	/** treated as another kind of card for now (Beguiled, Mind Control): blank text, and SCH / THW trade places */
 	as?: { t: 'ally' | 'minion'; tr?: string }
+	/** stunned / confused only for as long as a card says so (White Queen) */
+	held?: ('stun' | 'conf')[]
 	/** its text box is treated as if it were blank */
 	blank?: true
 	/** … by an effect that lasts until the end of the round (Blizzard) */
@@ -202,6 +204,12 @@ export interface Ev {
 	/** changing form: the new form, and the side that was showing before */
 	to?: 'hero' | 'alter'
 	old?: string
+	/** attacks, thwarts, defenses: the mass form it was done in */
+	form?: string
+	/** changing mass form: the mass form upgrade */
+	mass?: number
+	/** a keyword or icon that was ignored (on the minion or scheme `card`) */
+	past?: 'guard' | 'patrol' | 'cri'
 	/** the card it is about (the identity, the flipped card, the defender) */
 	card?: number
 	attacker?: number
