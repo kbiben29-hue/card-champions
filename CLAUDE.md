@@ -135,6 +135,9 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   **Boost icons** (Scarlet Witch): always count them with `boostOf()` (rule `moreBoost` = The Next Evolution; `Inst.icons` = changed for this count, gone when the card is drawn again). `counting(g, uids)` announces the moment
   `counting` before a count: boost cards in `stepActivate()`, `encMill` when a later step counts icons (`COUNTS_BOOSTS`), `countThat`. Steps `recount` / `icons` / `ifBoosts` / `byBoosts` (one row per number of icons). After `encMill`, "that enemy" is
   still the target from before (`ctx.foe`), "that card" the last one discarded. `playFree` = play any card from hand for free; `lay()` is what happens once a card is paid for. Who `anyone` = friend or foe.
+  **Guardians** (Star-Lord, Gamora, Drax): "When you play a card from your hand, … → reduce the cost" = step `cheaper`: a second play button on the card in hand (`cheaper()`, play intent with `cheaper: true`, `Player.cheap` while it is paid for;
+  your turn only, not for interrupt / response events in windows). `asPlayer` = the player with that identity does it, whoever revealed the card. `counter.max` = "(to a maximum of N)". "If you cannot, …" after `dropAll` / a capped counter and "If no attack was made this way, …"
+  after `enemyAttacks` (`plus` = +N ATK) are an `otherwise`, no question. `swapTop` = swap a card in hand with the top of your deck / discard pile. "Remove all … counters" sets `ctx.paid`.
   "You may flip to alter-ego form" on obligations is a question in hero form (`noFlip()` in the tests says no).
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),

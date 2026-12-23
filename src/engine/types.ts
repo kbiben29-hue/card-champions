@@ -85,6 +85,8 @@ export interface Player {
 	id: number
 	/** Schadenfreude: heals this much whenever they damage an enemy, until the end of their turn */
 	leech?: number
+	/** the card being played costs this much less (only while it is paid for) */
+	cheap?: number
 	/** traits gained until the end of the phase (Rocket Boots: Aerial) */
 	gained?: string[]
 	name: string
@@ -345,7 +347,8 @@ export interface Game {
 
 export type Intent =
 	| { t: 'mulligan'; player: number; cards: number[] }
-	| { t: 'play'; player: number; uid: number; pay: number[]; target?: number }
+	/** cheaper: with Star-Lord's "What could go wrong?" */
+	| { t: 'play'; player: number; uid: number; pay: number[]; target?: number; cheaper?: true }
 	| { t: 'basic'; player: number; power: 'attack' | 'thwart' | 'recover'; target?: number }
 	| { t: 'ally'; player: number; uid: number; power: 'attack' | 'thwart'; target?: number }
 	| { t: 'ability'; player: number; uid: number; ab: number; pay?: number[]; target?: number }

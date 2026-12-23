@@ -30,6 +30,10 @@ export function autoIntent(g: Game): Intent | null {
 	if (!canAct(g, p)) return null
 	const pl = g.players[p]
 	for (const u of [...pl.hand, ...asIfInHand(g, p)]) if (!playProblem(g, p, u)) return { t: 'play', player: p, uid: u, pay: [] }
+	for (const u of pl.hand) {
+		const a = actionsFor(g, p, u).find((a) => a.intent.t === 'play' && !a.why)
+		if (a) return a.intent
+	}
 	const h = g.insts[pl.ident]
 	// something keeps the hero from it: do something else
 	const can = (label: RegExp) => actionsFor(g, p, pl.ident).some((a) => label.test(a.label) && !a.why)

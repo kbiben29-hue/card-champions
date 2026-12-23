@@ -2883,3 +2883,121 @@ test("Scarlet Witch's obligation and nemesis: star icons are threat, Luminous st
 		assert.equal(b.insts[me].dmg > h.insts[me].dmg, strikes)
 	}
 })
+
+const dealt = (g: Game, p = 0) => Object.values(g.insts).filter((x) => x.zone === 'dealt' && x.ctrl === p).length
+
+test('Star-Lord: "What could go wrong?" makes one card a round 3 cheaper for an encounter card; Peter Quill swaps a card with the top of the deck', () => {
+	const { g, ids, me } = fight('stld', ['17006', '01088', '01083'])
+	g.players[0].pool = ''
+	g.players[0].hand = [ids[0]]
+	assert.match(playProblem(g, 0, ids[0])!, /not enough resources\. Tap it to play it for 3 less/)
+	assert.throws(() => apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] }))
+	const cheap = (x: Game, u: number) => actionsFor(x, 0, u).find((a) => /What could go wrong/.test(a.label))
+	assert.equal(cheap(g, ids[0])!.why, undefined)
+	assert.ok(actionsFor(g, 0, me).find((a) => /reduce the cost/.test(a.label))!.why)
+	const a = settle(apply(g, cheap(g, ids[0])!.intent))
+	assert.equal(a.insts[ids[0]].zone, 'play')
+	assert.equal(dealt(a) - dealt(g), 1)
+	assert.equal(a.players[0].cheap, undefined)
+	// once per round
+	a.players[0].hand = [ids[2]]
+	assert.equal(cheap(a, ids[2]), undefined)
+	assert.throws(() => apply(a, { t: 'play', player: 0, uid: ids[2], pay: [], cheaper: true }))
+	assert.equal(costOf(a, 0, ids[2]), card('01083').cost)
+	// Peter Quill
+	const h = structuredClone(g)
+	h.players[0].form = 'alter'
+	h.insts[me].code = h.players[0].alter
+	assert.equal(cheap(h, ids[0]), undefined)
+	const top = h.players[0].deck[0]
+	const n = h.players[0].deck.length
+	let b = apply(h, actionsFor(h, 0, me).find((x) => /Swap that card/.test(x.label))!.intent)
+	b = answer(b, ids[0])
+	assert.deepEqual([b.players[0].hand, b.players[0].deck[0], b.players[0].deck.length, b.queue.length], [[top], ids[0], n, 0])
+	assert.deepEqual([b.insts[top].zone, b.insts[ids[0]].zone], ['hand', 'deck'])
+})
+
+test("Star-Lord: Bad Boy stops all damage of the villain's attack only, changes form and draws 2; Banishment knows whether there was an Element Gun", () => {
+	const { g, ids, me, main } = fight('stld', [], ['17006'])
+	let a = strike(g)
+	while (a.queue[0] && a.queue[0].kind !== 'window') a = answer(a, null)
+	assert.ok(atWindow(a))
+	const b = settle(useCard(a, 'Bad Boy'))
+	assert.deepEqual([b.insts[me].dmg, b.players[0].form, b.insts[ids[0]].zone, b.players[0].hand.length], [g.insts[me].dmg, 'alter', 'discard', g.players[0].hand.length + 2])
+	assert.ok(settle(a).insts[me].dmg > g.insts[me].dmg)
+	// a minion's attack is not the villain's
+	const m = put(g, '01101', 'engaged', -1)
+	let c = act(g, m)
+	while (c.queue[0]?.kind === 'defend') c = answer(c, null)
+	assert.equal(atWindow(c), false)
+	const gun = CARDS.find((x) => x.n === 'Element Gun')!.c
+	const obl = encCard(g, '17024')
+	const none = settle(answer(revealCard(g, obl), 1))
+	assert.equal(none.insts[main].thr - g.insts[main].thr, 3)
+	const two = [put(g, gun, 'play'), put(g, gun, 'play')]
+	const one = settle(answer(revealCard(g, obl), 1))
+	assert.equal(one.insts[main].thr, g.insts[main].thr)
+	assert.deepEqual(two.map((u) => one.insts[u].zone).sort(), ['discard', 'play'])
+	assert.equal(one.insts[obl].zone, 'encDiscard')
+})
+
+test('Gamora: her obligation takes 2 events, and her nemesis cards find her wherever she sits', () => {
+	const { g, ids } = fight('gam', ['01088', '18003', '18004', '18005'])
+	const events = ids.filter((u) => card(g.insts[u].code).t === 'event')
+	assert.ok(events.length >= 2)
+	const a = settle(answer(revealCard(g, encCard(g, '18024')), 1))
+	assert.equal(events.filter((u) => a.insts[u].zone === 'discard').length, 2)
+	assert.equal(a.insts[ids[0]].zone, 'hand')
+	const ally = put(g, CARDS.find((x) => x.n === 'Nebula' && x.t === 'ally')!.c, 'play')
+	const minion = encCard(g, '18026')
+	const b = settle(revealCard(g, minion))
+	assert.deepEqual([b.insts[ally].zone, b.insts[minion].zone], ['discard', 'engaged'])
+	// two players: Gamora is the second one, the first one reveals the cards
+	const t = ready(game('rhino', ['spider_man', 'gam']))
+	const [spidey, gamora] = t.players.map((p) => p.ident)
+	const way = encCard(t, '18028')
+	const surges = (x: Game) => x.log.filter((l) => /^Surge: /.test(l.t)).length
+	const c = settle(revealCard(t, way))
+	assert.deepEqual([c.insts[gamora].stun, c.insts[gamora].conf, c.insts[spidey].stun, c.insts[spidey].conf], [1, 1, 0, 0])
+	assert.equal(surges(c), surges(t))
+	t.insts[gamora].conf = 1
+	assert.equal(surges(settle(revealCard(t, way))), surges(t) + 1)
+	const steps = parse(card('18025')).abilities[0].steps
+	const d = settle(resolveSteps(t, steps, { area: 0, player: 0, src: t.areas[0].villain }))
+	assert.deepEqual([dealt(d, 0) - dealt(t, 0), dealt(d, 1) - dealt(t, 1)], [0, 1])
+})
+
+test('Drax: 3 vengeance counters at most, then a card; changing form heals 2 for each; Yotat attacks with +1 ATK, or else the villain', () => {
+	const { g, me, v } = fight('drax')
+	g.players[0].hand = []
+	g.insts[me].ctr = 2
+	const struck = (x: Game) => {
+		x = strike(x)
+		while (x.queue.length) x = atWindow(x) ? useCard(x, 'Drax') : answer(x, null)
+		return x
+	}
+	const a = struck(g)
+	assert.deepEqual([a.insts[me].ctr, a.players[0].hand.length], [3, 0])
+	a.insts[me].ex = false
+	const b = struck(a)
+	assert.deepEqual([b.insts[me].ctr, b.players[0].hand.length], [3, 1])
+	b.insts[me].dmg = 7
+	b.players[0].flippedThisRound = false
+	const c = settle(apply(b, { t: 'flip', player: 0 }))
+	assert.deepEqual([c.players[0].form, c.insts[me].ctr, c.insts[me].dmg], ['alter', 0, 1])
+	// "I Will Destroy You!"
+	const card29 = encCard(g, '19029')
+	g.areas[0].encDeck = []
+	stack(g, [BOOSTS[0], BOOSTS[0], BOOSTS[0]])
+	const alone = settle(revealCard(g, card29))
+	assert.equal(alone.insts[me].dmg - g.insts[me].dmg, stat(g, v, 'atk'))
+	const yotat = put(g, CARDS.find((x) => x.n === 'Yotat the Destroyer')!.c, 'engaged', 0)
+	const both = settle(revealCard(g, card29))
+	assert.equal(both.insts[me].dmg - g.insts[me].dmg, stat(g, yotat, 'atk') + 1)
+})
+
+test('Groot never has more than 10 growth counters', () => {
+	const { g, ids, me } = fight('groot', ['16002'])
+	g.insts[me].ctr = 9
+	assert.equal(settle(apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] })).insts[me].ctr, 10)
+})

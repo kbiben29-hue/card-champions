@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**36 of 209 jobs done. 2276 of 4187 cards (54%) need nothing more.**
+**39 of 209 jobs done. 2295 of 4187 cards (55%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (17/71)
+## 2. Heroes (20/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -63,11 +63,11 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-vnm** ~~Venom (Flash Thompson)~~
 - [x] **H-groot** ~~Groot (Groot)~~
 - [x] **H-rocket** ~~Rocket Raccoon (Rocket Raccoon)~~
-- [ ] **H-stld** Star-Lord (Peter Quill) · 6
-- [ ] **H-gam** Gamora (Gamora) · 6
-- [ ] **H-drax** Drax (Drax) · 2
+- [x] **H-stld** ~~Star-Lord (Peter Quill)~~
+- [x] **H-gam** ~~Gamora (Gamora)~~
+- [x] **H-drax** ~~Drax (Drax)~~
 - [ ] **H-storm** Storm (Ororo Munroe) · 15
-- [ ] **H-cyclops** Cyclops (Scott Summers) · 11
+- [ ] **H-cyclops** Cyclops (Scott Summers) · 10
 - [ ] **H-phoenix** Phoenix (Jean Grey) · 5
 - [ ] **H-ant** Ant-Man (Scott Lang) · 8
 - [ ] **H-daredevil** Daredevil (Matt Murdock) · 14
@@ -82,14 +82,14 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-magneto** Magneto (Erik Lehnsherr) · 10
 - [ ] **H-nightcrawler** Nightcrawler (Kurt Wagner) · 13
 - [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 9
-- [ ] **H-wsp** Wasp (Nadia Van Dyne) · 8
+- [ ] **H-wsp** Wasp (Nadia Van Dyne) · 7
 - [ ] **H-qsv** Quicksilver (Pietro Maximoff) · 6
-- [ ] **H-nebu** Nebula (Nebula) · 15
+- [ ] **H-nebu** Nebula (Nebula) · 14
 - [ ] **H-valk** Valkyrie (Brunnhilde) · 7
 - [ ] **H-warm** War Machine (James Rhodes) · 4
 - [ ] **H-iceman** Iceman (Bobby Drake) · 14
 - [ ] **H-colossus** Colossus (Piotr Rasputin) · 9
-- [ ] **H-cable** Cable (Nathan Summers) · 12
+- [ ] **H-cable** Cable (Nathan Summers) · 11
 - [ ] **H-psylocke** Psylocke (Betsy Braddock) · 18
 - [ ] **H-jubilee** Jubilee (Jubilation Lee) · 5
 - [ ] **H-x23** X-23 (Laura Kinney) · 13
@@ -107,13 +107,13 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-ironheart** Ironheart (Riri Williams) · 13
 - [ ] **H-hercules** Hercules (Hercules) · 17
 - [ ] **H-bishop** Bishop (Lucas Bishop) · 7
-- [ ] **H-domino** Domino (Neena Thurman) · 16
-- [ ] **H-magik** Magik (Illyana Rasputin) · 11
+- [ ] **H-domino** Domino (Neena Thurman) · 12
+- [ ] **H-magik** Magik (Illyana Rasputin) · 9
 - [ ] **H-spectrum** Spectrum (Monica Rambeau) · 22
-- [ ] **H-maria_hill** Maria Hill (Maria Hill) · 24
+- [ ] **H-maria_hill** Maria Hill (Maria Hill) · 23
 - [ ] **H-tigra** Tigra (Greer Nelson) · 9
 - [ ] **H-hulkling** Hulkling (Teddy Altman) · 9
-- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 20
+- [ ] **H-wonder_man** Wonder Man (Simon Williams) · 19
 - [ ] **H-echo** Echo (Maya Lopez) · 13
 - [ ] **H-spiderham** Spider-Ham (Peter Porker) · 11
 - [ ] **H-spdr** SP//dr Suit (SP//dr Suit) · 17
@@ -133,7 +133,7 @@ The cards any hero can put in a deck.
 - [ ] **A-justice-q-s** Justice Q-S · 16
 - [ ] **A-justice-t-z** Justice T-Z · 7
 - [ ] **A-leadership-a-c** Leadership A-C · 18
-- [ ] **A-leadership-d-h** Leadership D-H · 12
+- [ ] **A-leadership-d-h** Leadership D-H · 11
 - [ ] **A-leadership-i-p** Leadership I-P · 27
 - [ ] **A-leadership-q-s** Leadership Q-S · 21
 - [ ] **A-leadership-t-z** Leadership T-Z · 14
@@ -167,17 +167,17 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-red_skull** The Rise of Red Skull (The Rise of Red Skull) · 16
 - [ ] **S-kang** Kang's Arrival (The Once and Future Kang) · 57
 - [ ] **S-brotherhood_of_badoon** Terrestrial Invasion (The Galaxy's Most Wanted) · 5
-- [ ] **S-infiltrate_the_museum** The Grand Collection (The Galaxy's Most Wanted) · 21
+- [ ] **S-infiltrate_the_museum** The Grand Collection (The Galaxy's Most Wanted) · 20
 - [ ] **S-escape_the_museum** The Missing Milano (The Galaxy's Most Wanted) · 8
 - [ ] **S-nebula** The Art of Evasion (The Galaxy's Most Wanted) · 11
-- [ ] **S-ronan** Interception Imminent (The Galaxy's Most Wanted) · 5
+- [ ] **S-ronan** Interception Imminent (The Galaxy's Most Wanted) · 4
 - [ ] **S-ebony_maw** Attack on Knowhere (The Mad Titan's Shadow) · 11
 - [ ] **S-tower_defense** Under Siege (The Mad Titan's Shadow) · 18
 - [ ] **S-thanos** The Infinity Stones (The Mad Titan's Shadow) · 15
 - [ ] **S-hela** Odin's Torment (The Mad Titan's Shadow) · 17
 - [ ] **S-loki** All Hail King Loki (The Mad Titan's Shadow) · 54
 - [ ] **S-the_hood** Making Connections (The Hood) · 12
-- [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 19
+- [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 18
 - [ ] **S-venom** "Leave Us Alone!" (Sinister Motives) · 10
 - [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 17
 - [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 46
@@ -222,9 +222,9 @@ By the box they came in.
 - [ ] **M-ron** Ronan Modular Set · 5
 - [ ] **M-trors** The Rise of Red Skull · 10
 - [ ] **M-toafk** The Once and Future Kang · 13
-- [ ] **M-gmw** The Galaxy's Most Wanted · 38
+- [ ] **M-gmw** The Galaxy's Most Wanted · 37
 - [ ] **M-mts** The Mad Titan's Shadow · 21
-- [ ] **M-hood** The Hood · 31
+- [ ] **M-hood** The Hood · 30
 - [ ] **M-sm** Sinister Motives · 56
 - [ ] **M-nova** Nova · 5
 - [ ] **M-ironheart** Ironheart · 4

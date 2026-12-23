@@ -3317,8 +3317,19 @@ export function costOf(g: Game, p: number, uid: number): number {
 			n += r.n
 		}
 	}
-	return Math.max(0, n)
+	return Math.max(0, n - (g.players[p].cheap ?? 0))
 }
+/** "When you play a card from your hand, … → reduce the cost" that this player's identity can still use (Star-Lord). */
+function cheaper(g: Game, p: number): { uid: number; k: number; ab: Ability; n: number } | undefined {
+	const uid = g.players[p].ident
+	const abs = abilitiesOf(g, uid)
+	for (let k = 0; k < abs.length; k++) {
+		const s = abs[k].steps.find((s) => s.k === 'cheaper')
+		if (s?.k === 'cheaper' && (!abs[k].form || abs[k].form === g.players[p].form) && !usedUp(g, uid, k, abs[k])) return { uid, k, ab: abs[k], n: s.n }
+	}
+}
+/** the game as it is while a card is played for n less */
+const discounted = (g: Game, p: number, n: number): Game => ({ ...g, players: g.players.map((q) => (q.id === p ? { ...q, cheap: n } : q)) })
 /** Do these resources pay for this card: enough of them, and the types its Requirement asks for? */
 function covers(g: Game, rs: string, cost: number, paidFor?: number): boolean {
 	if (rs.length < cost) return false
@@ -3788,10 +3799,17 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'counter': {
 			const t = s.who ? (fixedTargets(g, s.who, ctx) ?? []) : [src]
 			const cn = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
+			let moved = 0
 			for (const u of t) {
-				if (g.insts[u]) bump(g, u, cn)
+				if (!g.insts[u]) continue
+				const add = s.max === undefined ? cn : Math.min(cn, Math.max(0, s.max - I(g, u).ctr))
+				if (cn < 0) moved += Math.min(-cn, I(g, u).ctr)
+				if (add || !cn) bump(g, u, add)
+				if (add > 0) moved += add
 			}
-			ctx.did = t.length > 0
+			// "remove all … counters. … for each counter removed this way"
+			if (s.n === -99) ctx.paid = { n: moved, cards: [] }
+			ctx.did = s.max === undefined ? t.length > 0 : moved > 0
 			return next()
 		}
 		case 'choosePlayer': {
@@ -4310,7 +4328,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'dropRes':
 		case 'dropAll': {
-			const out = s.k === 'dropRes' ? g.players[p].hand.filter((u) => printedRes(g, u).includes(s.r)) : Object.values(g.insts).filter((x) => x.zone === 'play' && x.ctrl === p && s.names.includes(face(x).n.toLowerCase())).map((x) => x.uid)
+			const out = s.k === 'dropRes' ? g.players[p].hand.filter((u) => printedRes(g, u).includes(s.r)) : Object.values(g.insts).filter((x) => x.zone === 'play' && (s.ally ? x.area === area && face(x).t === 'ally' : x.ctrl === p) && s.names.includes(face(x).n.toLowerCase())).map((x) => x.uid).slice(0, s.one ? 1 : undefined)
 			for (const u of out) {
 				log(g, `${g.players[p].name} discards ${nameOf(g, u)}.`, p)
 				if (s.k === 'dropRes') moveTo(g, u, 'discard')
@@ -4621,8 +4639,34 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const t = fixedTargets(g, s.who, ctx) ?? []
 			j.i++
 			ctx.did = false // "if no attack was made this way"
-			for (const u of t) if (g.insts[u]?.zone === 'engaged' || g.insts[u]?.zone === 'villain') g.jobs.push({ ...activation(g, area, u, p, 'attack'), by: src })
+			for (const u of t) if (g.insts[u]?.zone === 'engaged' || g.insts[u]?.zone === 'villain') g.jobs.push({ ...activation(g, area, u, p, 'attack'), by: src, ...(s.plus ? { plus: s.plus } : {}) })
 			return false
+		}
+		case 'cheaper': // cheaper(): part of playing the card
+			return next()
+		case 'asPlayer': {
+			const q = g.players.find((q) => q.area === area && !q.out && [q.hero, q.alter].some((c) => card(c).n.toLowerCase() === s.name))
+			j.i++
+			if (q) pushSteps(g, s.steps, { ...ctx, player: q.id })
+			return false
+		}
+		case 'swapTop': {
+			const pl = g.players[p]
+			const top = s.of === 'deck' ? pl.deck[0] : pl.discard.at(-1)
+			if (top === undefined || !pl.hand.length) {
+				log(g, `${srcName}: nothing to swap.`, p)
+				return next()
+			}
+			if (j.pick === undefined || !pl.hand.includes(j.pick)) {
+				ask(g, { who: p, kind: 'searchPick', options: [...pl.hand], text: `${srcName}: choose a card in your hand to swap with the top card of your ${s.of === 'deck' ? 'deck' : 'discard pile'}.`, card: src })
+				return false
+			}
+			const u = j.pick
+			j.pick = undefined
+			moveTo(g, top, 'hand')
+			moveTo(g, u, s.of)
+			log(g, `${pl.name} swaps a card with the top card of their ${s.of === 'deck' ? 'deck' : 'discard pile'}.`, p)
+			return next()
 		}
 		case 'discardAfterAttack': {
 			const aj = [...g.jobs].reverse().find((x) => x.k === 'activate') as (Job & { discardAfter?: number[] }) | undefined
@@ -5349,7 +5393,9 @@ export function playProblem(g: Game, p: number, uid: number, free = false): stri
 	const cost = costOf(g, p, uid)
 	if (!free && !affordable(g, p, cost, [uid], uid)) {
 		const need = pr.rules.find((r) => r.k === 'need')
-		return `costs ${cost}${need ? ` (with ${[...need.r].map((r) => RES_NAME[r]).join(' + ')})` : ''}: not enough resources`
+		const off = g.players[p].cheap === undefined ? cheaper(g, p) : undefined
+		const hint = off && affordable(discounted(g, p, off.n), p, Math.max(0, cost - off.n), [uid], uid) ? `. Tap it to play it for ${off.n} less` : ''
+		return `costs ${cost}${need ? ` (with ${[...need.r].map((r) => RES_NAME[r]).join(' + ')})` : ''}: not enough resources${hint}`
 	}
 	const ab = c.t === 'event' ? playedAbility(pr) : undefined
 	if (ab?.cost.length && !(free ? canPay(g, p, uid, ab.cost) : payFor(g, p, uid, ab))) return `you can't pay “${ab.text.split('→')[0].replace(/^[^:]*:\s*/, '').trim()}”`
@@ -5504,6 +5550,9 @@ export function apply(g0: Game, it: Intent): Game {
 		}
 		case 'play': {
 			if (!canAct(g, p)) throw new Error('not your turn')
+			const off = it.cheaper ? cheaper(g, p) : undefined
+			if (it.cheaper && !off) throw new Error('already used')
+			if (off) pl.cheap = off.n
 			const why = playProblem(g, p, it.uid)
 			if (why) throw new Error(why)
 			const c = C(g, it.uid)
@@ -5512,7 +5561,17 @@ export function apply(g0: Game, it: Intent): Game {
 			const pay = it.pay.length ? it.pay : (payFor(g, p, it.uid, ab) ?? [])
 			if (!spend(g, p, cost, pay, it.uid)) throw new Error('not enough resources')
 			log(g, `${pl.name} plays ${c.n}${cost ? ` (pays ${cost})` : ''}.`, p)
-			lay(g, p, it.uid, it.target)
+			if (off) {
+				// its own cost comes first: before the card does anything
+				pl.cheap = undefined
+				markUsed(g, off.uid, off.k, off.ab)
+				const from = g.jobs.length
+				for (const s of off.ab.cost.flatMap((q) => (q.k === 'do' ? q.steps : []))) if (s.k === 'dealEncounter') dealTo(g, p)
+				log(g, `${nameOf(g, off.uid)}: ${off.n} less to pay, and ${pl.name} is dealt an encounter card.`, p)
+				const first = g.jobs.splice(from)
+				lay(g, p, it.uid, it.target)
+				g.jobs.push(...first)
+			} else lay(g, p, it.uid, it.target)
 			break
 		}
 		case 'ability': {
@@ -5524,6 +5583,7 @@ export function apply(g0: Game, it: Intent): Game {
 				// resource abilities can be used any time you could pay
 			} else if (!canAct(g, p)) throw new Error('not your turn')
 			if (ab.form && ab.form !== pl.form) throw new Error(`${ab.form === 'hero' ? 'Hero' : 'Alter-Ego'} form only`)
+			if (ab.steps.some((s) => s.k === 'cheaper')) throw new Error('use it from the card you play')
 			if (ab.first && firstPlayer(g, pl.area) !== p) throw new Error('only the first player can do this')
 			if (usedUp(g, it.uid, it.ab, ab)) throw new Error('already used')
 			if (!canPayCost(g, p, it.uid, ab)) throw new Error("you can't pay that cost")
@@ -5713,6 +5773,11 @@ export function actionsFor(g: Game, p: number, uid: number): { label: string; in
 		out.push({ label: `Attack (${stat(g, uid, 'atk')})${face(x).ac ? ` · takes ${face(x).ac}` : ''}`, intent: { t: 'ally', player: p, uid, power: 'attack' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : cannotBasic(g, uid, 'attack') ? `can't (${cannotBasic(g, uid, 'attack')})` : !canToll(g, p, basicTolls(g, p, uid, 'attack')) ? "can't pay the additional cost" : undefined })
 		out.push({ label: `Thwart (${stat(g, uid, 'thw')})${face(x).tc ? ` · takes ${face(x).tc}` : ''}`, intent: { t: 'ally', player: p, uid, power: 'thwart' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : cannotBasic(g, uid, 'thwart') ? `can't (${cannotBasic(g, uid, 'thwart')})` : undefined })
 	}
+	const off = pl.hand.includes(uid) || asIfInHand(g, p).includes(uid) ? cheaper(g, p) : undefined
+	if (off && face(x).t !== 'resource' && costOf(g, p, uid) > 0) {
+		const h = discounted(g, p, off.n)
+		out.push({ label: `“What could go wrong?” Play for ${costOf(h, p, uid)}, and be dealt 1 encounter card`, intent: { t: 'play', player: p, uid, pay: [], cheaper: true }, why: playProblem(h, p, uid) ?? (my ? undefined : 'not your turn') })
+	}
 	// encounter cards in play with an Action ("Hero Action: Spend [physical][physical][physical] → discard this card")
 	if (x.owner < 0 && ['main', 'side', 'env', 'attached', 'villain', 'engaged'].includes(x.zone) && x.area === pl.area) {
 		abilitiesOf(g, uid).forEach((ab, k) => {
@@ -5726,17 +5791,20 @@ export function actionsFor(g: Game, p: number, uid: number): { label: string; in
 		abilitiesOf(g, uid).forEach((ab, k) => {
 			if (!['action', 'resource', 'response', 'interrupt'].includes(ab.timing)) return
 			if ((ab.when || x.zone === 'hand') && !(ab.when && holds(g, uid, ab))) return
+			const inPlay = ab.steps.some((s) => s.k === 'cheaper') // chosen on the card you play
 			if (momentOf(x.zone === 'identity' ? formCard(g, p) : face(x), ab)) return // the game offers it at its moment
 			const why =
 				ab.form && ab.form !== pl.form
 					? `${ab.form === 'hero' ? 'hero' : 'alter-ego'} form only`
 					: usedUp(g, uid, k, ab)
 						? 'used'
-						: !canPayCost(g, p, uid, ab)
-							? "can't pay"
-							: ab.timing !== 'resource' && !my
-								? 'not your turn'
-								: undefined
+						: inPlay
+							? 'tap the card you want to play'
+							: !canPayCost(g, p, uid, ab)
+								? "can't pay"
+								: ab.timing !== 'resource' && !my
+									? 'not your turn'
+									: undefined
 			const label = ab.text.replace(/^([^:]*):\s*/, (_, h) => `${h.replace(/ \(.+\)/, '')}: `)
 			out.push({ label, intent: { t: 'ability', player: p, uid, ab: k }, why })
 		})

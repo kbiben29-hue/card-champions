@@ -93,7 +93,8 @@ export type Step =
 	| { k: 'resolveRevealed' }
 	| { k: 'removeSelf' }
 	| { k: 'exhaustHeroCost' }
-	| { k: 'counter'; n: Num; who?: Who }
+	/** max: never more than this many on it (then "if you cannot" is true) */
+	| { k: 'counter'; n: Num; who?: Who; max?: number }
 	| { k: 'encSearch'; what: string; then: 'reveal' | 'play' | 'engage' | 'hand'; discard: boolean; host?: Who }
 	| { k: 'fdBoost'; who: Who | 'thisEnemy'; n: number; discardSelf?: boolean }
 	| { k: 'pick'; who: Who }
@@ -129,7 +130,7 @@ export type Step =
 	| { k: 'ifStatus'; s: 'stun' | 'conf' | 'tough'; who: Who; steps: Step[] }
 	| { k: 'forEachPlayer'; steps: Step[] }
 	| { k: 'revealTop' }
-	| { k: 'enemyAttacks'; who: Who }
+	| { k: 'enemyAttacks'; who: Who; plus?: number }
 	| { k: 'thatCard'; then: 'reveal' | 'play' | 'engage' | 'engageFirst' | 'hand' }
 	| { k: 'discardAfterAttack' }
 	| { k: 'lookTop'; n: number; rest?: 'bottom' }
@@ -245,12 +246,19 @@ export type Step =
 	| { k: 'swapStatus' }
 	/** discard each card with this printed resource from your hand; each of these cards you have in play */
 	| { k: 'dropRes'; r: string }
-	| { k: 'dropAll'; names: string[] }
+	/** one: just one of them; ally: the ally with that name, whoever controls it */
+	| { k: 'dropAll'; names: string[]; one?: true; ally?: true }
 	/** acceleration tokens on this card */
 	| { k: 'accelHere'; n: number }
 	/** this minion attacks the player with the fewest hit points left; surge if that defeated somebody or it didn't attack */
 	| { k: 'hunt'; name: string }
 	| { k: 'surgeIfKill' }
+	/** "When you play a card from your hand, … → reduce its cost by n": a second way to play a card (cheaper() in engine.ts) */
+	| { k: 'cheaper'; n: number }
+	/** swap a card in your hand with the top card of your deck / discard pile */
+	| { k: 'swapTop'; of: 'deck' | 'discard' }
+	/** "… Gamora": the player with that identity does this, whoever revealed the card */
+	| { k: 'asPlayer'; name: string; steps: Step[] }
 	| { k: 'manual'; text: string }
 
 export type Timing =
@@ -497,6 +505,18 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^(take|deal) (\d+) additional (indirect )?damage$/i))) s = `${m[1]} ${m[2]} ${m[3] ?? ''}damage`
 	if ((m = s.match(/^discard the highest[- ]cost (upgrade|support|ally) you control$/i))) return [{ k: 'cost', c: { k: 'cards', act: 'discard', from: 'play', mine: true, what: [{ kind: m[1].toLowerCase() as 'upgrade', top: true }], n: 1, text: s } }]
 	if ((m = s.match(/^if no (?:upgrade|support|ally|card) was discarded this way, this card gains surge$/i))) return [{ k: 'surgeIfNot' }]
+	if ((m = s.match(/^(place (?:\d+|an?) [\w -]*counters? .+?) \(to a maximum of (\d+)\)$/i))) {
+		const st = sentence(m[1], names, villainNames)
+		if (st?.length === 1 && st[0].k === 'counter') return [{ ...st[0], max: Number(m[2]) }]
+	}
+	if ((m = s.match(/^reduce the cost to play that card by (\d+)$/i))) return [{ k: 'cheaper', n: Number(m[1]) }]
+	if ((m = s.match(/^swap a card in your hand with the top card of your (deck|discard pile)$/i))) return [{ k: 'swapTop', of: /deck/i.test(m[1]) ? 'deck' : 'discard' }]
+	if ((m = s.match(/^heal (\d+) damage from (?:him|her|them) for each [\w -]*counter removed this way$/i))) return [{ k: 'heal', n: { mul: Number(m[1]), count: 'things paid' }, who: 'hero' }]
+	if ((m = s.match(/^deal 1 facedown encounter card to (.+)$/i)) && NAMES.identities.has(m[1].toLowerCase())) return [{ k: 'asPlayer', name: m[1].toLowerCase(), steps: [{ k: 'dealEncounter', each: false }] }]
+	if ((m = s.match(/^choose and discard (\d+) (events|allies|upgrades|supports) from your hand$/i)))
+		return [{ k: 'cost', c: { k: 'cards', act: 'discard', from: 'hand', what: [{ kind: m[2].toLowerCase().replace(/ies$/, 'y').replace(/s$/, '') }], n: Number(m[1]), text: s } }]
+	if ((m = s.match(/^discard the (.+) ally from play$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'dropAll', names: [m[1].toLowerCase()], ally: true }]
+	if ((m = s.match(/^discard an? (.+) from play$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'dropAll', names: [m[1].toLowerCase()], one: true }]
 	if ((m = s.match(/^discard (.+) from play$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'dropAll', names: [m[1].toLowerCase()] }]
 	// what powerBody() already understood
 	if ((m = s.match(/^⟪plus (-?\d+)(?:\|(.+))?⟫$/))) return [{ k: 'powerPlus', n: m[2] ? eachNum(m[2], Number(m[1]))! : Number(m[1]) }]
@@ -934,6 +954,10 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const w = whoOf(m[1], names)
 		if (w && w.startsWith('named:')) return [{ k: 'enemyAttacks', who: w }]
 	}
+	if ((m = s.match(/^(.+?) attacks (?:your hero|you) with \+(\d+) ATK$/i))) {
+		const w = whoOf(m[1], names)
+		if (w && (w === 'villain' || w.startsWith('named:'))) return [{ k: 'enemyAttacks', who: w, plus: Number(m[2]) }]
+	}
 	if (/^exhaust your identity( card)?$/i.test(s)) return [{ k: 'exhaust', who: 'hero' }]
 	if ((m = s.match(/^give (the villain|.+?) and each minion engaged with you a tough status card$/i))) return [{ k: 'status', s: 'tough', who: 'villain' }, { k: 'status', s: 'tough', who: 'myMinions' }]
 	if ((m = s.match(/^(?:then, )?at the end of this attack, discard (.+)$/i))) return [{ k: 'discardAfterAttack' }]
@@ -1245,6 +1269,7 @@ function spendOf(cost: string): Step | null {
 export function effect(text: string, names: string[], villainNames: string[] = []): Step[] {
 	// "- Exhaust the Milano." lines are bullets too; a text that starts with bullets is a choice
 	let t = text.trim().replace(/^\s*-\s?(?=[A-Z])/gm, '• ').replace(/ \(first player decides ties\.?\)\.?/gi, '.')
+	t = t.replace(/choose a card in your hand\. swap that card with/i, 'Swap a card in your hand with')
 	const seq = t.match(/^make the following \d+ attacks in order:\s*([\s\S]*)$/i)
 	if (seq) t = seq[1].replace(/•\s*/g, '')
 	// "If that card's printed resource has:\n[physical] - Stun that enemy.\n…" / "If you are in:\n• hero form, …"
@@ -1309,6 +1334,25 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 		.filter(Boolean)
 	let m2: RegExpMatchArray | null
 	for (const p of parts) {
+		const last = out[out.length - 1]
+		// the game knows whether it worked
+		m2 = last?.k === 'dropAll' || (last?.k === 'counter' && last.max !== undefined) ? p.match(/^if you cannot, (.+)$/i) : last?.k === 'enemyAttacks' ? p.match(/^if no attack was made this way, (.+)$/i) : null
+		if (m2 && !/this card gains surge/i.test(m2[1])) {
+			const st = sentence(m2[1], names, villainNames)
+			if (st?.length) {
+				out.push({ k: 'otherwise', steps: st })
+				continue
+			}
+		}
+		// "Stun and confuse Gamora. If Gamora is already stunned or confused, …": looked at before the status cards are given
+		if ((m2 = p.match(/^stun and confuse (.+?)\.?$/i)) && NAMES.identities.has(m2[1].toLowerCase())) {
+			out.push({ k: 'asPlayer', name: m2[1].toLowerCase(), steps: [{ k: 'status', s: 'stun', who: 'hero' }, { k: 'status', s: 'conf', who: 'hero' }] })
+			continue
+		}
+		if (last?.k === 'asPlayer' && (m2 = p.match(/^if (.+?) is already stunned or confused, this card gains surge\.?$/i)) && m2[1].toLowerCase() === last.name) {
+			last.steps.unshift(...(['stun', 'conf'] as const).map((x): Step => ({ k: 'ifStatus', s: x, who: 'hero', steps: [{ k: 'surge' }] })))
+			continue
+		}
 		const st = sentence(p, names, villainNames)
 		// "If X, Y. Otherwise, Z." → Z is the "No" answer of the question about X
 		const prev = out[out.length - 1]
@@ -2102,6 +2146,7 @@ function damageMoment(c: CardData, ab: Ability, t0: string): Moment | null {
 		const about = victim(s)
 		return about && { on, about, ...more }
 	}
+	if (/^when you would take any amount of damage from the villain's attack$/.test(t)) return { on: 'hurting', about: { is: 'you' }, by: { kinds: ['villain'] }, how: 'attack' }
 	if (/^after damage is placed here$/.test(t)) return { on: 'hurt', about: { is: 'self' } }
 	if ((m = t.match(/^(when|after) (.+?) (?:would (?:take|be dealt)|takes?|is dealt) (?:any amount of |at least (\d+) |more than (\d+) |(\d+) or more )?(consequential )?damage( while defending)?( exactly equal to his remaining hit points)?$/))) {
 		const min = m[3] || m[5] ? Number(m[3] ?? m[5]) : m[4] ? Number(m[4]) + 1 : 0
