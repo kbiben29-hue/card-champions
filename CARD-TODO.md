@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**49 of 209 jobs done. 2408 of 4188 cards (57%) need nothing more.**
+**51 of 209 jobs done. 2420 of 4188 cards (58%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (30/71)
+## 2. Heroes (32/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -74,14 +74,14 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-vision** ~~Vision (Vision)~~
 - [x] **H-falcon** ~~Falcon (Sam Wilson)~~
 - [x] **H-winter_soldier** ~~Winter Soldier (Bucky Barnes)~~
-- [ ] **H-ms_marvel** Ms. Marvel (Kamala Khan) · 9
-- [ ] **H-she_hulk** She-Hulk (Jennifer Walters) · 3
+- [x] **H-ms_marvel** ~~Ms. Marvel (Kamala Khan)~~
+- [x] **H-she_hulk** ~~She-Hulk (Jennifer Walters)~~
 - [ ] **H-nick_fury** Nick Fury (Nick Fury) · 22
 - [ ] **H-gambit** Gambit (Remy LeBeau) · 7
 - [ ] **H-rogue** Rogue (Anna Marie) · 10
 - [ ] **H-magneto** Magneto (Erik Lehnsherr) · 10
 - [ ] **H-nightcrawler** Nightcrawler (Kurt Wagner) · 13
-- [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 10
+- [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 8
 - [x] **H-wsp** ~~Wasp (Nadia Van Dyne)~~
 - [ ] **H-qsv** Quicksilver (Pietro Maximoff) · 6
 - [ ] **H-nebu** Nebula (Nebula) · 13
@@ -107,7 +107,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-ironheart** Ironheart (Riri Williams) · 12
 - [ ] **H-hercules** Hercules (Hercules) · 18
 - [ ] **H-bishop** Bishop (Lucas Bishop) · 7
-- [ ] **H-domino** Domino (Neena Thurman) · 10
+- [ ] **H-domino** Domino (Neena Thurman) · 9
 - [ ] **H-magik** Magik (Illyana Rasputin) · 9
 - [ ] **H-spectrum** Spectrum (Monica Rambeau) · 21
 - [ ] **H-maria_hill** Maria Hill (Maria Hill) · 23
@@ -116,7 +116,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-wonder_man** Wonder Man (Simon Williams) · 15
 - [ ] **H-echo** Echo (Maya Lopez) · 11
 - [ ] **H-spiderham** Spider-Ham (Peter Porker) · 10
-- [ ] **H-spdr** SP//dr Suit (SP//dr Suit) · 17
+- [ ] **H-spdr** SP//dr Suit (SP//dr Suit) · 16
 
 ## 3. Aspect and basic cards (0/26)
 
@@ -147,7 +147,7 @@ The cards any hero can put in a deck.
 - [ ] **A-basic-i-p** Basic I-P · 27
 - [ ] **A-basic-q-s** Basic Q-S · 20
 - [ ] **A-basic-t-z** Basic T-Z · 13
-- [ ] **A-pool-a-z** 'Pool A-Z · 25
+- [ ] **A-pool-a-z** 'Pool A-Z · 23
 
 ## 4. Villains (2/59)
 
@@ -177,7 +177,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-hela** Odin's Torment (The Mad Titan's Shadow) · 17
 - [ ] **S-loki** All Hail King Loki (The Mad Titan's Shadow) · 54
 - [ ] **S-the_hood** Making Connections (The Hood) · 12
-- [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 18
+- [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 17
 - [ ] **S-venom** "Leave Us Alone!" (Sinister Motives) · 10
 - [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 17
 - [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 46

@@ -252,6 +252,7 @@ export function readCond(text: string): Cond | null {
 const NAMED = "(?:him|her|it|here|this card|this scheme|your identity|[a-z][\\w' -]+)"
 const COUNTS = [
 	/^damage tokens? here$/,
+	/^this card's remaining hit points$/,
 	new RegExp(`^(?:[\\w-]+ )?counters? (?:here|on ${NAMED})$`),
 	/^acceleration tokens? on the main scheme$/,
 	/^obligations? in (?:play|your play area)$/,
@@ -646,6 +647,10 @@ export function readConstant(sentence: string, c: CardData, known: (name: string
 	// "Living Legend — Reduce …"
 	s = s.replace(/^[A-Z][\w' !-]{1,30} [—-] (?=[A-Z])/, '')
 	const out: Constant = { mods: [], rules: [], rest: [] }
+	// printed "X" (-1 in the data) in the stat box: "X is equal to Titania's remaining hit points."
+	const px = (c.t === 'minion' || c.t === 'ally') && s.match(/^X is equal to (?:the number of )?(.+)$/)
+	const count = px && readCount(px[1])
+	if (count) return { ...out, mods: (['atk', 'thw', 'sch', 'def'] as const).filter((q) => c[q] === -1).map((stat) => ({ stat, n: 1, who: 'self', per: count })) }
 	const whole = readRule(s)
 	if (whole) return { ...out, rules: whole }
 	// "… for each Defender character you control (to a maximum of 4) and can be spent for another player …"
@@ -659,6 +664,7 @@ export function readConstant(sentence: string, c: CardData, known: (name: string
 		if (c.t === 'main_scheme') for (const r of bans ?? []) if (r.k === 'no' && r.act === 'damage' && r.who === 'self') r.who = 'villain'
 		if (bans) return { ...out, rules: bans }
 	}
+	if (/^events attached to this card may be played as if they were in your hand\.?$/i.test(s)) return { ...out, rules: [{ k: 'fine' }] } // asIfInHand() in engine.ts
 	if (/^mass form\.?$/i.test(s)) return { ...out, rules: [{ k: 'fine' }] } // massOf() in engine.ts
 	const sick = s.match(/^while (.+?) is (engaged with you|attached to your identity), you are (confused|stunned)\.?$/i)
 	if (sick && (known(low(sick[1])) || low(sick[1]) === 'this card')) return { ...out, rules: [{ k: 'afflict', s: /^c/i.test(sick[3]) ? 'conf' : 'stun', ...(/^e/i.test(sick[2]) ? { if: [{ k: 'engaged' as const }] } : {}) }] }

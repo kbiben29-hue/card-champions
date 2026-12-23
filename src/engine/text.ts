@@ -51,7 +51,8 @@ export type Step =
 	| { k: 'ready'; who: Who }
 	| { k: 'exhaust'; who: Who }
 	| { k: 'surge'; that?: true }
-	| { k: 'surgeIfNot' }
+	/** by: milled = when the step before discarded / exhausted no cards, whatever happened since */
+	| { k: 'surgeIfNot'; by?: 'milled' }
 	| { k: 'activate'; mode: 'attack' | 'scheme' | 'activate'; minions?: boolean }
 	/** on: plus whatever is printed on this card of yours (Storm's Crown) */
 	| { k: 'resource'; r: string; on?: string }
@@ -67,7 +68,7 @@ export type Step =
 	/** discard an attachment whose printed text has one of these abilities ("hero action") from that enemy, or from anything */
 	| { k: 'pry'; on: 'that' | 'any'; has: string[]; may?: true }
 	| { k: 'choose'; options: { label: string; steps: Step[] }[] }
-	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'shuffle' | 'under'; top?: number; may?: boolean; /** up to this many, one after the other */ upTo?: number }
+	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'bottom' | 'shuffle' | 'under'; top?: number; may?: boolean; /** up to this many, one after the other */ upTo?: number }
 	| { k: 'deckUntil'; what: string; then?: 'hand' | 'play' }
 	| { k: 'branch'; mode: 'res' | 'form' | 'ask' | 'name'; rows: { cond: string; steps: Step[] }[] }
 	| { k: 'later'; when: 'phase' | 'round' | 'turn'; steps: Step[] }
@@ -136,10 +137,19 @@ export type Step =
 	| { k: 'playFree' }
 	/** this enemy (not the villain) activates against you */
 	| { k: 'foeActivates'; name: string; /** "that enemy", villain or minion */ that?: true }
-	| { k: 'deckMill'; n: number; each: boolean }
+	| { k: 'deckMill'; n: Num; each: boolean }
 	| { k: 'discardHand'; n: number | 'half'; random: boolean; each: boolean }
 	| { k: 'shield' }
 	| { k: 'otherwise'; steps: Step[] }
+	/** only if the step before did something ("…, then …") */
+	| { k: 'ifDid'; steps: Step[] }
+	/** attach a card from your hand facedown here (never more than max); add up to n of the cards attached here to your hand */
+	| { k: 'tuck'; what: string; max?: number }
+	| { k: 'untuck'; n: number; may?: true }
+	/** exhaust each ready card like this in play */
+	| { k: 'exhaustKind'; trait: string; kind: string }
+	/** this card's own text box is blank until the end of the phase */
+	| { k: 'hushSelf' }
 	| { k: 'shuffleIn' }
 	| { k: 'attachSelf'; who: Who }
 	/** this card goes on an ally, who then changes sides (Beguiled); that: the ally just discarded from the deck */
@@ -152,7 +162,8 @@ export type Step =
 	| { k: 'ifStatus'; s: 'stun' | 'conf' | 'tough'; who: Who; steps: Step[] }
 	| { k: 'forEachPlayer'; steps: Step[] }
 	| { k: 'revealTop' }
-	| { k: 'enemyAttacks'; who: Who; plus?: number; scheme?: true }
+	/** hero: "attacks your hero", so not in alter-ego form */
+	| { k: 'enemyAttacks'; who: Who; plus?: number; scheme?: true; hero?: true }
 	| { k: 'thatCard'; then: 'reveal' | 'play' | 'engage' | 'engageFirst' | 'hand' }
 	| { k: 'discardAfterAttack' }
 	| { k: 'lookTop'; n: number; rest?: 'bottom' }
@@ -548,6 +559,14 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		if (st?.length === 1 && st[0].k === 'counter') return [{ ...st[0], max: Number(m[2]) }]
 	}
 	if ((m = s.match(/^reduce the cost to play that card by (\d+)$/i))) return [{ k: 'cheaper', n: Number(m[1]) }]
+	if ((m = s.match(/^attach (?:1|an?) (card|event|aspect card) from your hand facedown here(?: \(to a maximum of (\d+)\))?$/i))) return [{ k: 'tuck', what: m[1].toLowerCase(), ...(m[2] ? { max: Number(m[2]) } : {}) }]
+	if ((m = s.match(/^add (up to )?(\d+) cards? attached (?:facedown )?here to your hand$/i))) return [{ k: 'untuck', n: Number(m[2]), ...(m[1] ? { may: true as const } : {}) }]
+	if ((m = s.match(/^place 1 card from your discard pile on the bottom of your deck, then (.+)$/i))) {
+		const then = sentence(m[1], names, villainNames)
+		if (then) return [{ k: 'search', what: 'card', zone: 'discard', then: 'bottom' }, { k: 'ifDid', steps: then }]
+	}
+	if ((m = s.match(/^exhaust each (\S+) (support|upgrade|ally) in play$/i))) return [{ k: 'exhaustKind', trait: m[1].toLowerCase(), kind: m[2].toLowerCase() }]
+	if (/^until the end of the phase, treat this card's printed text box as if it were blank$/i.test(s)) return [{ k: 'hushSelf' }]
 	if ((m = s.match(/^swap a card in your hand with the top card of your (deck|discard pile)$/i))) return [{ k: 'swapTop', of: /deck/i.test(m[1]) ? 'deck' : 'discard' }]
 	if ((m = s.match(/^heal (\d+) damage from (?:him|her|them) for each [\w -]*counter removed this way$/i))) return [{ k: 'heal', n: { mul: Number(m[1]), count: 'things paid' }, who: 'hero' }]
 	if ((m = s.match(/^deal 1 facedown encounter card to (.+)$/i)) && NAMES.identities.has(m[1].toLowerCase())) return [{ k: 'asPlayer', name: m[1].toLowerCase(), steps: [{ k: 'dealEncounter', each: false }] }]
@@ -1021,7 +1040,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		if (w) return [{ k: 'bonus', stat: m[3].toLowerCase() as 'atk', n: Number(m[2]), who: w }]
 	}
 	if (/^shuffle the encounter discard pile into the encounter deck$/i.test(s)) return [{ k: 'encReshuffle' }]
-	if ((m = s.match(/^place (\d+) acceleration tokens? on the main scheme$/i))) return [{ k: 'accel', n: Number(m[1]) }]
+	if ((m = s.match(/^(?:place (\d+) acceleration tokens? on the main scheme|give the main scheme (\d+) acceleration tokens?)$/i))) return [{ k: 'accel', n: Number(m[1] ?? m[2]) }]
 	if ((m = s.match(/^defeat (a|an|that|target) (non-elite )?minion$/i))) return [{ k: 'defeat', who: m[1] === 'that' ? 'that' : 'minion' }]
 	if ((m = s.match(/^give (that villain|this enemy|that enemy|the villain|him|her|this minion) (?:a|another) tough status card$/i)))
 		return [{ k: 'status', s: 'tough', who: /villain/i.test(m[1]) ? 'villain' : /that/i.test(m[1]) ? 'that' : 'thisCard' }]
@@ -1068,11 +1087,11 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	}
 	if ((m = s.match(/^(.+?) attacks (?:your hero|you)$/i))) {
 		const w = whoOf(m[1], names)
-		if (w && w.startsWith('named:')) return [{ k: 'enemyAttacks', who: w }]
+		if (w && w.startsWith('named:')) return [{ k: 'enemyAttacks', who: w, ...(/your hero$/i.test(s) ? { hero: true as const } : {}) }]
 	}
 	if ((m = s.match(/^(.+?) attacks (?:your hero|you) with \+(\d+) ATK$/i))) {
 		const w = whoOf(m[1], names)
-		if (w && (w === 'villain' || w.startsWith('named:'))) return [{ k: 'enemyAttacks', who: w, plus: Number(m[2]) }]
+		if (w && (w === 'villain' || w.startsWith('named:'))) return [{ k: 'enemyAttacks', who: w, plus: Number(m[2]), ...(/ your hero with /i.test(s) ? { hero: true as const } : {}) }]
 	}
 	if (/^exhaust your identity( card)?$/i.test(s)) return [{ k: 'exhaust', who: 'hero' }]
 	if ((m = s.match(/^give (the villain|.+?) and each minion engaged with you a tough status card$/i))) return [{ k: 'status', s: 'tough', who: 'villain' }, { k: 'status', s: 'tough', who: 'myMinions' }]
@@ -1094,6 +1113,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^discard the top (\d+|) ?cards? (?:of|from) the encounter deck$/i)) || (m = s.match(/^discard (\d+) cards? from the encounter deck$/i)))
 		return [{ k: 'encMill', n: m[1] ? Number(m[1]) : 1 }]
 	if ((m = s.match(/^discard cards from the (?:top of the )?encounter deck until an? (.+?) is discarded$/i))) return [{ k: 'encMill', n: 99, until: m[1] }]
+	if ((m = s.match(/^discard the top card of each player's deck for each (.+)$/i))) return [{ k: 'deckMill', n: { mul: 1, count: m[1].toLowerCase() }, each: true }]
 	if ((m = s.match(/^each player discards the top (\d+|) ?cards? of their deck$/i))) return [{ k: 'deckMill', n: m[1] ? Number(m[1]) : 1, each: true }]
 	if ((m = s.match(/^(each player )?discards? (\d+|a|an) (random )?cards? (?:at random )?from (?:your|their) hand$/i)))
 		return [{ k: 'discardHand', n: /^\d+$/.test(m[2]) ? Number(m[2]) : 1, random: !!m[3] || /at random/i.test(s), each: !!m[1] }]
@@ -1357,7 +1377,7 @@ function fallback(s: string, names: string[], villainNames: string[]): Step[] | 
 			if (st.every(Boolean)) return st.flat() as Step[]
 		}
 	}
-	if ((m = s.match(/^(?:choose and )?discard (?:an?|the) (.+? (?:card|upgrade|support|ally)) you control( with the highest cost)?$/i))) {
+	if ((m = s.match(/^(?:choose and )?discard (?:an?|the|1) (.+? (?:card|upgrade|support|ally)) you control( with the highest cost)?$/i))) {
 		const what = matchOf(m[1])
 		if (what?.some((q) => q.traits)) return [{ k: 'cost', c: { k: 'cards', act: 'discard', from: 'play', mine: true, what: what.map((q) => (m![2] ? { ...q, top: true as const } : q)), n: 1, text: s.replace(/^choose and /i, '') } }]
 	}
@@ -1450,7 +1470,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 	const out: Step[] = []
 	// split into sentences (keep "e.g." safe enough) and also on " and " joins handled per sentence
 	const parts = t
-		.split(/(?<=\.)\s+|(?<=!)\s+(?=[A-Z])|\n+/)
+		.split(/(?<=\.)(?<!\b(?:Ms|Mr|Mrs|Dr)\.)\s+|(?<=!)\s+(?=[A-Z])|\n+/)
 		.map((p) => p.trim())
 		.filter(Boolean)
 	let m2: RegExpMatchArray | null
@@ -1462,6 +1482,25 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 			const st = sentence(m2[1], names, villainNames)
 			if (st?.length) {
 				out.push({ k: 'otherwise', steps: st })
+				continue
+			}
+		}
+		// "Titania attacks your hero. If Titania did not attack, heal all damage from Titania and this card gains surge."
+		if (last?.k === 'enemyAttacks' && (m2 = p.match(/^if (.+?) did not attack, (.+?) and this card gains surge\.?$/i)) && last.who === `named:${m2[1].toLowerCase()}`) {
+			const st = sentence(m2[2], names, villainNames)
+			if (st) {
+				out.push({ k: 'otherwise', steps: [...st, { k: 'surge' }] })
+				continue
+			}
+		}
+		// "Exhaust each Persona support in play. For each support exhausted this way, …. If no Persona support was exhausted this way, …"
+		if (out.some((x) => x.k === 'exhaustKind')) {
+			if ((m2 = p.match(/^for each \w+ exhaust(?:ed)? this way, the villain heals (\d+) damage\.?$/i))) {
+				out.push({ k: 'heal', who: 'villain', n: { expr: 'milled:card', mul: Number(m2[1]) } })
+				continue
+			}
+			if (/^if no .+ was exhausted this way, this card gains surge\.?$/i.test(p)) {
+				out.push({ k: 'surgeIfNot', by: 'milled' })
 				continue
 			}
 		}

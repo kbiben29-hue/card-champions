@@ -3944,3 +3944,117 @@ test('Winter Soldier: Red Room Programming, Hydra Hit Squad and High-Tech Armame
 	assert.deepEqual([c.insts[arm].zone, c.insts[arm].host], ['attached', f.v])
 	assert.equal(c.insts[f.me].dmg, stat(c, f.v, 'atk'))
 })
+
+test('Ms. Marvel: Teen Spirit finds one of her cards, Aamir swaps a card, Bruno keeps cards and gives them back', () => {
+	const f = fight('ms_marvel', ['01088', '01089', '01090', '05003'], ['05006', '05007'])
+	const g = f.g
+	g.players[0].form = 'alter'
+	g.insts[f.me].code = g.players[0].alter
+	const pl = g.players[0]
+	const [aamir, bruno] = f.ids.slice(4)
+	const isHers = (u: number) => card(g.insts[u].code).st === 'ms_marvel'
+	const first = pl.deck.findIndex(isHers)
+	assert.ok(first >= 0)
+	const want = pl.deck[first]
+	const a = useAct(g, f.me, /teen spirit|discard cards/i)
+	assert.deepEqual([a.insts[want].zone, a.players[0].discard.length - pl.discard.length], ['hand', first])
+
+	// nothing in the discard pile: no card is drawn either
+	const none = structuredClone(g)
+	for (const u of none.players[0].discard.splice(0)) none.insts[u].zone = 'removed'
+	assert.equal(settle(useAct(none, aamir, /aamir|discard pile/i)).players[0].hand.length, 4)
+	const u = pl.deck[0]
+	const b0 = structuredClone(none)
+	b0.players[0].deck.shift()
+	b0.players[0].discard.push(u)
+	b0.insts[u].zone = 'discard'
+	const b = settle(useAct(b0, aamir, /discard pile/i))
+	assert.deepEqual([b.players[0].deck.at(-1), b.players[0].hand.length, b.players[0].discard.length], [u, 5, 0])
+
+	let c = g
+	for (const card of f.ids.slice(0, 4)) {
+		c = answer(useAct(c, bruno, /attach 1 card/i), card)
+		assert.deepEqual([c.insts[card].zone, c.insts[card].host], ['removed', bruno])
+		c.insts[bruno].ex = false
+	}
+	assert.equal(c.players[0].hand.length, 0)
+	c = useAct(c, bruno, /add up to 3/i)
+	assert.equal(optionsOf(c).length, 4)
+	const one = answer(answer(c, f.ids[3]), null)
+	assert.deepEqual([one.players[0].hand, one.queue.length], [[f.ids[3]], 0])
+	for (const x of [0, 1, 2]) c = answer(c, f.ids[x])
+	assert.deepEqual([c.players[0].hand.length, c.queue.length, c.insts[f.ids[3]].host], [3, 0, bruno])
+})
+
+test("Ms. Marvel's nemesis: Generation Why? mills per ally and Persona, Harvest exhausts them, the Giant Robot can be switched off", () => {
+	const f = fight('ms_marvel', ['01089'], ['05002', '05006', '05007', '05009'])
+	const deck = f.g.players[0].deck.length
+	assert.equal(settle(reveal(f.g, '05026').g).players[0].deck.length, deck - 3)
+
+	f.g.insts[f.v].dmg = 5
+	f.g.insts[f.ids[2]].ex = true
+	const top = f.g.areas[0].encDeck[0]
+	const a = settle(reveal(f.g, '05029').g)
+	assert.deepEqual([a.insts[f.ids[3]].ex, a.insts[f.ids[1]].ex, a.insts[f.v].dmg, a.insts[top].zone], [true, false, 4, 'encDeck'])
+	// a villain without damage: no surge as long as something was exhausted
+	const well = structuredClone(f.g)
+	well.insts[f.v].dmg = 0
+	assert.equal(settle(reveal(well, '05029').g).insts[top].zone, 'encDeck')
+	well.insts[f.ids[3]].ex = true
+	assert.notEqual(settle(reveal(well, '05029').g).insts[top].zone, 'encDeck')
+
+	const home = settle(reveal(f.g, '05025').g)
+	assert.equal(home.queue.length, 0)
+	const drop = parse(card('05025')).abilities[0].steps.at(-1) as unknown as { options: { steps: never[] }[] }
+	const d = resolveSteps(f.g, drop.options[1].steps, { area: 0, player: 0, src: put(f.g, '05025', 'env', -1) })
+	assert.deepEqual(optionsOf(d), [f.ids[2], f.ids[3]])
+
+	const punch = (g: Game) => resolveSteps(g, [{ k: 'dmg', n: 3, to: 'that' }], { area: 0, player: 0, src: f.me, that: bot }).insts[bot].dmg
+	const bot = put(f.g, '05028', 'engaged', -1)
+	assert.equal(punch(f.g), 0)
+	let r = useAct(f.g, bot, /mental/i)
+	r = settle(r)
+	assert.equal(punch(r), 3)
+	r = settle(apply(r, { t: 'endTurn', player: 0 }))
+	assert.equal(r.insts[bot].hush, undefined)
+	assert.equal(punch(r), 0)
+})
+
+test("She-Hulk's nemesis: Titania hits as hard as she is healthy, Titania's Fury heals her when she can't attack; Legal Work", () => {
+	const f = fight('she_hulk')
+	const top = f.g.areas[0].encDeck[0]
+	const t = put(f.g, '01162', 'engaged', -1)
+	assert.equal(stat(f.g, t, 'atk'), 6)
+	f.g.insts[t].dmg = 4
+	assert.equal(stat(f.g, t, 'atk'), 2)
+	put(f.g, '01163', 'attached', -1, t)
+	assert.equal(stat(f.g, t, 'atk'), 5)
+	const hit = settle(reveal(f.g, '01164').g)
+	assert.deepEqual([hit.insts[f.me].dmg, hit.insts[t].dmg, hit.insts[top].zone], [5, 4, 'encDeck'])
+	const stunned = structuredClone(f.g)
+	stunned.insts[t].stun = 1
+	const s = settle(reveal(stunned, '01164').g)
+	assert.deepEqual([s.insts[f.me].dmg, s.insts[t].dmg], [0, 0])
+	assert.notEqual(s.insts[top].zone, 'encDeck')
+	const home = structuredClone(f.g)
+	home.players[0].form = 'alter'
+	home.insts[f.me].code = home.players[0].alter
+	assert.equal(settle(reveal(home, '01164').g).insts[t].dmg, 0)
+
+	const work = parse(card('01160')).abilities[0].steps.at(-1) as unknown as { options: { steps: never[] }[] }
+	const w = settle(resolveSteps(f.g, work.options[1].steps, { area: 0, player: 0, src: put(f.g, '01160', 'env', -1) }))
+	assert.equal(w.insts[f.main].ctr, f.g.insts[f.main].ctr + 1)
+})
+
+test('George Stacy: an event attached to him can be played as if in hand, three at most', () => {
+	const f = fight('spider_man', ['01005', '01005', '01005', '01005', '01088', '01089', '01090'], ['27007'])
+	const george = f.ids[7]
+	let g = f.g
+	for (const n of [0, 1, 2]) {
+		g = answer(useAct(g, george, /attach 1 event/i), f.ids[n])
+		g.insts[george].ex = false
+	}
+	assert.equal(useAct(g, george, /attach 1 event/i).queue.length, 0)
+	const a = settle(playIt(g, f.ids[0], f.v))
+	assert.deepEqual([a.insts[f.ids[0]].zone, a.insts[f.v].dmg > 0], ['discard', true])
+})

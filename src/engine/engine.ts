@@ -199,6 +199,9 @@ export function countOf(g: Game, area: number, p: number, what: string, src = -1
 	}
 	if (/^boost icons? on (?:the discarded card|that card)$/.test(w)) return 0
 	if (/^different resource types? used to pay for that event$/.test(w)) return new Set(g.paid ?? '').size
+	// "for each ally and Persona support in play"
+	const both = w.match(/^(\w+) and (\w+ (?:support|upgrade|ally)) in play$/)
+	if (both) return countOf(g, area, p, both[1], src) + countOf(g, area, p, both[2], src)
 	const mine = /engaged with you|you control|in your/i.test(w)
 	const m = w.match(/^(?:(.+?) )?(minion|enemy|enemies|villain|ally|allies|upgrade|support|character|side scheme|scheme|player|hero|card)s?\b/)
 	if (!m) return 0
@@ -308,6 +311,8 @@ export function stat(g: Game, uid: number, s: 'atk' | 'thw' | 'def' | 'sch' | 'r
 	const i = I(g, uid)
 	const c = face(i)
 	let base = (c as unknown as Record<string, number | undefined>)[s] ?? 0
+	// a printed X: its text says how much (Mod with who: 'self')
+	if (base < 0 && (c.t === 'minion' || c.t === 'ally')) base = 0
 	if (s === 'hp' && has(c, 'hpH')) base *= perHero(g, i.area)
 	// hit points are shared by both sides: use the hero side's printed value
 	if (s === 'hp' && i.zone === 'identity') base = card(g.players[i.owner].hero).hp ?? base
@@ -480,6 +485,7 @@ function tally(g: Game, x: Inst, p: number, what: string, who = x.uid): number {
 	const res = (u: number, r: string) => [...printedRes(g, u)].filter((q) => q === r[0]).length
 	let m: RegExpMatchArray | null
 	if (/^damage tokens? here$/.test(what)) return x.dmg
+	if (what === "this card's remaining hit points") return Math.max(0, stat(g, x.uid, 'hp') - x.dmg)
 	if (/^acceleration tokens? on the main scheme$/.test(what)) return I(g, ar.main).ctr
 	if (/^(?:[\w-]+ )?counters? on the main scheme$/.test(what)) return I(g, ar.main).mctr ?? 0
 	if ((m = what.match(/^threat on (.+)$/))) return I(g, m[1] === 'the main scheme' ? ar.main : (named1(m[1]) ?? ar.main)).thr * (m[1] === 'the main scheme' || named1(m[1]) !== undefined ? 1 : 0)
@@ -1321,6 +1327,7 @@ function endPlayerPhase(g: Game, area: number) {
 		pl.pool = ''
 		pl.gained = pl.gainedRound
 		pl.tireless = undefined
+		for (const x of Object.values(g.insts)) if (x.area === area && x.hush === 'phase') x.hush = undefined
 		// discard down happened through the 'discardDown' prompt answered at end of turn
 		drawUp(g, p)
 		for (const x of Object.values(g.insts)) if (x.uid === pl.ident || (x.ctrl === p && x.zone === 'play')) readyCard(g, x.uid)
@@ -3895,7 +3902,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			markSurge(g, s.that && ctx.that !== undefined ? ctx.that : src)
 			return next()
 		case 'surgeIfNot':
-			if (!ctx.did) markSurge(g, src)
+			if (s.by ? !ctx.milled?.length : !ctx.did) markSurge(g, src)
 			return next()
 		case 'activate': {
 			const mode = s.mode === 'activate' ? (g.players[p].form === 'hero' ? 'attack' : 'scheme') : s.mode
@@ -4964,6 +4971,59 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (!ctx.did) pushSteps(g, s.steps, ctx)
 			return false
 		}
+		case 'ifDid': {
+			j.i++
+			if (ctx.did) pushSteps(g, s.steps, ctx)
+			return false
+		}
+		case 'tuck': {
+			const pl = g.players[p]
+			const opts = s.max !== undefined && stashed(g, src).length >= s.max ? [] : pl.hand.filter((u) => u !== src && isWhat(g, u, s.what))
+			ctx.did = opts.length > 0
+			if (!opts.length) {
+				log(g, `${srcName}: no card can be attached.`, p)
+				return next()
+			}
+			if (j.pick === undefined || !opts.includes(j.pick)) {
+				ask(g, { who: p, kind: 'searchPick', options: opts, text: `${srcName}: choose a card from your hand to attach facedown.`, card: src })
+				return false
+			}
+			moveTo(g, j.pick, 'removed', { host: src })
+			log(g, `${pl.name} attaches a card facedown to ${srcName}.`, p)
+			return next()
+		}
+		case 'untuck': {
+			const opts = stashed(g, src).map((x) => x.uid)
+			j.picks ??= []
+			const take = !s.may && opts.length <= s.n ? opts : j.pick !== undefined && opts.includes(j.pick) ? [j.pick] : []
+			for (const u of take) {
+				moveTo(g, u, 'hand')
+				j.picks.push(u)
+				log(g, `${g.players[I(g, u).owner].name} takes back a card from ${srcName}.`, p)
+			}
+			j.pick = undefined
+			const left = opts.filter((u) => !take.includes(u))
+			if (left.length && j.picks.length < s.n) {
+				ask(g, { who: p, kind: 'searchPick', options: left, ...(s.may ? { skip: true } : {}), text: `${srcName}: choose ${s.may ? `up to ${s.n - j.picks.length} card${s.n - j.picks.length > 1 ? 's' : ''}` : 'a card'} to add to your hand.`, card: src })
+				return false
+			}
+			ctx.did = j.picks.length > 0
+			if (!opts.length && !j.picks.length) log(g, `${srcName}: no card is attached.`, p)
+			j.picks = undefined
+			return next()
+		}
+		case 'exhaustKind': {
+			const out = table(g, area).filter((x) => x.zone === 'play' && !x.ex && face(x).t === s.kind && hasAny(g, x.uid, [s.trait]))
+			for (const x of out) x.ex = true
+			if (out.length) log(g, `${srcName}: ${out.map((x) => nameOf(g, x.uid)).join(', ')} exhausted.`, p)
+			ctx.milled = out.map((x) => x.uid)
+			ctx.did = out.length > 0
+			return next()
+		}
+		case 'hushSelf':
+			I(g, src).hush = 'phase'
+			log(g, `${srcName}'s text box is blank until the end of the phase.`, p)
+			return next()
 		case 'ifInPlay': {
 			const here = named(g, area, s.name).length > 0
 			j.i++
@@ -5013,7 +5073,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return false
 		}
 		case 'enemyAttacks': {
-			const t = fixedTargets(g, s.who, ctx) ?? []
+			const t = s.hero && g.players[p].form !== 'hero' ? [] : (fixedTargets(g, s.who, ctx) ?? [])
 			j.i++
 			if (!s.scheme) ctx.did = false // "if no attack was made this way"
 			for (const u of t) if (g.insts[u]?.zone === 'engaged' || g.insts[u]?.zone === 'villain') g.jobs.push({ ...activation(g, area, u, p, s.scheme ? 'scheme' : 'attack'), by: src, ...(s.plus ? { plus: s.plus } : {}) })
@@ -5205,8 +5265,9 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'deckMill': {
 			const ps = s.each ? g.areas[area].players.filter((q) => !g.players[q].out) : [p]
+			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
 			ctx.milled = []
-			for (const q of ps) for (let k = 0; k < s.n && g.players[q].deck.length; k++) {
+			for (const q of ps) for (let k = 0; k < n && g.players[q].deck.length; k++) {
 				const u = g.players[q].deck[0]
 				moveTo(g, u, 'discard')
 				ctx.milled.push(u)
@@ -5319,7 +5380,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (j.pick === undefined || !match.includes(j.pick)) {
 				if (match.length === 1 && !s.upTo) j.pick = match[0]
 				else {
-					const verb = s.then === 'play' ? 'put into play' : s.then === 'top' ? 'put on top of your deck' : s.then === 'shuffle' ? 'shuffle into your deck' : s.then === 'under' ? `attach to ${srcName}` : 'add to your hand'
+					const verb = s.then === 'play' ? 'put into play' : s.then === 'top' ? 'put on top of your deck' : s.then === 'bottom' ? 'place on the bottom of your deck' : s.then === 'shuffle' ? 'shuffle into your deck' : s.then === 'under' ? `attach to ${srcName}` : 'add to your hand'
 					ask(g, { who: p, kind: 'searchPick', options: match, ...(s.upTo ? { skip: true } : {}), text: `${srcName}: choose ${s.upTo ? `up to ${s.upTo} card${s.upTo > 1 ? 's' : ''}` : 'a card'} to ${verb}.`, card: src })
 					return false
 				}
@@ -5329,6 +5390,9 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (s.then === 'play') putIntoPlay(g, u, p)
 			else if (s.then === 'top') {
 				moveTo(g, u, 'deck')
+			} else if (s.then === 'bottom') {
+				moveTo(g, u, 'deck')
+				pl.deck.push(pl.deck.shift()!)
 			} else if (s.then === 'under') {
 				moveTo(g, u, 'removed', { host: src })
 			} else if (s.then === 'shuffle') {
@@ -5336,7 +5400,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				pl.deck = shuffle(g, pl.deck)
 			} else moveTo(g, u, 'hand')
 			if (s.zone !== 'discard' && s.then !== 'top') pl.deck = shuffle(g, pl.deck)
-			log(g, `${pl.name}: ${nameOf(g, u)} ${s.then === 'play' ? 'enters play' : s.then === 'top' ? 'goes on top of the deck' : s.then === 'shuffle' ? 'is shuffled into the deck' : s.then === 'under' ? `is attached to ${srcName}` : 'goes to their hand'}.`, p)
+			log(g, `${pl.name}: ${nameOf(g, u)} ${s.then === 'play' ? 'enters play' : s.then === 'top' ? 'goes on top of the deck' : s.then === 'bottom' ? 'goes to the bottom of the deck' : s.then === 'shuffle' ? 'is shuffled into the deck' : s.then === 'under' ? `is attached to ${srcName}` : 'goes to their hand'}.`, p)
 			ctx.did = true
 			if ((s.upTo ?? 0) > 1) {
 				j.steps = [...j.steps.slice(0, j.i), { ...s, upTo: s.upTo! - 1 }, ...j.steps.slice(j.i + 1)]
@@ -5895,7 +5959,7 @@ export function asIfInHand(g: Game, p: number): number[] {
 	const top = topSpell(g, p)
 	const senses = top !== undefined && parse(formCard(g, p)).abilities.some((a) => a.steps.some((s) => s.k === 'playTop')) ? [top] : []
 	return Object.values(g.insts)
-		.filter((x) => x.zone === 'removed' && x.owner === p && x.host !== undefined && g.insts[x.host]?.zone === 'play' && g.insts[x.host].ctrl === p && /may play .+? attached to this card as if they were in your hand/i.test(C(g, x.host).x ?? ''))
+		.filter((x) => x.zone === 'removed' && x.owner === p && x.host !== undefined && g.insts[x.host]?.zone === 'play' && g.insts[x.host].ctrl === p && /may play .+? attached to this card as if they were in your hand|^events attached to .+? may be played as if they were in your hand/im.test(C(g, x.host).x ?? ''))
 		.map((x) => x.uid)
 		.concat(senses)
 }
@@ -6037,7 +6101,11 @@ export function apply(g0: Game, it: Intent): Game {
 				const paying = job.steps[job.i]?.k === 'cost'
 				if (v === null && paying) job.pick = (head.kind === 'target' || head.kind === 'searchPick') && head.skip ? -1 : undefined // costs aren't skipped
 				else if (v === null && head.kind === 'target' && head.skip) job.i++
-				else if (v === null) job.i++ // declined: skip this step
+				else if (v === null) {
+					// declined: skip (the rest of) this step
+					job.i++
+					job.picks = undefined
+				}
 				else job.pick = v
 			}
 			break

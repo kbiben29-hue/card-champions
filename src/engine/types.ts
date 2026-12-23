@@ -55,8 +55,8 @@ export interface Inst {
 	held?: ('stun' | 'conf')[]
 	/** its text box is treated as if it were blank */
 	blank?: true
-	/** … by an effect that lasts until the end of the round (Blizzard) */
-	hush?: true
+	/** … by an effect that lasts until the end of the round (Blizzard) or the phase */
+	hush?: true | 'phase'
 	/** temporary stat bonuses until the end of the phase */
 	bonus?: { /** ATK only while it attacks this player */ vs?: { p: number; n: number }[]; atk?: number; thw?: number; def?: number; sch?: number; shield?: number; /** these characters get +n ATK for basic attacks against it */ prey?: { by: string[]; n: number }[] }
 	/** abilities already used this round / phase (index) */
