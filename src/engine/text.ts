@@ -33,6 +33,7 @@ export type Who =
 	| 'that' // the card the trigger refers to
 	| `named:${string}` // a card in play called this
 	| `with:${string}` // each enemy with this card attached
+	| `one:${string}` // one enemy of your choice with this card attached
 	| 'picks' // the cards chosen by "Choose up to 3 different enemies"
 	| 'leastScheme'
 	| 'mostScheme'
@@ -105,7 +106,7 @@ export type Step =
 	| { k: 'cancelPlay' }
 	| { k: 'cancelDeal' }
 	| { k: 'mill'; n: Num }
-	| { k: 'attackGains'; kw: 'ranged' | 'overkill' | 'piercing' | 'stunOnDamage' }
+	| { k: 'attackGains'; kw: 'ranged' | 'overkill' | 'piercing' | 'stunOnDamage' | 'indirect' }
 	| { k: 'extraBoost'; n: number }
 	| { k: 'revealThis' }
 	| { k: 'resolveRevealed' }
@@ -352,6 +353,14 @@ export type Step =
 	| { k: 'dropOff'; name: string; what: 'card' | 'host' }
 	/** a copy of this card from your deck or discard pile is attached to an enemy */
 	| { k: 'fetchOn'; name: string }
+	/** draw 1 card; if it has this trait, … */
+	| { k: 'drawIf'; trait: string; steps: Step[] }
+	/** attach a set-aside copy of your card to each of these (Frostbite); one copy each, for as long as there are copies left */
+	| { k: 'asideOn'; name: string; who: Who }
+	/** shuffle one such card from your discard pile into your deck for each copy of a card in play */
+	| { k: 'backPer'; name: string; what: string }
+	/** indirect damage: divided one by one among the characters you control; hit = the enemy attack going on */
+	| { k: 'spread'; n: Num; uids?: number[]; hit?: true }
 	/** you may discard this card from your hand to remove n threat from another scheme */
 	| { k: 'moreFrom'; card: string; n: number }
 	/** discard from your hand: one card with this name / each event with one of these traits */
@@ -544,6 +553,8 @@ export function whoOf(s: string, names: string[]): Who | null {
 	if (/^each enemy$/.test(s)) return 'eachEnemy'
 	const wm = s.match(/^each enemy with (?:an? copy of )?(.+) attached$/)
 	if (wm && NAMES.cards.has(wm[1])) return `with:${wm[1]}`
+	const om = s.match(/^an enemy with (?:an? copy of )?(.+) attached$/)
+	if (om && NAMES.cards.has(om[1])) return `one:${om[1]}`
 	if (/^each minion engaged with (you|that player)$/.test(s)) return 'myMinions'
 	if (/^the villain and each minion engaged with (you|that player)$/.test(s)) return 'villainAndMine'
 	if (/^your suit form upgrade$/.test(s)) return 'suit'
@@ -1344,6 +1355,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^(?:you )?take (\d+) (?:indirect )?damage$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'hero' }]
 	if (/^take damage equal to the printed cost of that card$/i.test(s)) return [{ k: 'dmg', n: { expr: 'the printed cost of that card' }, to: 'hero' }]
 	if ((m = s.match(/^discard the top (\d+|) ?cards? of your deck(?: instead)?$/i))) return [{ k: 'mill', n: m[1] ? Number(m[1]) : 1 }]
+	if (/^(?:this|that) attack deals indirect damage$/i.test(s)) return [{ k: 'attackGains', kw: 'indirect' }]
 	if ((m = s.match(/^(?:this|that) attack gains (ranged|overkill|piercing)$/i))) return [{ k: 'attackGains', kw: m[1].toLowerCase() as 'ranged' }]
 	if (/^if a character is damaged by this attack, (that character is stunned|stun that character)$/i.test(s)) return [{ k: 'attackGains', kw: 'stunOnDamage' }]
 	if ((m = s.match(/^give (?:the villain|the activating enemy|him|her|that enemy) (\d+|an|a) additional boost cards?(?: for this activation)?$/i)))
@@ -2703,6 +2715,13 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/( resource) for a War Machine event and place (\d+) ammo counter on War Machine\./, (_w, x, n) => `${x}. ${D({ k: 'counter', n: Number(n), who: 'hero' })}.`)
 			.replace(/You may remove 1 ammo from War Machine to ready shoulder cannon\./i, () => `${D({ k: 'powerEnd', steps: [{ k: 'ifCounters', n: 1, hero: true, steps: [{ k: 'choose', options: [{ label: 'Remove 1 ammo counter → ready Shoulder Cannon', steps: [{ k: 'counter', n: -1, who: 'hero' }, { k: 'ready', who: 'thisCard' }] }, { label: 'No', steps: [] }] }] }] })}.`)
 			.replace(/If (\d+) or fewer ammo counters were removed this way, this card gains surge\./, (_w, n) => `${D({ k: 'surgeIfFew', n: Number(n) })}.`)
+			// Iceman: Frostbite
+			.replace(/place that damage here instead\. Then, if there is at least (\d+) damage here, discard this card and attach a set-aside copy of (\w+) to the enemy that just attacked\./, (_w, n, x: string) => `${D({ k: 'absorb', n: { expr: 'the damage dealt' } })}. ${D({ k: 'ifHere', what: 'dmg', n: Number(n), steps: [{ k: 'asideOn', name: x.toLowerCase(), who: 'that' }, { k: 'discardSelf' }] })}.`)
+			.replace(/Deal (\d+) damage to an enemy and attach a set-aside copy of (\w+) to it\.?/, (_w, n, x: string) => `Deal ${n} damage to an enemy. ${D({ k: 'asideOn', name: x.toLowerCase(), who: 'that' })}.`)
+			.replace(/(?:Then, )?attach a set-aside copy of (\w+) to (that enemy|an enemy|the villain and each minion engaged with that player)\./gi, (_w, x: string, to: string) => `${D({ k: 'asideOn', name: x.toLowerCase(), who: /^that/i.test(to) ? 'that' : /^an/i.test(to) ? 'enemy' : 'villainAndMine' })}.`)
+			.replace(/draw 1 card\. If that card has an? (\w+) trait, ready Iceman\./, (_w, t: string) => `${D({ k: 'drawIf', trait: t, steps: [{ k: 'ready', who: 'hero' }] })}.`)
+			.replace(/shuffle 1 (\w+) card from your discard pile into your deck for each copy of (\w+) in play\./, (_w, t: string, x: string) => `${D({ k: 'backPer', name: x.toLowerCase(), what: `${t} card` })}.`)
+			.replace(/The player who defeated this scheme discards the top (\d+) cards of their deck and takes 1 indirect damage for each resource icon discarded this way\./, (_w, n) => `${D({ k: 'mill', n: Number(n) })}. ${D({ k: 'spread', n: { expr: 'milled:resource' } })}.`)
 			// Valkyrie: Death-Glow
 			.replace(/^Set the Death Glow upgrade aside, out of play\./, () => `${D({ k: 'ownAside', name: 'death-glow' })}.`)
 			.replace(/^Play the set-aside Death-Glow upgrade as if it were in your hand\./, () => `${D({ k: 'playAside', name: 'death-glow' })}.`)

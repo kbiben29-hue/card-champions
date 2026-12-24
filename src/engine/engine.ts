@@ -923,6 +923,8 @@ export function discard(g: Game, uid: number, sure = false) {
 	const i = g.insts[uid]
 	if (!i) return
 	if (!sure && IN_PLAY.includes(i.zone) && (stopped(g, 'leave', uid, "can't leave play") || stopped(g, 'discard', uid, "can't be discarded"))) return
+	// Frostbite: "After attached enemy … leaves play, set this card aside."
+	if (sure && i.host !== undefined && /after attached enemy [^.]*leaves play, set this card aside/i.test(face(i).x ?? '')) return moveTo(g, uid, 'setAside')
 	const gone = IN_GAME.has(i.zone) ? witnesses(g, { on: 'leaves', area: i.area, player: i.ctrl >= 0 ? i.ctrl : undefined, card: uid }) : null
 	for (const a of attachments(g, uid)) discard(g, a.uid, true)
 	// Marked for Death: "When this scheme is defeated, return Mockingbird to her owner's hand."
@@ -1517,6 +1519,8 @@ function activation(g: Game, area: number, enemy: number, target: number, mode: 
 
 const defense = (j: Extract<Job, { k: 'activate' }>, on: 'using' | 'used'): Ev => ({ on, area: j.area, player: j.target, card: j.defender, acts: ['defend'], basic: true, targets: [j.enemy] })
 
+const dealsIndirect = (g: Game, uid: number) => /'s attacks deal indirect damage/i.test(C(g, uid).x ?? '') || attachments(g, uid).some((a) => /attached minion's attacks deal indirect damage/i.test(face(a).x ?? ''))
+
 function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 	const e = g.insts[j.enemy]
 	const pl = g.players[j.target]
@@ -1714,6 +1718,17 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 	}
 	if (j.step === 4) {
 		const victim = (j as { victim?: number }).victim!
+		// "X's attacks deal indirect damage": what is left after DEF is divided among the characters of the player it hits
+		if (j.mode === 'attack' && !j.spread && (j.gains.includes('indirect') || dealsIndirect(g, j.enemy))) {
+			j.spread = true
+			const n = Math.max(0, Math.min((j as { dmg?: number }).dmg ?? 0, j.cap ?? Infinity) - (j.prevented === 'all' ? Infinity : (j.prevented ?? 0)))
+			if (n && allies(g, j.target).length) {
+				;(j as { dmg?: number }).dmg = n
+				j.cap = j.prevented = undefined
+				pushSteps(g, [{ k: 'spread', n, hit: true }], { area: j.area, player: j.target, src: j.enemy, how: 'attack' })
+				return false
+			}
+		}
 		const left = () => Math.max(0, Math.min((j as { dmg?: number }).dmg ?? 0, j.cap ?? Infinity) - (j.prevented === 'all' ? Infinity : (j.prevented ?? 0)))
 		if (j.mode === 'attack' && !j.asked) {
 			j.asked = true
@@ -2857,6 +2872,9 @@ function stepPower(g: Game, j: PowerJob): boolean {
 		}
 		if (!j.steps && a && j.mode === 'attack' && j.facing === undefined && g.insts[j.pick!] && IN_PLAY.includes(a.zone) && aboutToHit(g, j, j.pick!, stat(g, j.uid, 'atk') + j.plus)) return false
 		j.step = 2
+		// Snow Clone: "takes -1 consequential damage after it attacks an enemy with Frostbite attached"
+		const eased = j.basic && j.mode === 'attack' && a && j.pick !== undefined && j.cons !== 'none' ? (C(g, j.uid).x ?? '').match(/takes -(\d+) consequential damage.* after it attacks an enemy with (.+?) attached/i) : null
+		if (eased && j.cons !== 'none' && holding(g, j.pick!, eased[2].toLowerCase())) j.cons -= Number(eased[1])
 		for (const s of j.steps ?? []) {
 			if (s.k === 'byCharge') j.gains.push(...s.kws.slice(0, j.every ?? 0))
 			if (s.k === 'moreIf' && hasTrait(g, p, s.trait)) j.plus += s.n
@@ -3716,6 +3734,16 @@ function spend(g: Game, p: number, cost: number, pay: number[], paidFor: number)
 
 // ───────── targets for effect steps ─────────
 
+/** is a card with this name (lower case) attached to it? */
+const holding = (g: Game, u: number, name: string) => attachments(g, u).some((a) => face(a).n.toLowerCase() === name)
+/** a copy of your set-aside card that isn't in play (made when first needed, so older saved games have them too) */
+function asideCopy(g: Game, p: number, name: string): number | undefined {
+	const own = Object.values(g.insts).filter((x) => x.owner === p && card(x.code).n.toLowerCase() === name)
+	const free = own.find((x) => !IN_PLAY.includes(x.zone))
+	if (free) return free.uid
+	const c = setCards(`${g.players[p].set}_${name}`)[0]
+	return c && own.length < c.q ? make(g, c.c, p, g.players[p].area, 'setAside') : undefined
+}
 function targetsFor(g: Game, who: Who, ctx: Ctx, attackTag = false): number[] {
 	const ar = g.areas[ctx.area]
 	const p = ctx.player
@@ -3726,6 +3754,7 @@ function targetsFor(g: Game, who: Who, ctx: Ctx, attackTag = false): number[] {
 		// (thwart) events and abilities can't get past a patrol either
 		return (crisis(g, ctx.area) && !past('cri')) || (ctx.how === 'thwart' && engaged(g, p).some((m) => kw(g, m.uid, 'patrol')) && !past('patrol'))
 	}
+	if (who.startsWith('one:')) return targetsFor(g, 'enemy', ctx, attackTag).filter((u) => holding(g, u, who.slice(4)))
 	switch (who) {
 		case 'upgraded':
 			return targetsFor(g, 'enemy', ctx, attackTag).filter((u) => attachments(g, u).some((a) => face(a).t === 'upgrade'))
@@ -3786,7 +3815,7 @@ function fixedTargets(g: Game, who: Who, ctx: Ctx): number[] | null {
 	const ar = g.areas[ctx.area]
 	const p = ctx.player
 	if (who.startsWith('named:')) return named(g, ctx.area, who.slice(6))
-	if (who.startsWith('with:')) return enemies(g, ctx.area).filter((u) => attachments(g, u).some((a) => face(a).n.toLowerCase() === who.slice(5)))
+	if (who.startsWith('with:')) return enemies(g, ctx.area).filter((u) => holding(g, u, who.slice(5)))
 	if (who === 'picks') return (ctx.picks ?? []).filter((u) => g.insts[u])
 	if (who === 'leastScheme' || who === 'mostScheme') {
 		const ss = schemes(g, ctx.area).filter((u) => g.insts[u])
@@ -3873,7 +3902,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		if (j.pick !== undefined && opts.includes(j.pick)) return [j.pick]
 		if (opts.length === 0) return []
 		if (opts.length === 1) return opts
-		ask(g, { who: p, kind: 'target', options: opts, text: `${srcName}: choose ${WHO_TEXT[who] ?? who}.`, why: describe(s), card: src })
+		ask(g, { who: p, kind: 'target', options: opts, text: `${srcName}: choose ${WHO_TEXT[who] ?? (who.startsWith('one:') ? `an enemy with ${who.slice(4).replace(/\b[a-z]/g, (w) => w.toUpperCase())} attached` : who)}.`, why: describe(s), card: src })
 		return null
 	}
 	switch (s.k) {
@@ -3957,6 +3986,16 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			for (const u of t) placeThreat(g, u, n, ctx)
 			ctx.did = t.length > 0
 			return next()
+		}
+		case 'drawIf': {
+			const had = g.players[p].hand.length
+			draw(g, p, 1)
+			const u = g.players[p].hand[g.players[p].hand.length - 1]
+			const fits = g.players[p].hand.length > had && new RegExp(`\\b${s.trait}\\b`, 'i').test(card(I(g, u).code).tr ?? '')
+			log(g, `${srcName}: draw 1${fits ? `, a card with the ${s.trait} trait` : ''}.`, p)
+			j.i++
+			if (fits) pushSteps(g, s.steps, ctx)
+			return false
 		}
 		case 'draw': {
 			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
@@ -4175,6 +4214,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				if (q?.k === 'cost' && q.c.k === 'cards' && !q.c.upTo && !o.steps.some((r) => r.k === 'surgeIfNot')) return costCards(g, p, src, q.c).length > 0
 				if (q?.k === 'search' && q.zone === 'discard') return g.players[p].discard.some((u) => cardFilter(q.what)(C(g, u)))
 				if (q?.k === 'ready' && q.who.startsWith('named:')) return !!fixedTargets(g, q.who, ctx)?.some((u) => I(g, u).ex)
+				if (q?.k === 'dmg' && q.to.startsWith('one:')) return targetsFor(g, q.to, ctx, attackTag).length > 0
 				return !(q?.k === 'attachSelf' && q.who.startsWith('named:') && !fixedTargets(g, q.who, ctx)?.length)
 			})
 			const can = real.length ? real : able.length ? able : s.options
@@ -6192,6 +6232,61 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			ctx.did = true
 			const last = next()
 			entered(g, u)
+			return last
+		}
+		case 'asideOn': {
+			const t = refs(s.who)
+			if (!t) return false
+			const owner = I(g, src).owner >= 0 ? I(g, src).owner : p
+			const on: number[] = []
+			for (const h of t.filter((u) => ['villain', 'engaged'].includes(I(g, u).zone))) {
+				const u = asideCopy(g, owner, s.name)
+				if (u === undefined) {
+					log(g, `${srcName}: no set-aside copy is left.`, p)
+					break
+				}
+				moveTo(g, u, 'play', { host: h })
+				I(g, u).ctrl = owner
+				log(g, `${nameOf(g, u)} is attached to ${nameOf(g, h)}.`, p)
+				on.push(u)
+			}
+			ctx.did = on.length > 0
+			const last = next()
+			for (const u of on) entered(g, u)
+			return last
+		}
+		case 'backPer': {
+			const fits = cardFilter(s.what)
+			const n = Math.min(Object.values(g.insts).filter((x) => IN_PLAY.includes(x.zone) && face(x).n.toLowerCase() === s.name).length, g.players[p].discard.filter((u) => fits(C(g, u))).length)
+			j.i++
+			if (n) pushSteps(g, Array.from({ length: n }, (): Step => ({ k: 'search', what: s.what, zone: 'discard', then: 'shuffle' })), { ...ctx })
+			return false
+		}
+		case 'spread': {
+			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
+			const uids = [...(s.uids ?? [])]
+			const own = [g.players[p].ident, ...allies(g, p).map((a) => a.uid)]
+			// nobody can be given more than would defeat them
+			const room = () => own.filter((u) => uids.filter((x) => x === u).length < stat(g, u, 'hp') - I(g, u).dmg)
+			if (j.pick !== undefined && room().includes(j.pick) && uids.length < n) uids.push(j.pick)
+			j.pick = undefined
+			while (uids.length < n && room().length === 1) uids.push(room()[0])
+			if (uids.length < n && room().length) {
+				j.steps = [...j.steps.slice(0, j.i), { ...s, n, uids }, ...j.steps.slice(j.i + 1)]
+				ask(g, { who: p, kind: 'target', options: room(), text: `${srcName}: choose who takes indirect damage ${uids.length + 1} of ${n}.`, why: 'split', card: src })
+				return false
+			}
+			const aj = s.hit ? attackJob(g) : undefined
+			const main = (aj as { victim?: number } | undefined)?.victim
+			const share = (u: number) => uids.filter((x) => x === u).length
+			// the character attacked takes its share when the attack goes on
+			if (aj) (aj as { dmg?: number }).dmg = share(main!)
+			const last = next()
+			for (const u of own) {
+				if (!share(u) || (aj && u === main)) continue
+				log(g, `${nameOf(g, u)} takes ${share(u)} indirect damage.`, p)
+				strike(g, u, share(u), ctx)
+			}
 			return last
 		}
 		case 'moreFrom': {

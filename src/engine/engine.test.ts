@@ -4825,3 +4825,120 @@ test('Enchantress finds Seduced; Powerful Enchantments keeps it on', () => {
 	put(home, '25030', 'side', -1)
 	assert.ok(!actionsFor(home, 0, s).some((x) => /discard this card/i.test(x.label) && !x.why))
 })
+
+// ───────── Iceman: Frostbite ─────────
+const frost = (g: Game, host?: number) => Object.values(g.insts).filter((x) => x.code === '46002' && x.zone === 'play' && (host === undefined || x.host === host)).length
+
+test('Iceman: Freeze! on basic attacks and defenses; Frostbite goes back after the enemy acts or leaves', () => {
+	const f = fight('iceman')
+	const atk = stat(f.g, f.v, 'atk')
+	const a = settle(hit(f.g, f.v))
+	assert.deepEqual([frost(a, f.v), stat(a, f.v, 'atk')], [1, atk - 1])
+	// its next activation is weaker, then the copy is set aside
+	const b = settle(act(a, f.v))
+	assert.deepEqual([b.insts[f.me].dmg, frost(b)], [atk - 1, 0])
+	assert.equal(Object.values(b.insts).filter((x) => x.code === '46002')[0].zone, 'setAside')
+	// a basic defense: 1 less from Frostbite, 2 from DEF
+	const d = yes(act(f.g, f.v, 'attack', { plus: 3 }), f.me)
+	assert.equal(d.insts[f.me].dmg, Math.max(0, atk + 3 - 1 - 2))
+	assert.equal(frost(d), 0)
+	// the enemy is defeated
+	const m = put(f.g, '01101', 'engaged', -1)
+	f.g.insts[m].dmg = stat(f.g, m, 'hp') - 1
+	const k = settle(hit(f.g, m))
+	assert.equal(k.insts[m].zone, 'encDiscard')
+	assert.deepEqual([frost(k), k.players[0].discard.some((u) => k.insts[u].code === '46002')], [0, false])
+	assert.ok(Object.values(k.insts).filter((x) => x.code === '46002').every((x) => x.zone === 'setAside'))
+})
+
+test('Iceman: Arctic Attack, Ice Blast and Chill Out! hand out the 6 copies, no more', () => {
+	const f = fight('iceman', ['46009', '46009', '46010', '46011'])
+	const [aa, ab, blast, chill] = f.ids
+	f.g.players[0].pool = 'wwwwwwwwww'
+	f.g.insts[f.v].tough = 0
+	// nobody has Frostbite yet: only the first choice
+	const a = settle(playIt(f.g, aa))
+	assert.deepEqual([a.insts[f.v].dmg, frost(a, f.v)], [4, 1])
+	const b = drive(playIt(a, ab), [], [f.v], [1])
+	assert.deepEqual([b.insts[f.v].dmg, frost(b, f.v)], [10, 1])
+	const m = put(f.g, '01101', 'engaged', -1)
+	f.g.insts[m].dmg = 0
+	const c = settle(playIt(f.g, blast))
+	assert.equal(c.insts[f.v].dmg, 3)
+	assert.equal(frost(c, f.v), 1)
+	assert.ok(c.insts[m].zone === 'encDiscard' || c.insts[m].dmg === 3)
+	f.g.insts[f.main].thr = 5
+	const t = drive(playIt(f.g, chill), [], [f.main, m])
+	assert.equal(t.insts[f.main].thr, 2)
+	assert.equal(frost(t), 1)
+	const all = resolveSteps(f.g, Array.from({ length: 8 }, () => ({ k: 'asideOn' as const, name: 'frostbite', who: 'villain' as const })), { area: 0, player: 0, src: f.me })
+	assert.equal(frost(all, f.v), 6)
+})
+
+test('Iceman: Cool Off, Snow Clone and Frozen Solid', () => {
+	const f = fight('iceman', [], ['46003'])
+	const clone = f.ids[0]
+	f.g.insts[f.v].tough = 0
+	const bare = settle(apply(f.g, { t: 'ally', player: 0, uid: clone, power: 'attack', target: f.v }))
+	assert.equal(bare.insts[clone].dmg, 1)
+	const two = resolveSteps(f.g, [1, 2].map(() => ({ k: 'asideOn' as const, name: 'frostbite', who: 'villain' as const })), { area: 0, player: 0, src: f.me })
+	const cold = settle(apply(two, { t: 'ally', player: 0, uid: clone, power: 'attack', target: f.v }))
+	assert.deepEqual([cold.insts[clone].dmg, cold.insts[f.v].dmg], [0, 2])
+	// 2 copies in play: 2 of the 3 Ice cards go back
+	const ice = ['46009', '46010', '46011'].map((c) => put(two, c, 'hand'))
+	two.players[0].hand = []
+	const other = put(two, '01088', 'hand')
+	two.players[0].hand = []
+	for (const u of [...ice, other]) two.insts[u].zone = 'discard'
+	two.players[0].discard = [...ice, other]
+	two.players[0].flippedThisRound = false
+	const home = settle(apply(two, { t: 'flip', player: 0 }))
+	assert.deepEqual([home.players[0].discard.length, home.players[0].discard.includes(other)], [2, true])
+	// Frozen Solid: no attack, a copy of Frostbite instead, and it stays
+	const solid = put(f.g, '46007', 'play', 0, f.v)
+	const s = settle(act(f.g, f.v))
+	assert.deepEqual([s.insts[f.me].dmg, frost(s, f.v), s.insts[solid].zone], [0, 1, 'discard'])
+})
+
+test('Iceman: Ice Wall holds the damage, then breaks at 8 and freezes the attacker', () => {
+	const f = fight('iceman', [], ['46008'])
+	const w = f.ids[0]
+	const a = settle(act(f.g, f.v))
+	assert.deepEqual([a.insts[f.me].dmg, a.insts[w].dmg, a.insts[w].zone], [0, stat(f.g, f.v, 'atk'), 'play'])
+	f.g.insts[w].dmg = 7
+	const b = settle(act(f.g, f.v))
+	assert.deepEqual([b.insts[f.me].dmg, b.insts[w].zone], [0, 'discard'])
+	// only enemy attacks
+	assert.equal(settle(cause(f.g, [{ k: 'dmg', n: 2, to: 'hero' }])).insts[f.me].dmg, 2)
+})
+
+test('Pyro: his attack is divided among your characters; Playing with Fire counts the discarded icons', () => {
+	const f = fight('iceman', [], ['46003'])
+	const clone = f.ids[0]
+	const pyro = put(f.g, '46025', 'engaged', -1)
+	const a = drive(act(f.g, pyro), [], [clone, clone])
+	// the clone can be given 2 at most, the last one is Iceman's
+	assert.equal(a.insts[clone].zone, 'discard')
+	assert.equal(a.insts[f.me].dmg, 1)
+	// alone: all of it
+	f.g.insts[clone].zone = 'removed'
+	assert.equal(settle(act(f.g, pyro)).insts[f.me].dmg, 3)
+	// defending takes DEF off first (and Freeze! 1 more)
+	assert.equal(yes(act(f.g, pyro), f.me).insts[f.me].dmg, 0)
+	const s = put(f.g, '46026', 'side', -1)
+	f.g.insts[s].thr = 1
+	f.g.players[0].deck.slice(0, 3).forEach((u) => (f.g.insts[u].code = '01088')) // Energy: 2 icons
+	const d = settle(steps(f.g, s, 1))
+	assert.deepEqual([d.insts[s].zone, d.insts[f.me].dmg], ['encDiscard', 6])
+})
+
+test('Iceman: Cryokinetic Perception after Freeze! readies him for an Ice card; Ice Slide', () => {
+	const f = fight('iceman', [], ['46005', '46006'])
+	assert.deepEqual([stat(f.g, f.me, 'atk'), stat(f.g, f.me, 'thw'), stat(f.g, f.me, 'def')], [3, 2, 3])
+	const top = f.g.players[0].deck[0]
+	f.g.insts[top].code = '46011'
+	const a = drive(hit(f.g, f.v), ['Cryokinetic'])
+	assert.deepEqual([a.insts[top].zone, a.insts[f.me].ex, a.insts[f.ids[0]].ex], ['hand', false, true])
+	f.g.insts[top].code = '01088'
+	assert.equal(drive(hit(f.g, f.v), ['Cryokinetic']).insts[f.me].ex, true)
+})

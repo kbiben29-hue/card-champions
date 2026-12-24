@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**61 of 209 jobs done. 2507 of 4188 cards (60%) need nothing more.**
+**62 of 209 jobs done. 2522 of 4188 cards (60%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (42/71)
+## 2. Heroes (43/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -87,7 +87,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-nebu** ~~Nebula (Nebula)~~
 - [x] **H-valk** ~~Valkyrie (Brunnhilde)~~
 - [x] **H-warm** ~~War Machine (James Rhodes)~~
-- [ ] **H-iceman** Iceman (Bobby Drake) · 13
+- [x] **H-iceman** ~~Iceman (Bobby Drake)~~
 - [ ] **H-colossus** Colossus (Piotr Rasputin) · 9
 - [ ] **H-cable** Cable (Nathan Summers) · 11
 - [ ] **H-psylocke** Psylocke (Betsy Braddock) · 18
@@ -175,9 +175,9 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-tower_defense** Under Siege (The Mad Titan's Shadow) · 18
 - [ ] **S-thanos** The Infinity Stones (The Mad Titan's Shadow) · 15
 - [ ] **S-hela** Odin's Torment (The Mad Titan's Shadow) · 17
-- [ ] **S-loki** All Hail King Loki (The Mad Titan's Shadow) · 54
+- [ ] **S-loki** All Hail King Loki (The Mad Titan's Shadow) · 53
 - [ ] **S-the_hood** Making Connections (The Hood) · 12
-- [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 17
+- [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 15
 - [ ] **S-venom** "Leave Us Alone!" (Sinister Motives) · 10
 - [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 17
 - [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 46
@@ -222,10 +222,10 @@ By the box they came in.
 - [ ] **M-ron** Ronan Modular Set · 5
 - [ ] **M-trors** The Rise of Red Skull · 5
 - [ ] **M-toafk** The Once and Future Kang · 13
-- [ ] **M-gmw** The Galaxy's Most Wanted · 35
+- [ ] **M-gmw** The Galaxy's Most Wanted · 34
 - [ ] **M-mts** The Mad Titan's Shadow · 20
-- [ ] **M-hood** The Hood · 30
-- [ ] **M-sm** Sinister Motives · 55
+- [ ] **M-hood** The Hood · 29
+- [ ] **M-sm** Sinister Motives · 54
 - [ ] **M-nova** Nova · 4
 - [ ] **M-ironheart** Ironheart · 4
 - [ ] **M-spiderham** Spider-Ham · 2
@@ -243,7 +243,7 @@ By the box they came in.
 - [ ] **M-jubilee** Jubilee · 5
 - [ ] **M-ncrawler** Nightcrawler · 4
 - [ ] **M-magneto** Magneto · 3
-- [ ] **M-aos** Agents of S.H.I.E.L.D. · 47
+- [ ] **M-aos** Agents of S.H.I.E.L.D. · 46
 - [ ] **M-bp** Black Panther · 1
 - [ ] **M-silk** Silk · 3
 - [ ] **M-falcon** Falcon · 4

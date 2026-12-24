@@ -338,6 +338,8 @@ export type Job =
 			onto?: number
 			/** 1 of its threat goes on this card instead (Stealth) */
 			skim?: number
+			/** its indirect damage has been divided */
+			spread?: true
 			/** boost cards just dealt, not announced yet (foeGiven), and the one announced now */
 			fresh?: number[]
 			given?: number
