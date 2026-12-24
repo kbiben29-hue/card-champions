@@ -3274,8 +3274,8 @@ input[type='checkbox'] {
    cards tossed down at slight angles, Bangers lettering. */
 .tt-wrap {
 	position: fixed;
-	inset: 0;
-	padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+	/* The absolute board fills this wrapper, including any padding. The hand handles the bottom inset. */
+	inset: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 	background: #0f1830;
 }
 .board.tabletop {
