@@ -27,6 +27,8 @@ export interface Inst {
 	code: string
 	/** player index, or -1 for encounter cards */
 	owner: number
+	/** lent to `owner`'s hand or deck; it goes back to this player (-1: the encounter deck's side) when it leaves them (Misled, Superpower Adaptation) */
+	home?: number
 	/** who controls it now (player index), -1 for encounter-side cards */
 	ctrl: number
 	/** game area (0 in cooperative games; 0 or 1 in competitive) */
@@ -59,6 +61,8 @@ export interface Inst {
 	hush?: true | 'phase'
 	/** temporary stat bonuses until the end of the phase */
 	bonus?: { /** ATK only while it attacks this player */ vs?: { p: number; n: number }[]; atk?: number; thw?: number; def?: number; sch?: number; shield?: number; /** these characters get +n ATK for basic attacks against it */ prey?: { by: string[]; n: number }[] }
+	/** stat bonuses until the end of the round */
+	roundBonus?: Partial<Record<'atk' | 'thw' | 'def' | 'sch', number>>
 	/** abilities already used this round / phase (index) */
 	used?: number[]
 	/** for the main scheme: which side shows */
@@ -87,6 +91,8 @@ export interface Hit {
 
 export interface Player {
 	id: number
+	/** what "discard cards from the top of your deck until …" discarded last (Magnetic Pull) */
+	pull?: number[]
 	/** Schadenfreude: heals this much whenever they damage an enemy, until the end of their turn */
 	leech?: number
 	/** defends without exhausting until the end of the phase (Draw Their Fire) */
@@ -174,6 +180,8 @@ export interface Ctx {
 	paid?: { n: number; cards: number[] }
 	/** cards discarded by the last step (from a deck or a hand) */
 	milled?: number[]
+	/** the last thwart step removed the last threat from its scheme */
+	cleared?: boolean
 	/** "Choose up to 3 different enemies" */
 	picks?: number[]
 	/** the last step of a sequence (Wakanda Forever!) */
@@ -266,6 +274,8 @@ export interface PowerJob {
 	step: number
 	targets: number[]
 	plus: number
+	/** more damage each time it deals damage (Throw de Card with Royal Flush) */
+	every?: number
 	gains: string[]
 	/** still standing after it, so it can retaliate */
 	alive: number[]
@@ -306,6 +316,8 @@ export type Job =
 	| { k: 'place'; uid: number; n: number; ctx: Ctx; step: number; less?: number | 'all'; /** of that, put somewhere else */ moved?: number }
 	| { k: 'villainPhase'; area: number; step: number; who?: number; told?: string[] }
 	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; /** the card whose steps wait to know if it really attacked */ by?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[]
+			/** the card that made your hero the defender (Bamf!) */
+			via?: number
 			/** attacks a hero, schemes against an alter-ego: decided when it starts */
 			auto?: boolean
 			warned?: boolean

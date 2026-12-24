@@ -32,6 +32,7 @@ export type Who =
 	| 'attached' // the card this is attached to
 	| 'that' // the card the trigger refers to
 	| `named:${string}` // a card in play called this
+	| `with:${string}` // each enemy with this card attached
 	| 'picks' // the cards chosen by "Choose up to 3 different enemies"
 	| 'leastScheme'
 	| 'mostScheme'
@@ -62,7 +63,7 @@ export type Step =
 	| { k: 'discardControl'; kinds: string[] }
 	| { k: 'nemesis' }
 	| { k: 'dealEncounter'; each: boolean; first?: true }
-	| { k: 'bonus'; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number; who: Who; fight?: true; /** only while it attacks you */ vsMe?: true }
+	| { k: 'bonus'; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number; who: Who; fight?: true; /** only while it attacks you */ vsMe?: true; /** until the end of the round */ round?: true }
 	| { k: 'noDamage'; steps: Step[] }
 	| { k: 'flipSelf' }
 	/** turn your mass form upgrade over (to: only to this side) */
@@ -175,7 +176,8 @@ export type Step =
 	| { k: 'discardAfterAttack' }
 	| { k: 'lookTop'; n: number; rest?: 'bottom' }
 	| { k: 'manualLook'; n: number }
-	| { k: 'traitAttack'; trait: string; mine: boolean }
+	/** me: they all attack you, in any form; acts: each activates against the player it is engaged with */
+	| { k: 'traitAttack'; trait: string; mine: boolean; me?: true; acts?: true }
 	| { k: 'choosePlayer'; ready?: true }
 	| { k: 'win' }
 	| { k: 'setAside'; what: string[] }
@@ -254,7 +256,8 @@ export type Step =
 	| { k: 'ifHosting'; name: string; steps: Step[]; no: Step[] }
 	| { k: 'dropAttachments'; who: Who }
 	/** during an attack / thwart / defense: more damage, threat or DEF for this use only */
-	| { k: 'powerPlus'; n: Num }
+	/** every: each time the attack deals damage, not just the first */
+	| { k: 'powerPlus'; n: Num; every?: true }
 	| { k: 'powerCons'; n: Num | 'none' }
 	/** once the attack / thwart is over (if it removed all threat, dealt damage or defeated its target) */
 	| { k: 'enterSelf' }
@@ -311,6 +314,41 @@ export type Step =
 	| { k: 'swapTop'; of: 'deck' | 'discard' }
 	/** "… Gamora": the player with that identity does this, whoever revealed the card */
 	| { k: 'asPlayer'; name: string; steps: Step[] }
+	/** only if the thwart before removed the last threat from that scheme */
+	| { k: 'ifCleared'; steps: Step[] }
+	/** read before the attack / thwart starts: keywords for each counter Throw de Card removed; n more with this trait */
+	| { k: 'byCharge'; kws: string[] }
+	| { k: 'moreIf'; trait: string; n: number }
+	/** your identity has this keyword */
+	| { k: 'ifKw'; kw: string; steps: Step[] }
+	/** look at the top n encounter cards and discard one of them (then "that card") */
+	| { k: 'encPick'; n: number }
+	/** Rogue: attach Touched to any other character; you get the traits of whoever has it; is it on a friendly character? */
+	| { k: 'touch' }
+	| { k: 'copyTraits' }
+	| { k: 'ifTouched'; yes: Step[]; no: Step[] }
+	/** an event like the character with Touched (identity-specific, aspect or basic) from its owner's discard pile to your hand */
+	| { k: 'adapt' }
+	/** find that card of yours, wherever it is, and set it aside */
+	| { k: 'ownAside'; name: string }
+	/** an encounter card is shuffled into your deck (aside: it may also be set aside) */
+	| { k: 'encToDeck'; name: string; aside?: true }
+	/** find that encounter card and reveal it / deal it to you facedown */
+	| { k: 'findEnc'; name: string; then: 'reveal' | 'deal' }
+	/** a copy of this card on an enemy is discarded, or the minion it is on: "that enemy" is where it was */
+	| { k: 'dropOff'; name: string; what: 'card' | 'host' }
+	/** a copy of this card from your deck or discard pile is attached to an enemy */
+	| { k: 'fetchOn'; name: string }
+	/** you may discard this card from your hand to remove n threat from another scheme */
+	| { k: 'moreFrom'; card: string; n: number }
+	/** discard from your hand: one card with this name / each event with one of these traits */
+	| { k: 'dropHand'; name?: string; traits?: string[] }
+	/** the card that made your hero the defender goes back to your hand */
+	| { k: 'regain' }
+	/** a row for each kind of resource icon among the cards Magnetic Pull discarded */
+	| { k: 'byPull'; rows: { r: string; steps: Step[] }[] }
+	/** the top n cards of your discard pile are shuffled into your deck */
+	| { k: 'discardBack'; n: number }
 	| { k: 'manual'; text: string }
 
 export type Timing =
@@ -487,6 +525,8 @@ export function whoOf(s: string, names: string[]): Who | null {
 	if (/^(a minion|1 minion)$/.test(s)) return 'minion'
 	if (/^(the villain|each villain)$/.test(s)) return 'villain'
 	if (/^each enemy$/.test(s)) return 'eachEnemy'
+	const wm = s.match(/^each enemy with (?:an? copy of )?(.+) attached$/)
+	if (wm && NAMES.cards.has(wm[1])) return `with:${wm[1]}`
 	if (/^each minion engaged with (you|that player)$/.test(s)) return 'myMinions'
 	if (/^the villain and each minion engaged with (you|that player)$/.test(s)) return 'villainAndMine'
 	if (/^your suit form upgrade$/.test(s)) return 'suit'
@@ -537,12 +577,17 @@ export function whoOf(s: string, names: string[]): Who | null {
 	return null
 }
 
+/** "+1 DEF this round" also counts in the villain phase; other bonuses end with the phase. */
+function lasting(raw: string, st: Step[] | null): Step[] | null {
+	if (st && /\b(?:this|the) round\.?$/i.test(raw)) for (const x of st) if (x.k === 'bonus') x.round = true
+	return st
+}
 /** One sentence → steps (null = not understood); the last tries (splits, tidying) when nothing matched. */
 function sentence(raw: string, names: string[], villainNames: string[]): Step[] | null {
 	const r = sentenceCore(raw, names, villainNames)
-	if (r) return r
+	if (r) return lasting(raw, r)
 	const s = raw.trim().replace(/^then,?\s*/i, '').replace(/\.$/, '').trim()
-	return s ? fallback(s, names, villainNames) : r
+	return s ? lasting(raw, fallback(s, names, villainNames)) : r
 }
 
 function sentenceCore(raw: string, names: string[], villainNames: string[]): Step[] | null {
@@ -553,6 +598,18 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		.trim()
 	if (!s) return []
 	let m: RegExpMatchArray | null
+	if ((m = s.match(/^search your deck and discard pile for a copy of (.+?) and attach it to an enemy$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'fetchOn', name: m[1].toLowerCase() }]
+	if ((m = s.match(/^you may discard a copy of (.+?) from your hand to remove (\d+) threat from another scheme$/i))) return [{ k: 'moreFrom', card: m[1].toLowerCase(), n: Number(m[2]) }]
+	if ((m = s.match(/^discard each (\w+)(?: and (\w+))? event from your hand$/i))) return [{ k: 'dropHand', traits: [m[1], m[2]].filter(Boolean).map((x) => x.toLowerCase()) }]
+	if ((m = s.match(/^find (.+?) and reveal (?:him|her|it)$/i)) && NAMES.minions.has(m[1].toLowerCase())) return [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'reveal' }]
+	if ((m = s.match(/^(?:the player who defeated this scheme|the defeating player) finds (.+?) and deals (?:him|her|it) to themself as a facedown encounter card$/i))) return [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'deal' }]
+	if ((m = s.match(/^deal (.+?) to the (.+?) player as a facedown encounter card$/i)) && NAMES.identities.has(m[2].toLowerCase())) return [{ k: 'asPlayer', name: m[2].toLowerCase(), steps: [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'deal' }] }]
+	if ((m = s.match(/^search the encounter deck(, | and )discard pile(, and set-aside area)? for a copy of the (.+?) treachery and shuffle it into your deck$/i))) return [{ k: 'encToDeck', name: m[3].toLowerCase(), ...(m[2] ? { aside: true as const } : {}) }]
+	if ((m = s.match(/^the defeating player (discard|draw)s (.+?)(?: of their (deck))?$/i)) && (m[3] || m[1].toLowerCase() === 'draw')) return sentence(`${m[1]} ${m[2]}${m[3] ? ' of your deck' : ''}`, names, villainNames)
+	if (/^gain a tough status card$/i.test(s)) return [{ k: 'status', s: 'tough', who: 'hero' }]
+	if ((m = s.match(/^shuffle the top (\d+) cards of your discard pile into your deck$/i))) return [{ k: 'discardBack', n: Number(m[1]) }]
+	if ((m = s.match(/^shuffle the topmost (.+? card) in your discard pile into your deck(?: and (heal \d+ damage from your identity))?$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'shuffle', top: -1 }, ...(m[2] ? (sentence(m[2], names, villainNames) ?? []) : [])]
+	if ((m = s.match(/^you may discard an attachment with the text ["“](hero action)["”] or ["“](hero response)\.?["”]$/i))) return [{ k: 'pry', on: 'any', has: ['hero action', 'hero response'], may: true }]
 	if ((m = s.match(/^search the top (\d+) cards of your deck for (?:an? |1 )?(.+?) and attach it (?:faceup )?to this card$/i))) return [{ k: 'search', what: m[2], zone: 'deck', top: Number(m[1]), then: 'under' }]
 	if ((m = s.match(/^the .+? player searches their hand, deck, discard pile, and play area for (.+?) and places (?:him|her|it|them) faceup beneath this card$/i))) return [{ k: 'stashNamed', name: m[1].toLowerCase() }]
 	if (/^when this scheme is defeated, return .+? to (?:her|his|its|their) owner's hand$/i.test(s)) return [{ k: 'noop' }] // discard() does it
@@ -1421,6 +1478,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 	// "- Exhaust the Milano." lines are bullets too; a text that starts with bullets is a choice
 	let t = text.trim().replace(/^\s*-\s?(?=[A-Z])/gm, '• ').replace(/ \(first player decides ties\.?\)\.?/gi, '.')
 	t = t.replace(/choose a card in your hand\. swap that card with/i, 'Swap a card in your hand with')
+	t = t.replace(/(damage to (?:an enemy|that enemy|that minion)) and (stun|confuse) it\b/gi, '$1 and $2 that enemy')
 	const seq = t.match(/^make the following \d+ attacks in order:\s*([\s\S]*)$/i)
 	if (seq) t = seq[1].replace(/•\s*/g, '')
 	// "If that card's printed resource has:\n[physical] - Stun that enemy.\n…" / "If you are in:\n• hero form, …"
@@ -1511,6 +1569,23 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 			}
 			if (/^if no .+ was exhausted this way, this card gains surge\.?$/i.test(p)) {
 				out.push({ k: 'surgeIfNot', by: 'milled' })
+				continue
+			}
+		}
+		// "Remove 3 threat from a scheme. If this removes the last threat from that scheme, …"
+		if (last?.k === 'thwart' && (m2 = p.match(/^if this removes the last threat (?:from|on) that scheme, ([\s\S]+)$/i))) {
+			const may = /^you may (?!discard an attachment)/i.test(m2[1])
+			const st = sentence(may ? m2[1].slice(8) : m2[1], names, villainNames)
+			if (st?.length) {
+				out.push({ k: 'ifCleared', steps: may ? [{ k: 'choose', options: [{ label: `${m2[1][8].toUpperCase()}${m2[1].slice(9).replace(/\.$/, '')}`, steps: st }, { label: 'No', steps: [] }] }] : st })
+				continue
+			}
+		}
+		// "Deal 7 damage to an enemy. If this attack defeats that enemy, …": the attack knows
+		if (last?.k === 'dmg' && (m2 = p.match(/^if this attack defeats that enemy, ([\s\S]+)$/i))) {
+			const st = sentence(m2[1], names, villainNames)
+			if (st?.length && st.every((x) => ['status', 'heal', 'counter', 'ready', 'draw'].includes(x.k)) && !JSON.stringify(st).includes('"that"')) {
+				out.push({ k: 'powerEnd', if: 'killed', steps: st })
 				continue
 			}
 		}
@@ -1649,7 +1724,7 @@ export type CardMoment = 'encMilled' | 'enters' | 'played' | 'playingAny' | 'eng
 export interface Moment {
 	/** a defeat, or the main scheme losing its last threat */
 	lastThreat?: true
-	on: 'villainPhaseBegins' | 'recovering' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'foeGiven' | 'boosting' | 'boosted' | 'hurting' | 'hurt' | 'statusing' | 'statusOn' | 'toughOff' | 'threatening' | 'threatened' | 'lifted' | 'completing' | 'ignored' | CardMoment
+	on: 'madeDefender' | 'villainPhaseBegins' | 'recovering' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'foeGiven' | 'boosting' | 'boosted' | 'hurting' | 'hurt' | 'statusing' | 'statusOn' | 'toughOff' | 'threatening' | 'threatened' | 'lifted' | 'completing' | 'ignored' | CardMoment
 	/** changing mass form: any change, or to this very side */
 	mass?: 'any' | 'this'
 	/** what was ignored on the minion or scheme */
@@ -2181,7 +2256,6 @@ export function momentOf(c: CardData, ab: Ability): Moment | null {
 const moments = new WeakMap<Ability, Moment | null>()
 function readMoment(c: CardData, ab: Ability): Moment | null {
 	if (!/^(response|interrupt|forced)/i.test(ab.timing) || !ab.trigger) return null
-	if (/find touched and set it aside/i.test(ab.text)) return null // Rogue: waits for her own job (attaching Touched)
 	if (c.t === 'event' && /^forced/.test(ab.timing) && !ab.when) return null
 	const t = ab.trigger.toLowerCase().replace(/\[\[|\]\]/g, '').replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim()
 	let m: RegExpMatchArray | null
@@ -2206,6 +2280,7 @@ function readMoment(c: CardData, ab: Ability): Moment | null {
 	if ((m = t.match(/^after you change to (giant|tiny) hero form$/))) return { on: 'changed', who: 'you', to: 'hero', now: m[1] }
 	if (/^after you change (?:to this )?mass form$/.test(t)) return { on: 'changed', who: 'you', mass: /this/.test(t) ? 'this' : 'any' }
 	if ((m = t.match(/^after you ignore the (guard or patrol keyword on a minion|crisis icon on a scheme)$/))) return { on: 'ignored', who: 'you', past: /^c/.test(m[1]) ? ['cri'] : ['guard', 'patrol'] }
+	if (/^after bamf! makes nightcrawler the defender of an attack$/.test(t)) return { on: 'madeDefender', who: 'you' }
 	const me = c.n.toLowerCase()
 	if (!ident && (m = t.match(/^after (?:(you) flip|(.+?) flips) to this side$/)) && (m[1] || m[2] === me)) return { on: 'flipped', who: 'self' }
 	// recovering
@@ -2549,6 +2624,28 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/move 1 threat from a scheme to your suit form upgrade\./, () => `${D({ k: 'thwart', n: 1, from: 'scheme' })}. ${D({ k: 'ifDid', steps: [{ k: 'threat', n: 1, on: 'suit' }] })}.`)
 			.replace(/If there is no threat on your suit form upgrade, this card gains surge\. Otherwise, choose to either take 1 damage for each .+? In either case, discard this card\./, () => `${D({ k: 'ifSuit', no: [{ k: 'surge' }], yes: [{ k: 'choose', options: [{ label: 'Take 1 damage for each threat on your suit form upgrade', steps: [{ k: 'dmg', n: { mul: 1, count: 'threat on your suit form upgrade' }, to: 'hero' }] }, { label: 'Remove each threat from your suit form upgrade', steps: [{ k: 'allBut', n: 0, on: 'suit' }] }] }] })}. ${D({ k: 'discardSelf' })}.`)
 			.replace(/If ([A-Z][\w ]+) is not in play, find (?:him|her|it) and put (?:him|her|it) into play engaged with the ([A-Z][\w ]+) player\./, (_w, x: string, y: string) => `${D({ k: 'ifInPlay', name: x.toLowerCase(), not: true, steps: [{ k: 'asPlayer', name: y.toLowerCase(), steps: [{ k: 'encSearch', what: x, then: 'engage', discard: true }] }] })}.`)
+			// Gambit: his charge counters
+			.replace(/that event deal \+1 damage for each counter removed\./, () => `${D({ k: 'powerPlus', n: { mul: 1, count: 'thing paid' }, every: true })}.`)
+			.replace(/For this attack, If Gambit's "Throw de Card" ability removed at least:[\s\S]+$/i, () => `${D({ k: 'byCharge', kws: ['ranged', 'piercing', 'overkill'] })}.`)
+			.replace(/look at the top (\d+) cards of the encounter deck\. Discard 1 of those cards(?: and put the rest back in the same order)?/, (_w, n) => D({ k: 'encPick', n: Number(n) }))
+			.replace(/for each charge counter on Gambit, you get \+1 DEF for that attack\./, () => `${D({ k: 'powerPlus', n: { mul: 1, count: 'counter on your identity' } })}.`)
+			.replace(/Each ASSASSIN minion attacks you\s*\. If there are no ASSASSIN minions in play, search .+$/, () => `${D({ k: 'traitAttack', trait: 'assassin', mine: false, me: true })}. ${D({ k: 'otherwise', steps: [{ k: 'encSearch', what: 'assassin minion', then: 'reveal', discard: true }] })}.`)
+			// Rogue: Touched, and what it gives her
+			.replace(/^(?:Set your Touched upgrade aside|(After .+?, )(?:find Touched and set it aside|set Touched aside))\.$/, (_w, q) => `${q ?? ''}${D({ k: 'ownAside', name: 'touched' })}.`)
+			.replace(/Attach Touched to (?:another character|a character other than Rogue)/, () => D({ k: 'touch' }))
+			.replace(/You gain each of the attached character's TRAITS until the end of the round\./, () => `${D({ k: 'copyTraits' })}.`)
+			.replace(/(→ heal \d+ damage from) Rogue and ready her\./, '$1 your hero. Ready your hero.')
+			.replace(/If Rogue has:\n• AERIAL, (?:remove (\d+) additional threat|this attack deals (\d+) additional damage)\.\n• Retaliate, (.+)\n• Stalwart, (.+)$/, (_w, a, b, x: string, y: string) => [{ k: 'moreIf', trait: 'aerial', n: Number(a ?? b) } as Step, { k: 'ifKw', kw: 'retaliate', steps: effect(x, names, villainNames) } as Step, { k: 'ifKw', kw: 'stalwart', steps: effect(y, names, villainNames) } as Step].map((s) => `${D(s)}.`).join(' '))
+			.replace(/search its owner's discard pile for an event .+ → add that event to your hand\./, () => `${D({ k: 'adapt' })} → ${D({ k: 'done' })}.`)
+			.replace(/• If Touched is attached to a friendly character, deal (\d+) damage to that character\. Discard this card\.\n• If Touched is not .+ place (\d+) threat .+$/, (_w, a, b) => `${D({ k: 'ifTouched', yes: [{ k: 'dmg', n: Number(a), to: 'that' }], no: [{ k: 'threat', n: Number(b), on: 'main' }] })}. ${D({ k: 'discardSelf' })}.`)
+			// Nightcrawler
+			.replace(/return that copy of Bamf! to your hand\./, () => `${D({ k: 'regain' })}.`)
+			.replace(/(Find Azazel and reveal him\.) He schemes\./, (_w, x) => `${x} ${D({ k: 'enemyAttacks', who: 'named:azazel', scheme: true })}.`)
+			// Magneto
+			.replace(/(until a Magnetic card is discarded →) add that card to your hand\./, (_w, x) => `${x} ${D({ k: 'thatTo', to: 'hand' })}.`)
+			.replace(/if you discarded at least 1 of the following resource icons:((?:\n\[\w+\] [—–-] .+)+)$/, (_w, l: string) => `${D({ k: 'byPull', rows: [...l.matchAll(/\[(\w)\w*\] [—–-] (.+)/g)].map((q) => ({ r: q[1], steps: effect(q[2], names, villainNames) })) })}.`)
+			.replace(/take 1 damage for each card discarded by it\./, () => `${D({ k: 'dmg', n: { expr: 'cards pulled' }, to: 'hero' })}.`)
+			.replace(/Each Acolyte minion engaged with a player activates against that player\. If no minion activates this way, .+$/, () => `${D({ k: 'traitAttack', trait: 'acolyte', mine: false, acts: true })}. ${D({ k: 'otherwise', steps: [{ k: 'encMill', n: 99, until: 'acolyte minion' }, { k: 'thatCard', then: 'reveal' }] })}.`)
 			// Blizzard
 			.replace(/Choose a non-ELITE minion → until the end of the round, treat that minion's text box as if it were blank .*$/m, `${D({ k: 'blankMinion' })}.`)
 			// Lost Visor
@@ -2585,8 +2682,9 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		else lines.push(l)
 	}
 	if (c.t === 'obligation' && !lines.some((l) => /^(when revealed|forced|action|hero action|alter-ego action)/i.test(l))) {
-		const body = lines.filter((l) => !/^give to the /i.test(l)).join('\n')
-		out.abilities.push({ timing: 'whenRevealed', cost: [], steps: effect(body, names, villainNames), text: body })
+		// choices were joined to the "Give to the … player" line before them
+		const body = lines.map((l) => (/^give to the /i.test(l) ? l.split('\n').slice(1).join('\n') : l)).filter(Boolean).join('\n')
+		out.abilities.push({ timing: 'whenRevealed', cost: [], steps: effect(known1(body), names, villainNames), text: body })
 		// "The next event you play costs 3 additional resources. Discard this obligation after you play an event.": it stays until then
 		const next = body.match(/the next event you play costs (\d+) additional resources\. (discard this obligation after you play an event)/i)
 		if (next) {

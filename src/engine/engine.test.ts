@@ -4189,3 +4189,357 @@ test("Nick Fury's obligation and nemesis: Discovered, Orion's many tough cards, 
 	const s = put(f.g, '50062', 'engaged', -1)
 	assert.equal(settle(act(f.g, s, 'scheme')).insts[f.me].dmg, 1)
 })
+
+/** the next prompts until nothing is waiting: windows by card name (or passed), targets by uid, anything else the first option */
+const drive = (g: Game, use: string[] = [], targets: number[] = [], picks: number[] = []): Game => {
+	let n = 0
+	while (g.queue.length && n++ < 60) {
+		const q = g.queue[0]
+		if (q.kind === 'window') {
+			const k = q.options.findIndex((o) => use.some((u) => o.label.includes(u)))
+			if (k >= 0) use = use.filter((u) => !q.options[k].label.includes(u))
+			g = answer(g, k >= 0 ? k : null)
+		} else if (q.kind === 'target') g = answer(g, targets.length && q.options.includes(targets[0]) ? targets.shift()! : q.options[0])
+		else if (q.kind === 'defend') g = answer(g, null)
+		else if (q.kind === 'choose') g = answer(g, picks.shift() ?? 0)
+		else g = answer(g, q.kind === 'searchPick' ? q.options[0] : 0)
+	}
+	return g
+}
+
+test('Gambit: Throw de Card adds damage to every hit, and gives Charged Card its keywords', () => {
+	const f = fight('gambit', ['37006', '37007', ...FUEL])
+	f.g.insts[f.me].ctr = 3
+	const m = put(f.g, '01101', 'engaged', -1) // guard, 3 hit points
+	f.g.insts[m].tough = 1
+	// 3 counters: 4 + 3 = 7, through the tough status card, 4 over to the villain
+	const hp = stat(f.g, m, 'hp')
+	const a = drive(playIt(f.g, f.ids[0], m), ['Throw de Card', 'counter'], [m], [2])
+	assert.deepEqual([a.insts[f.me].ctr, a.insts[m].zone, a.insts[f.v].dmg], [0, 'encDiscard', 7 - hp])
+	// nothing removed: the tough status card stops it
+	const b = drive(playIt(f.g, f.ids[0], m), [], [m])
+	assert.deepEqual([b.insts[f.me].ctr, b.insts[m].tough, b.insts[m].dmg], [3, 0, 0])
+	// Royal Flush: three hits of 0, each with the bonus; its own counter comes later
+	const r = structuredClone(f.g)
+	r.insts[m].zone = 'encDiscard'
+	const c = drive(playIt(r, f.ids[1], f.v), ['counter'], [], [2])
+	assert.deepEqual([c.insts[f.v].dmg, c.insts[f.me].ctr], [9, 1])
+})
+
+test('Gambit: Natural Agility adds DEF for each counter, for that attack only', () => {
+	const f = fight('gambit', ['37008'])
+	f.g.insts[f.me].ctr = 2
+	const def = stat(f.g, f.me, 'def')
+	let a = until(strike(f.g), 'defend')
+	a = answer(a, f.me)
+	assert.ok(atWindow(a))
+	a = useCard(a, 'Play Natural')
+	while (a.queue.length) a = answer(a, a.queue[0].kind === 'window' ? null : 0)
+	assert.equal(a.insts[f.me].ctr, 3)
+	assert.ok(a.log.some((l) => l.t.includes(`DEF ${def + 3}`)))
+	assert.equal(stat(a, f.me, 'def'), def)
+})
+
+test('Remy LeBeau: discards one of the top two encounter cards and removes its boost icons in threat; The Thieves Guild follows', () => {
+	const f = fight('gambit', [], ['37003'])
+	f.g.players[0].form = 'alter'
+	f.g.insts[f.me].code = f.g.players[0].alter
+	const [x, y] = f.g.areas[0].encDeck
+	f.g.insts[x].code = '01101'
+	f.g.insts[y].code = '37027' // 3 boost icons
+	f.g.insts[f.main].thr = 4
+	let a = useAct(f.g, f.me, /top 2 cards/i)
+	assert.deepEqual(optionsOf(a), [x, y])
+	a = answer(a, y)
+	while (a.queue[0]?.kind === 'target') a = answer(a, f.main)
+	assert.deepEqual([a.insts[y].zone, a.areas[0].encDeck[0], a.insts[f.main].thr], ['encDiscard', x, 1])
+	assert.ok(atWindow(a))
+	const had = a.players[0].hand.length
+	a = drive(useCard(a, 'The Thieves Guild'), [], [f.main])
+	assert.deepEqual([a.insts[f.main].thr, a.players[0].hand.length], [0, had + 1])
+})
+
+test('Assassination Attempt: assassins attack even in alter-ego form; with none in play one is found', () => {
+	const f = fight('gambit')
+	f.g.players[0].form = 'alter'
+	f.g.insts[f.me].code = f.g.players[0].alter
+	const m = put(f.g, '37028', 'engaged', -1)
+	assert.equal(settle(reveal(f.g, '37029').g).insts[f.me].dmg, 2)
+	const none = structuredClone(f.g)
+	none.insts[m].zone = 'encDiscard'
+	none.areas[0].encDiscard.push(m)
+	assert.equal(settle(reveal(none, '37029').g).insts[m].zone, 'engaged')
+})
+
+const touchedIn = (g: Game) => Object.values(g.insts).find((x) => x.code === '38002')!
+test('Rogue: Touched starts set aside, gives traits for the round and comes back each round and in alter-ego form', () => {
+	const g0 = ready(game('rhino', ['rogue']))
+	assert.equal(touchedIn(g0).zone, 'setAside')
+	assert.ok(!g0.players[0].deck.includes(touchedIn(g0).uid) && !g0.players[0].hand.includes(touchedIn(g0).uid))
+	const f = fight('rogue', [], ['38003', '38004'])
+	let a = useAct(f.g, f.me, /Attach Touched/i)
+	assert.ok(!optionsOf(a).includes(f.me))
+	a = drive(a, [], [f.ids[0]])
+	assert.equal(touchedIn(a).host, f.ids[0])
+	assert.ok(hasTrait(a, 0, 'aerial'))
+	assert.equal(stat(a, f.me, 'thw'), stat(f.g, f.me, 'thw') + 1)
+	const b = drive(useAct(f.g, f.me, /Attach Touched/i), [], [f.v])
+	assert.equal(kw(b, f.me, 'retaliate'), 1)
+	assert.ok(hasTrait(b, 0, 'brute')) // Rhino's
+	assert.equal(stat(b, f.me, 'atk'), stat(f.g, f.me, 'atk') + 1)
+	const home = settle(apply(b, { t: 'tool', player: 0, uid: f.me, op: 'ready' }))
+	home.players[0].flippedThisRound = false
+	assert.equal(touchedIn(settle(apply(home, { t: 'flip', player: 0 }))).zone, 'setAside')
+	const next = settle(apply(b, { t: 'endTurn', player: 0 }))
+	assert.deepEqual([next.round, touchedIn(next).zone, hasTrait(next, 0, 'brute')], [b.round + 1, 'setAside', false])
+})
+
+test("Rogue's events: Goin' Rogue, Southern Cross, Energy Transfer, Bulletproof Belle, Superpower Adaptation", () => {
+	const f = fight('rogue', ['38005', '38006', '38007', '38008', '38009', ...FUEL], ['38003'])
+	const on = (host?: number): Game => {
+		const x = structuredClone(f.g)
+		if (host !== undefined) Object.assign(touchedIn(x), { zone: 'play', ctrl: 0, host })
+		x.insts[f.main].thr = 6
+		return x
+	}
+	const ally = f.ids[f.ids.length - 1]
+	assert.equal(settle(playIt(on(), f.ids[0], f.main)).insts[f.main].thr, 3)
+	assert.equal(settle(playIt(on(ally), f.ids[0], f.main)).insts[f.main].thr, 1)
+	const c = settle(playIt(on(f.v), f.ids[0], f.main))
+	assert.deepEqual([c.insts[f.main].thr, c.insts[f.v].conf], [3, 1])
+	assert.equal(settle(playIt(on(ally), f.ids[1], f.v)).insts[f.v].dmg, 8)
+	const s = settle(playIt(on(f.v), f.ids[1], f.v))
+	assert.deepEqual([s.insts[f.v].dmg, s.insts[f.v].stun], [6, 1])
+
+	const t = on()
+	t.insts[f.me].dmg = 5
+	t.insts[f.me].ex = true
+	const e = drive(playIt(t, f.ids[2]), [], [f.v])
+	assert.deepEqual([e.insts[f.v].dmg, e.insts[f.me].dmg, e.insts[f.me].ex, touchedIn(e).host, hasTrait(e, 0, 'brute')], [2, 3, false, f.v, true])
+
+	assert.ok(!atWindow(strike(on(ally))))
+	let b = strike(on(f.v))
+	assert.ok(atWindow(b))
+	b = settle(useCard(b, 'Play Bulletproof'))
+	assert.deepEqual([b.insts[f.me].dmg, b.insts[f.me].tough], [0, 1])
+
+	// the ally is identity-specific: only those events, and not the card itself
+	const d = on(ally)
+	assert.match(playProblem(d, 0, f.ids[4])!, /can't pay/)
+	const [own, other] = [f.ids[0], put(d, '01054', 'hand')]
+	for (const u of [own, other]) {
+		d.players[0].hand = d.players[0].hand.filter((q) => q !== u)
+		d.players[0].discard.push(u)
+		d.insts[u].zone = 'discard'
+	}
+	const got = settle(playIt(d, f.ids[4]))
+	assert.deepEqual([got.insts[own].zone, got.insts[other].zone, got.insts[f.ids[4]].zone], ['hand', 'discard', 'discard'])
+	const foe = on(f.v)
+	assert.notEqual(playProblem(foe, 0, f.ids[4]), null)
+})
+
+test("Superpower Adaptation: a teammate's event is played from your hand and goes back to its owner", () => {
+	const { g } = attacked('rogue', ['38009'])
+	const two = ready(game('rhino', ['rogue', 'spider_man']))
+	assert.ok(g)
+	two.players[0].form = 'hero'
+	two.insts[two.players[0].ident].code = two.players[0].hero
+	Object.assign(touchedIn(two), { zone: 'play', ctrl: 0, host: two.players[1].ident })
+	const kick = Object.values(two.insts).find((x) => x.owner === 1 && x.code === '01005')!
+	for (const z of ['deck', 'hand'] as const) two.players[1][z] = two.players[1][z].filter((u) => u !== kick.uid)
+	two.players[1].discard = [kick.uid]
+	kick.zone = 'discard'
+	const src = put(two, '38009', 'hand')
+	const a = settle(playIt(two, src))
+	assert.ok(a.players[0].hand.includes(kick.uid) && !a.players[1].discard.includes(kick.uid))
+	a.players[0].pool = 'wwwwww'
+	const b = settle(playIt(a, kick.uid, a.areas[0].villain))
+	assert.equal(b.insts[b.areas[0].villain].dmg, 8)
+	assert.deepEqual([b.players[1].discard, b.insts[kick.uid].owner], [[kick.uid], 1])
+})
+
+test('Rogue: Deadly Touch looks at Touched, and Misled hides in your deck until it is drawn', () => {
+	const f = fight('rogue', [], ['38003'])
+	const before = f.g.insts[f.main].thr
+	assert.equal(settle(reveal(f.g, '38024').g).insts[f.main].thr, before + 2)
+	const t = structuredClone(f.g)
+	Object.assign(touchedIn(t), { zone: 'play', ctrl: 0, host: f.ids[0] })
+	const hit = settle(reveal(t, '38024').g)
+	assert.deepEqual([hit.insts[f.ids[0]].dmg, hit.insts[f.main].thr], [2, before])
+
+	const m = reveal(f.g, '38027')
+	const u = m.u
+	const a = settle(m.g)
+	assert.ok(a.players[0].deck.includes(u))
+	a.players[0].deck = [u, ...a.players[0].deck.filter((x) => x !== u)]
+	const thr = a.insts[f.main].thr
+	const b = settle(resolveSteps(a, [{ k: 'draw', n: 1 }], { area: 0, player: 0, src: f.me }))
+	assert.deepEqual([b.insts[u].zone, b.insts[f.main].thr], ['hand', thr + 2])
+	assert.match(playProblem(b, 0, u)!, /encounter card/)
+	discard(b, u)
+	assert.deepEqual([b.insts[u].zone, b.insts[u].owner, b.areas[0].encDiscard.includes(u), b.players[0].hand.includes(u)], ['encDiscard', -1, true, false])
+	// Mystique brings one from the set-aside nemesis set
+	const q = settle(reveal(f.g, '38025').g)
+	assert.equal(q.players[0].deck.filter((x) => q.insts[x].code === '38027').length, 1)
+})
+
+test('Magneto: Magnetic Pull, his Armor for the whole round, the Cape, and Old Grievances', () => {
+	const f = fight('magneto', [], ['49004', '49005', '49027'])
+	const pl = f.g.players[0]
+	const [x, y, z] = pl.deck
+	f.g.insts[x].code = '01089' // mental
+	f.g.insts[y].code = '01088' // energy
+	f.g.insts[z].code = '49011' // Master of Magnetism
+	f.g.insts[f.me].ex = true
+	f.g.insts[f.ids[2]].owner = -1
+	const st = (g: Game) => (['thw', 'atk', 'def'] as const).map((s) => stat(g, f.me, s))
+	const was = st(f.g)
+	const a = drive(useAct(f.g, f.me, /until a/i), ['Armor', 'Cape', 'ready', '+1'])
+	assert.deepEqual([a.insts[z].zone, a.insts[x].zone, a.insts[y].zone], ['hand', 'discard', 'discard'])
+	assert.equal(a.insts[f.me].dmg, 3)
+	assert.equal(a.insts[f.me].ex, false)
+	const phys = (card('49011').res ?? '').includes('p') ? 1 : 0
+	assert.deepEqual(st(a), [was[0] + 1, was[1] + phys, was[2] + 1])
+	// still there in the villain phase, gone next round
+	let b = apply(a, { t: 'endTurn', player: 0 })
+	while (b.queue[0] && b.queue[0].kind !== 'defend') b = answer(b, null)
+	assert.equal(stat(b, f.me, 'def'), was[2] + 1)
+	b = settle(b)
+	assert.equal(stat(b, f.me, 'def'), was[2])
+})
+
+test('Magneto: Survivor, Asteroid M, Metal Shards, Magnetic Missile and Electromagnetic Blast', () => {
+	const f = fight('magneto', ['49009', '49010', '49008', ...FUEL], ['49002'])
+	const m = put(f.g, '01101', 'engaged', -1)
+	const s = settle(playIt(f.g, f.ids[0], m))
+	assert.deepEqual([s.insts[m].zone, s.insts[f.me].tough], ['encDiscard', 1])
+	assert.match(playProblem(f.g, 0, f.ids[1])!, /can't pay/)
+	const w = structuredClone(f.g)
+	const wrap = put(w, '49007', 'play', 0, m)
+	const k = settle(playIt(w, f.ids[1], f.v))
+	assert.deepEqual([k.insts[m].zone, k.insts[wrap].zone, k.insts[f.v].dmg, k.insts[f.v].stun], ['encDiscard', 'discard', 5, 1])
+
+	const e = structuredClone(f.g)
+	e.insts[m].zone = 'encDiscard'
+	const horn = put(e, '01099', 'attached', -1, f.v) // Hero Action on it?
+	e.insts[horn].code = '02019'
+	e.insts[f.main].thr = 3
+	let q = playIt(e, f.ids[2], f.main)
+	while (q.queue[0]?.kind === 'target') q = answer(q, f.main)
+	assert.equal(q.queue[0]?.kind, 'choose')
+	assert.equal(settle(answer(q, 0)).insts[horn].zone, 'encDiscard')
+	e.insts[f.main].thr = 4
+	assert.equal(settle(playIt(e, f.ids[2], f.main)).insts[horn].zone, 'attached')
+
+	const h = structuredClone(f.g)
+	const pile = h.players[0].deck.splice(0, 4)
+	for (const u of pile) h.insts[u].zone = 'discard'
+	h.players[0].discard = pile
+	h.insts[pile[1]].code = '49009'
+	h.insts[pile[0]].code = '49009'
+	h.insts[f.me].dmg = 2
+	h.players[0].flippedThisRound = false
+	const back = drive(apply(h, { t: 'flip', player: 0 }), ['top 3 cards'])
+	assert.deepEqual(back.players[0].discard, [pile[0]])
+	const no = settle(apply(h, { t: 'flip', player: 0 }))
+	assert.equal(no.players[0].discard.length, 4)
+	const ast = settle(useAct(no, f.ids[f.ids.length - 1], /topmost/i))
+	assert.deepEqual([ast.insts[pile[1]].zone, ast.insts[pile[0]].zone, ast.insts[f.me].dmg], ['deck', 'discard', 1])
+})
+
+test("Magneto's nemesis: Martyr for Mutants, and Angry Acolyte with and without Acolytes", () => {
+	const f = fight('magneto')
+	const ps = f.g.players[0]
+	const side = put(f.g, '49029', 'side', -1)
+	f.g.insts[side].thr = 1
+	const n = ps.deck.length
+	const a = settle(cause(f.g, [{ k: 'thwart', n: 1, from: 'that' }], f.me).queue.length ? f.g : resolveSteps(f.g, [{ k: 'aimAt', uid: side }, { k: 'thwart', n: 1, from: 'that' }], { area: 0, player: 0, src: f.me }))
+	assert.equal(a.players[0].deck.length, n - 9)
+	const m = put(f.g, '49031', 'engaged', -1)
+	assert.equal(settle(reveal(f.g, '49032').g).insts[f.me].dmg, 2)
+	const none = structuredClone(f.g)
+	none.insts[m].zone = 'removed'
+	const third = none.areas[0].encDeck[2]
+	none.insts[third].code = '49031'
+	const b = settle(reveal(none, '49032').g)
+	assert.deepEqual([b.insts[third].zone, b.areas[0].encDiscard.length >= 2, b.areas[0].encDeck.length > 0], ['engaged', true, true])
+})
+
+const bamf = (g: Game, host: number) => put(g, '48006', 'play', 0, host)
+test('Nightcrawler: Bamf! defends without exhausting, and Tally Ho! brings it back', () => {
+	const f = fight('nightcrawler', ['48011', '01088'])
+	const u = bamf(f.g, f.v)
+	let a = strike(f.g)
+	assert.ok(atWindow(a))
+	a = useCard(a, 'Bamf!')
+	assert.ok(atWindow(a))
+	const b = settle(a)
+	assert.deepEqual([b.insts[u].zone, b.insts[f.me].ex, b.insts[f.v].dmg], ['discard', false, 0])
+	const c = settle(useCard(a, 'Play Tally'))
+	assert.deepEqual([c.insts[u].zone, c.insts[f.v].dmg], ['hand', 3])
+	assert.ok(c.insts[f.me].dmg < settle(strike(fight('nightcrawler').g)).insts[f.me].dmg)
+})
+
+test("Nightcrawler's cards: Daytripper, 'Port and Punch, Teleport Drop, Scout Ahead", () => {
+	const f = fight('nightcrawler', ['48002', '48007', '48008', '48009', '48006', ...FUEL])
+	const m = put(f.g, '37026', 'engaged', -1)
+	const d = structuredClone(f.g)
+	bamf(d, f.v)
+	const day = drive(playIt(d, f.ids[0]), ['Daytripper'], [m])
+	const [on] = Object.values(day.insts).filter((x) => x.code === '48006' && x.host === m)
+	assert.ok(on && on.zone === 'play' && !day.players[0].deck.includes(on.uid))
+	assert.deepEqual([day.insts[m].dmg, day.insts[f.v].dmg], [1, 1]) // 1 Bamf! per enemy
+
+	const free = drive(playIt(f.g, f.ids[0]), ['Daytripper'], [f.v])
+	assert.deepEqual([free.insts[m].dmg + free.insts[m].tough, free.insts[f.v].dmg], [f.g.insts[m].tough, 1])
+
+	const p = structuredClone(f.g)
+	bamf(p, m)
+	assert.deepEqual([settle(playIt(p, f.ids[1], f.v)).insts[f.v].dmg, settle(playIt(p, f.ids[1], f.v)).insts[m].dmg], [3, 3])
+	assert.match(playProblem(f.g, 0, f.ids[2])!, /can't pay/)
+	p.insts[m].zone = 'encDiscard'
+	const t = structuredClone(f.g)
+	const u = bamf(t, f.v)
+	const k = settle(playIt(t, f.ids[2], f.v))
+	assert.deepEqual([k.insts[u].zone, k.insts[f.v].dmg, k.insts[f.v].stun], ['discard', 8, 1])
+	// a guard protects the villain
+	t.insts[m].code = '01101'
+	assert.match(playProblem(t, 0, f.ids[2])!, /can't pay/)
+
+	const s = structuredClone(f.g)
+	s.insts[f.main].thr = 5
+	const side = put(s, '01108', 'side', -1)
+	s.insts[side].code = '49029'
+	s.insts[side].thr = 5
+	let a = playIt(s, f.ids[3], f.main)
+	while (a.queue[0]?.kind === 'target') a = answer(a, f.main)
+	assert.equal(optionsOf(a).length, 2)
+	const yep = settle(answer(a, 0))
+	assert.deepEqual([yep.insts[f.main].thr, yep.insts[side].thr, yep.insts[f.ids[4]].zone], [2, 2, 'discard'])
+	const nope = settle(answer(a, 1))
+	assert.deepEqual([nope.insts[side].thr, nope.insts[f.ids[4]].zone], [5, 'hand'])
+})
+
+test("Nightcrawler's nemesis: Azazel is dealt facedown or found and revealed; Crisis of Faith", () => {
+	const f = fight('nightcrawler', ['48007', '48011', '01088'])
+	const az = (g: Game) => Object.values(g.insts).find((x) => x.code === '48027')!
+	const own = Object.values(f.g.insts).find((x) => x.code === '48027')
+	assert.ok(own && own.zone === 'setAside')
+	// boost card: he waits facedown in front of Kurt instead of being discarded
+	const b = structuredClone(f.g)
+	b.areas[0].encDeck.unshift(own.uid)
+	b.insts[own.uid].zone = 'encDeck'
+	const a = settle(strike(b))
+	assert.deepEqual([az(a).zone, az(a).ctrl], ['dealt', 0])
+	const hero = settle(reveal(f.g, '48030').g)
+	assert.deepEqual([az(hero).zone, hero.insts[f.me].dmg], ['engaged', 3]) // quickstrike
+	const home = structuredClone(f.g)
+	home.players[0].form = 'alter'
+	home.insts[f.me].code = home.players[0].alter
+	const thr = home.insts[f.main].thr
+	const c = settle(reveal(home, '48030').g)
+	assert.deepEqual([az(c).zone, c.insts[f.main].thr], ['engaged', thr + 2])
+	const o = reveal(home, '48026').g
+	const lost = settle(answer(o, 1))
+	assert.deepEqual(f.ids.map((u) => lost.insts[u].zone), ['discard', 'discard', 'hand'])
+})

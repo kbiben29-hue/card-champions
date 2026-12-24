@@ -57,7 +57,7 @@ export function matchOf(text: string): Match[] | null {
 }
 
 const VERB = '(?:then )?(?:exhausts?|discard|spend|remove|take|takes|deal|choose|return|heal|put|place|reveal|shuffle|give|tuck|flip|look|resolve|search|draw|change|defeat|ready|pay)\\b'
-const SPLIT = new RegExp(`,? and (?=${VERB})|, (?=${VERB})`, 'i')
+const SPLIT = new RegExp(`,? and (?=${VERB}|⟪)|, (?=${VERB})`, 'i')
 
 /** `pron`: who "him" / "her" is on this card */
 export function readCosts(text: string, names: string[], pron: 'this card' | 'your hero'): Cost[] {
@@ -108,6 +108,9 @@ const count = (w: string) => (/^\d+$/.test(w) ? Number(w) : 1)
 function one(p: string, names: string[]): Cost[] {
 	let m: RegExpMatchArray | null
 	const event = names[0] === '\u0000'
+	// what known1() already understood
+	if ((m = p.match(/^⟪do (.+)⟫$/))) return [{ k: 'do', text: p, steps: [JSON.parse(m[1]) as Step] }]
+	if ((m = p.match(/^discard (?:a copy of (.+) from an enemy|a minion with (.+) attached)$/i)) && NAMES.cards.has((m[1] ?? m[2]).toLowerCase())) return [{ k: 'do', text: p, steps: [{ k: 'dropOff', name: (m[1] ?? m[2]).toLowerCase(), what: m[1] ? 'card' : 'host' }] }]
 	const isThis = (w: string) => whoOf(w, names) === 'thisCard' || /^this (?:card|ally|upgrade|support)$/i.test(w) || (!!names[2] && names[2].length > 3 && norm(w).startsWith(norm(names[2])))
 	const isHero = (w: string) => whoOf(w, names) === 'hero'
 	const onHero = event ? { hero: true as const } : {}
