@@ -19,6 +19,7 @@ const HANDLED: Record<string, string> = {
 	'26031': 'same',
 	'40081a': 'checkState(): the villain deck of Morlock Siege',
 	'40081b': 'same',
+	'41025': 'flipPsi(): Psi-Katana stays as it is while Body Swapped is in front of you',
 }
 
 // ───────── shared rules: one engine change covers many cards ─────────

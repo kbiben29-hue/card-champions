@@ -5062,3 +5062,73 @@ test('Back to the Future keeps the Cable player and the others apart', () => {
 	assert.deepEqual(thwartTargets(two, 0, cable), [future])
 	assert.equal(thwartTargets(two, 1, peter).includes(future), false)
 })
+
+test('Psylocke: both Psi-Knives start in play, and a basic attack can flip one to Psi-Katana first', () => {
+	const { g, me, v } = fight('psylocke')
+	const psi = Object.values(g.insts).filter((x) => x.zone === 'play' && x.code === '41002a')
+	assert.equal(psi.length, 2)
+	assert.deepEqual([stat(g, me, 'thw'), stat(g, me, 'atk')], [card('41001a').thw! + 2, card('41001a').atk!])
+	g.insts[v].tough = 1
+	let a = hit(g, v)
+	assert.equal(a.queue[0]?.kind, 'window')
+	let n = 0
+	while (a.queue[0] && n++ < 5) a = apply(a, autoIntent(a)!)
+	assert.equal(Object.values(a.insts).filter((x) => x.code === '41002b').length, 1)
+	assert.deepEqual([stat(a, me, 'atk'), a.insts[v].tough, a.insts[v].dmg], [card('41001a').atk! + 1, 0, card('41001a').atk! + 1])
+})
+
+test('Psylocke: cards count Psi-Knives and Psi-Katanas, and Body Swapped holds them as Katanas', () => {
+	const { g, me, v, main } = fight('psylocke')
+	const [a, b] = Object.values(g.insts).filter((x) => x.zone === 'play' && x.code === '41002a').map((x) => x.uid)
+	g.insts[b].code = '41002b'
+	g.insts[main].thr = 6
+	const run = (from: Game, code: string, src = me) => resolveSteps(from, parse(card(code)).abilities[0].steps, { area: 0, player: 0, src })
+	const thwarted = run(g, '41005')
+	let t = thwarted
+	while (t.queue[0]) t = answer(t, t.queue[0].options![0] as number)
+	assert.equal(t.insts[main].thr, 3) // 1 + 2 for the Knife
+	assert.equal(t.players[0].hand.length, g.players[0].hand.length + 1) // the Katana draws
+	let f = run(g, '41004')
+	let n = 0
+	while (f.queue[0] && n++ < 6) f = apply(f, autoIntent(f)!)
+	assert.deepEqual([f.insts[v].dmg, f.insts[v].conf], [4, 1])
+	const swap = put(g, '41025', 'play')
+	const s = run(g, '41025', swap)
+	assert.deepEqual([a, b].map((u) => [s.insts[u].code, s.insts[u].ex]), [['41002b', true], ['41002b', true]])
+	const stuck = resolveSteps(s, [{ k: 'flipSelf' }], { area: 0, player: 0, src: a })
+	assert.equal(stuck.insts[a].code, '41002b')
+})
+
+test('Psylocke: Redirect, Chimera, Psionic Illusion and Telekinetic Dragon are played by the game', () => {
+	const text = ['41006', '41007', '41026', '41028', '41029'].flatMap((c) => parse(card(c)).abilities.flatMap((a) => a.steps))
+	assert.equal(JSON.stringify(text).includes('manual'), false)
+	const { g, me, v } = fight('psylocke')
+	const run = (code: string, src = me) => resolveSteps(g, parse(card(code)).abilities[0].steps, { area: 0, player: 0, src })
+	// two Psi-Knives print two [mental] resources
+	const d = run('41029', put(g, '41029', 'play'))
+	assert.equal(d.insts[me].dmg, 2)
+	// Psionic Illusion: a wrong guess turns the attack on a friendly character
+	const ill = put(g, '41028', 'attached', -1, me)
+	for (const u of g.players[0].deck) g.insts[u].code = '01088' // Energy
+	let a = apply(g, { t: 'basic', player: 0, power: 'attack', target: v })
+	let n = 0
+	while (a.queue[0] && n++ < 6) a = answer(a, a.queue[0].kind === 'window' ? null : a.queue[0].kind === 'choose' ? 1 : (a.queue[0].options![0] as number))
+	assert.deepEqual([a.insts[v].dmg, a.insts[me].dmg > 0, a.insts[ill].host === me && a.insts[ill].zone === 'attached'], [0, true, false])
+})
+
+test('Psylocke: Psionic Redirect confuses the attacker and Chimera grows with [mental] cards', () => {
+	const { g, ids, v, me } = fight('psylocke', ['41006', '01088', '01088'])
+	let a = apply(g, { t: 'endTurn', player: 0, discard: [] })
+	let n = 0
+	while (a.queue[0] && !a.log.some((l) => /Redirect/.test(l.t)) && n++ < 6) {
+		const q = a.queue[0]
+		a = q.kind === 'window' ? answer(a, 0) : q.kind === 'defend' ? answer(a, null) : apply(a, autoIntent(a)!)
+	}
+	assert.deepEqual([a.log.some((l) => /Rhino is confused: instead of scheming/.test(l.t)), a.insts[me].dmg, a.insts[ids[0]].zone], [true, 0, 'discard'])
+	// the two Psi-Knives give Chimera +2 ATK
+	const chimera = put(g, '41026', 'engaged', -1)
+	g.insts[v].stun = 1
+	let b = apply(g, { t: 'endTurn', player: 0, discard: [] })
+	while (b.queue[0] && !b.log.some((l) => /Chimera attacks/.test(l.t)) && n++ < 30) b = answer(b, null)
+	assert.ok(b.log.some((l) => l.t.includes(`Chimera gets +2 ATK`)), b.log.slice(-6).map((l) => l.t).join(' | '))
+})

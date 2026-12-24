@@ -67,6 +67,12 @@ export type Step =
 	| { k: 'bonus'; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number; who: Who; fight?: true; /** only while it attacks you */ vsMe?: true; /** until the end of the round */ round?: true }
 	| { k: 'noDamage'; steps: Step[] }
 	| { k: 'flipSelf' }
+	/** Psylocke: flip one of your Psi-Energy upgrades / turn each to Psi-Katana and exhaust it */
+	| { k: 'flipPsi'; each?: true }
+	/** the steps once for each of these you control */
+	| { k: 'eachOwn'; count: string; steps: Step[] }
+	/** Psionic Illusion: was the resource you named on the card just discarded? If not, the attack turns on a friend */
+	| { k: 'nameRes'; r: string }
 	/** turn your mass form upgrade over (to: only to this side) */
 	| { k: 'mass'; to?: string }
 	/** discard an attachment whose printed text has one of these abilities ("hero action") from that enemy, or from anything */
@@ -268,7 +274,7 @@ export type Step =
 	| { k: 'attackMe' }
 	| { k: 'powerEnd'; if?: 'cleared' | 'hurt' | 'killed'; steps: Step[] }
 	/** a named card of yours starts in play (identity setup) */
-	| { k: 'bringIn'; name: string; /** with this many counters */ ctr?: number }
+	| { k: 'bringIn'; name: string; /** with this many counters */ ctr?: number; /** this many copies */ n?: number }
 	/** play the event just chosen from your hand for free */
 	| { k: 'playThat'; gains?: 'piercing'[] }
 	/** take this much damage to resolve this attack again */
@@ -367,7 +373,7 @@ export type Step =
 	/** shuffle one such card from your discard pile into your deck for each copy of a card in play */
 	| { k: 'backPer'; name: string; what: string }
 	/** indirect damage: divided one by one among the characters you control; hit = the enemy attack going on */
-	| { k: 'spread'; n: Num; uids?: number[]; hit?: true }
+	| { k: 'spread'; n: Num; uids?: number[]; hit?: true; /** nothing to take: surge */ surge?: true }
 	/** you may discard this card from your hand to remove n threat from another scheme */
 	| { k: 'moreFrom'; card: string; n: number }
 	/** discard from your hand: one card with this name / each event with one of these traits */
@@ -1686,6 +1692,19 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 			out[out.length - 1] = JSON.parse(JSON.stringify(prev).replaceAll('"n":"X"', `"n":${JSON.stringify({ expr: m2[1] })}`)) as Step
 			continue
 		}
+		// "For each Psi-Katana you control, prevent 2 additional damage": part of the same thwart / prevention
+		if ((prev?.k === 'thwart' || prev?.k === 'prevent') && typeof prev.n === 'number' && (m2 = p.match(/^for each (psi-\w+) you control, (remove|prevent) (\d+) additional (?:threat from that scheme|damage)\.?$/i)) && (m2[2].toLowerCase() === 'remove') === (prev.k === 'thwart')) {
+			out[out.length - 1] = { ...prev, n: { mul: Number(m2[3]), count: `${m2[1]} you control`, plus: prev.n } } as Step
+			continue
+		}
+		if ((m2 = p.match(/^for each (psi-\w+) you control, (.+?)\.?$/i))) {
+			// "choose an enemy and deal 2 damage to it": it = the one chosen
+			const each = sentence(m2[2].replace(/^(choose an? (enemy|scheme)\b.*) it$/i, (_w, a: string, t: string) => `${a} that ${t}`), names, villainNames)
+			if (each) {
+				out.push({ k: 'eachOwn', count: `${m2[1]} you control`, steps: each })
+				continue
+			}
+		}
 		// "For each upgrade attached to that enemy, you may deal 1 additional damage to it."
 		if ((prev?.k === 'dmg' || prev?.k === 'thwart') && typeof prev.n === 'number' && (m2 = p.match(/^for each (upgrade attached to that (?:enemy|scheme)), you may (?:deal|remove) (\d+) additional (damage to|threat from) it\.?$/i)) && /^d/i.test(m2[3]) === (prev.k === 'dmg')) {
 			out[out.length - 1] = { ...prev, n: { mul: Number(m2[2]), count: m2[1].toLowerCase(), plus: prev.n } } as Step
@@ -2046,7 +2065,7 @@ function foeBody(c: CardData, m: Moment, body: string): string {
 	b = b.replace(/(⟪do [^⟫]*⟫) and (⟪do)/g, '$1. $2').replace(/(⟪do [^⟫]*⟫) if ([^.]+)/g, 'If $2, $1')
 	return b.replace(/resolve (?:his|her) (?=["“])/i, "resolve the villain's ")
 }
-const knownExpr = (x: string) => /^(?:twice )?the number of (?:cards|\[(?:energy|mental|physical)\] resources) in your hand\.?$|^(?:his|her|its) total ATK\.?$/i.test(x.trim())
+const knownExpr = (x: string) => /^(?:twice )?the number of (?:cards|\[(?:energy|mental|physical)\] resources) in your hand\.?$|^the number of \[(?:energy|mental|physical)\] resources on cards you control\.?$|^(?:his|her|its) total ATK\.?$/i.test(x.trim())
 
 const actOf = (w: string): Act => (/^attack/.test(w) ? 'attack' : /^thwart/.test(w) ? 'thwart' : 'defend')
 /** "After you attack or thwart", "When Groot makes a basic attack", "After Nova uses a basic power", "After you play an Attack event"… */
@@ -2700,6 +2719,10 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/You gain each of the attached character's TRAITS until the end of the round\./, () => `${D({ k: 'copyTraits' })}.`)
 			.replace(/(→ heal \d+ damage from) Rogue and ready her\./, '$1 your hero. Ready your hero.')
 			.replace(/If Rogue has:\n• AERIAL, (?:remove (\d+) additional threat|this attack deals (\d+) additional damage)\.\n• Retaliate, (.+)\n• Stalwart, (.+)$/, (_w, a, b, x: string, y: string) => [{ k: 'moreIf', trait: 'aerial', n: Number(a ?? b) } as Step, { k: 'ifKw', kw: 'retaliate', steps: effect(x, names, villainNames) } as Step, { k: 'ifKw', kw: 'stalwart', steps: effect(y, names, villainNames) } as Step].map((s) => `${D(s)}.`).join(' '))
+			.replace(/flip 1 PSI-ENERGY upgrade\./, () => `${D({ k: 'flipPsi' })}.`)
+			.replace(/Flip each of your PSI-ENERGY upgrades to its Psi-Katana side and exhaust it\./, () => `${D({ k: 'flipPsi', each: true })}.`)
+			.replace(/name a resource type, then discard the top card of your deck\. If that card does not have a resource of the named type, change the target of this attack to a friendly character of your choice and discard this card\./, () => `${D({ k: 'choose', options: ['energy', 'mental', 'physical', 'wild'].map((r) => ({ label: `Name [${r}]`, steps: [{ k: 'mill', n: 1 }, { k: 'nameRes', r: r[0] }] })) })}.`)
+			.replace(/Take X indirect damage, where X is the number of (\[mental\] resources on cards you control)\. If X is 0, this card gains surge\./, (_w, x: string) => `${D({ k: 'spread', n: { mul: 1, count: x }, surge: true })}.`)
 			.replace(/search its owner's discard pile for an event .+ → add that event to your hand\./, () => `${D({ k: 'adapt' })} → ${D({ k: 'done' })}.`)
 			.replace(/• If Touched is attached to a friendly character, deal (\d+) damage to that character\. Discard this card\.\n• If Touched is not .+ place (\d+) threat .+$/, (_w, a, b) => `${D({ k: 'ifTouched', yes: [{ k: 'dmg', n: Number(a), to: 'that' }], no: [{ k: 'threat', n: Number(b), on: 'main' }] })}. ${D({ k: 'discardSelf' })}.`)
 			// Nightcrawler
@@ -2917,6 +2940,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 				body = body.replace(/^put your (.+?) upgrade into play, \S+ side faceup\. place (\d+) [\w ]*?counters on it\.?$/i, (_w, x: string, n: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase(), ctr: Number(n) })}⟫`)
 			// "Put your mass form upgrade into play, Intangible side faceup."
 			if (timing === 'setup' && ident) body = body.replace(/^put your (?:mass|suit) form upgrade into play, (\w+) side faceup\.?$/i, (_w, x: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase() })}⟫`)
+			if (timing === 'setup' && ident) body = body.replace(/^put your (\d+) psi-energy upgrades into play, psi-knife side faceup\.?$/i, (_w, n: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: 'psi-knife', n: Number(n) })}⟫`)
 			if (timing === 'setup' && ident) body = body.replace(/^put (?:your |the )?([^,.]+?)(?: (?:upgrade|support))? into play\.?$/i, (_w, x: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase() })}⟫`)
 			// "Forced Response: After your turn ends, if this card is in your hand, …"
 			if (ab.trigger && /^if this card is in your hand, /i.test(body)) {

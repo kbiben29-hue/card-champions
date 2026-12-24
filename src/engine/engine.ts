@@ -86,7 +86,7 @@ const nval = (g: Game, n: NumV, area: number, x = 0, p = -1, src = -1, that?: nu
 					? (n.mul ?? 1) * evalExpr(g, area, p, src, that, n.expr, milled, paid)
 					: ON_IT.test((n as { count: string }).count)
 						? ((n as { plus?: number }).plus ?? 0) + (n as { mul: number }).mul * (that === undefined ? 0 : attachments(g, that).filter((a) => face(a).t === 'upgrade').length)
-						: (n as { mul: number }).mul * countOf(g, area, p, (n as { count: string }).count, src, paid) * ((n as { per?: boolean }).per ? perHero(g, area) : 1)
+						: ((n as { plus?: number }).plus ?? 0) + (n as { mul: number }).mul * countOf(g, area, p, (n as { count: string }).count, src, paid) * ((n as { per?: boolean }).per ? perHero(g, area) : 1)
 
 /** How many boost icons a card has, for the count going on. */
 const boostOf = (g: Game, u: number): number => g.insts[u].icons ?? (C(g, u).boost ?? 0) + table(g, g.insts[u].area).reduce((a, x) => a + rulesOn(g, x, 'moreBoost').reduce((b, r) => b + r.n, 0), 0)
@@ -188,6 +188,11 @@ export function countOf(g: Game, area: number, p: number, what: string, src = -1
 		const n = [...(g.paid ?? '')].filter((r) => !pays[1] || r === pays[1][0]).length
 		return pays[2] ? Math.max(0, Math.min(n, (g.paid ?? '').length - (g.insts[src] ? (C(g, src).cost ?? 0) : 0))) : n
 	}
+	const onTable = () => Object.values(g.insts).filter((x) => x.zone === 'play' && x.ctrl === p && !x.facedown)
+	const psi = w.match(/^(psi-\w+) you control$/)
+	if (psi) return onTable().filter((x) => face(x).n.toLowerCase() === psi[1]).length
+	const printed = w.match(/^\[(energy|mental|physical)\] resources on cards you control$/)
+	if (printed) return onTable().reduce((n, x) => n + [...printedRes(g, x.uid)].filter((r) => r === printed[1][0]).length, 0)
 	if (w === 'counter on your identity') return p >= 0 ? heroOf(g, p).ctr : 0
 	if (w === 'threat on your suit form upgrade') return massOf(g, p)?.thr ?? 0
 	if (/^acceleration tokens? on the main scheme$/.test(w)) return I(g, g.areas[area].main).ctr
@@ -1115,14 +1120,16 @@ export function newGame(s: Setup): Game {
 					else if (c) make(g, c.c, p.id, p.area, 'setAside')
 				}
 				if (s.k !== 'bringIn') continue
-				let u = p.deck.find((u) => C(g, u).n.toLowerCase() === s.name)
-				// a permanent card isn't part of the deck, and an imported list may leave it out
-				const own = u === undefined ? setCards(p.set).find((c) => c.n.toLowerCase() === s.name && has(c, 'perm') && !has(c, 'hid')) : undefined
-				if (own) p.deck.push((u = make(g, own.c, p.id, p.area, 'deck')))
-				if (u === undefined) continue
-				putIntoPlay(g, u, p.id)
-				if (s.ctr) I(g, u).ctr = s.ctr
-				log(g, `Setup: ${nameOf(g, u)} starts in play.`, p.id)
+				for (let k = 0; k < (s.n ?? 1); k++) {
+					let u = p.deck.find((u) => C(g, u).n.toLowerCase() === s.name)
+					// a permanent card isn't part of the deck, and an imported list may leave it out
+					const own = u === undefined ? setCards(p.set).find((c) => c.n.toLowerCase() === s.name && has(c, 'perm') && !has(c, 'hid')) : undefined
+					if (own) p.deck.push((u = make(g, own.c, p.id, p.area, 'deck')))
+					if (u === undefined) continue
+					putIntoPlay(g, u, p.id)
+					if (s.ctr) I(g, u).ctr = s.ctr
+					log(g, `Setup: ${nameOf(g, u)} starts in play.`, p.id)
+				}
 			}
 			// the other setups wait for their hero's job on the to-do list
 			if (ab.steps.every((s) => ['search', 'shuffleOwnDeck', 'deckUntil', 'weather'].includes(s.k))) pushSteps(g, ab.steps, { area: p.area, player: p.id, src })
@@ -2795,6 +2802,7 @@ function aboutToHit(g: Game, pj: PowerJob, t: number, n: number): boolean {
 }
 /** One enemy takes the damage of an attack: piercing, overkill, and what responses will want to know. */
 function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
+	if (pj.astray !== undefined && g.insts[pj.astray]) t = pj.astray
 	const x = I(g, t)
 	const gains = gainsOn(g, pj, t)
 	if (n > 0) n += kw(g, t, 'against:plus')
@@ -3049,7 +3057,7 @@ function momentText(g: Game, ev: Ev): string {
 	return MOMENT_TEXT[ev.on] ?? ''
 }
 /** Optional abilities that could hurt you, or that you do by hand, are always asked about. */
-const ASK_FIRST = new Set(['manual', 'thatTo', 'flip', 'flipSelf', 'discardSelf', 'removeSelf', 'otherwise', 'shuffleOwnDeck', 'discardHand', 'mill', 'search', 'removeSelf', 'setHp', 'returnHand', 'cancelDeal', 'cancel', 'noRecover', 'recount', 'discardBack'])
+const ASK_FIRST = new Set(['flipPsi', 'manual', 'thatTo', 'flip', 'flipSelf', 'discardSelf', 'removeSelf', 'otherwise', 'shuffleOwnDeck', 'discardHand', 'mill', 'search', 'removeSelf', 'setHp', 'returnHand', 'cancelDeal', 'cancel', 'noRecover', 'recount', 'discardBack'])
 const askFirst = (s: Step) => ASK_FIRST.has(s.k) || (s.k === 'dmg' && ['thisCard', 'hero', 'character'].includes(s.to))
 
 /** Forced abilities first, then each player may use theirs, one at a time. */
@@ -4177,6 +4185,10 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'flipSelf': {
 			const x = g.insts[src]
+			if (x && isPsi(x)) {
+				flipPsi(g, x.uid)
+				return next()
+			}
 			if (x && isMass(card(x.code))) {
 				turnMass(g, x.ctrl)
 				return next()
@@ -5826,6 +5838,50 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return stepCost(g, j, s.c, next)
 		case 'bringIn':
 			return next() // newGame() did it
+		case 'flipPsi': {
+			const mine = Object.values(g.insts).filter((x) => x.zone === 'play' && x.ctrl === p && !x.facedown && isPsi(x))
+			if (s.each) {
+				for (const x of mine) {
+					if (face(x).n === 'Psi-Knife') flipPsi(g, x.uid)
+					x.ex = true
+				}
+				return next()
+			}
+			const can = mine.filter((x) => !psiStuck(g, x))
+			ctx.did = can.length > 0
+			if (!can.length) return next()
+			// two alike: nothing to choose
+			const pick = can.every((x) => x.code === can[0].code && x.ex === can[0].ex) ? can[0].uid : j.pick
+			if (pick === undefined || !can.some((x) => x.uid === pick)) {
+				ask(g, { who: p, kind: 'target', options: can.map((x) => x.uid), text: `${srcName}: choose the Psi-Energy upgrade to flip.`, card: src })
+				return false
+			}
+			j.pick = undefined
+			flipPsi(g, pick)
+			return next()
+		}
+		case 'eachOwn': {
+			const n = countOf(g, area, p, s.count, src)
+			// Psionic Redirect: "that enemy" is the one attacking
+			ctx.that ??= attackJob(g)?.enemy
+			j.steps = [...j.steps.slice(0, j.i), ...Array.from({ length: n }, () => s.steps).flat(), ...j.steps.slice(j.i + 1)]
+			return j.i >= j.steps.length
+		}
+		case 'nameRes': {
+			const pj = current(g)
+			if (pj?.k !== 'power' || (ctx.milled ?? []).some((u) => printedRes(g, u).includes(s.r))) return next()
+			const friends = [g.players[p].ident, ...allies(g, p).map((a) => a.uid)]
+			const pick = friends.length === 1 ? friends[0] : j.pick
+			if (pick === undefined || !friends.includes(pick)) {
+				ask(g, { who: p, kind: 'target', options: friends, text: `${srcName}: choose the friendly character your attack hits instead.`, card: src })
+				return false
+			}
+			j.pick = undefined
+			pj.astray = pick
+			log(g, `${srcName}: the attack turns on ${nameOf(g, pick)}.`, p)
+			discard(g, src)
+			return next()
+		}
 		case 'countThat': {
 			const u = ctx.that
 			const last = next()
@@ -6353,6 +6409,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'spread': {
 			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
+			if (s.surge && !n) markSurge(g, src)
 			const uids = [...(s.uids ?? [])]
 			const own = [g.players[p].ident, ...allies(g, p).map((a) => a.uid)]
 			// nobody can be given more than would defeat them
@@ -6526,6 +6583,21 @@ function playedAbility(pr: Pick<Parsed, 'abilities'>, g: Game, p: number): Abili
 	const all = pr.abilities.filter((a) => a.timing === 'action' || a.timing === 'response' || a.timing === 'interrupt')
 	const idle = (a: Ability) => a.steps[0]?.k === 'ifTrait' && !a.steps[0].no.length && a.steps.length === 1 && !hasTrait(g, p, a.steps[0].trait)
 	return (all.length > 1 ? all.find((a) => !idle(a)) : undefined) ?? all[0] ?? pr.abilities[0]
+}
+/** Psylocke's two-sided Psi-Knife / Psi-Katana upgrades. */
+const isPsi = (x: Inst) => /^41002[ab]$/.test(x.code)
+/** "You cannot flip your Psi-Katana upgrades." (Body Swapped) */
+const psiStuck = (g: Game, x: Inst) => face(x).n === 'Psi-Katana' && Object.values(g.insts).some((y) => y.ctrl === x.ctrl && IN_PLAY.includes(y.zone) && /cannot flip your Psi-Katana/i.test(face(y).x ?? ''))
+function flipPsi(g: Game, uid: number) {
+	const x = I(g, uid)
+	if (psiStuck(g, x)) return log(g, `${g.players[x.ctrl].name} can't flip Psi-Katana (Body Swapped).`, x.ctrl)
+	x.code = x.code === '41002a' ? '41002b' : '41002a'
+	x.used = undefined
+	log(g, `${heroName(g, x.ctrl)} flips to ${face(x).n}.`, x.ctrl)
+	// flipped as a basic attack is made: piercing comes or goes with it
+	const pj = current(g)
+	if (pj?.k === 'power' && pj.mode === 'attack' && pj.basic && pj.player === x.ctrl) pj.gains = [...pj.gains.filter((k) => k !== 'piercing'), ...(kw(g, pj.uid, 'piercing') || kw(g, pj.uid, 'basic:piercing') ? ['piercing'] : [])]
+	emit(g, { on: 'flipped', area: g.players[x.ctrl].area, player: x.ctrl, card: uid })
 }
 /** Your mass / suit form upgrade (Vision, Shadowcat, Nick Fury), in alter-ego form too; also while its text box is blank. */
 const massOf = (g: Game, p: number): Inst | undefined => Object.values(g.insts).find((x) => x.zone === 'play' && x.ctrl === p && !x.facedown && isMass(card(x.code)))

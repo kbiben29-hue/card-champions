@@ -260,6 +260,8 @@ export interface Ev {
 /** A hero or ally attacks or thwarts: with a basic power, or through the steps of an event or ability. */
 export interface PowerJob {
 	k: 'power'
+	/** Psionic Illusion: the friendly character the attack hits instead */
+	astray?: number
 	id: number
 	area: number
 	player: number
