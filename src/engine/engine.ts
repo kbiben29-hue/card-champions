@@ -862,6 +862,14 @@ function bump(g: Game, uid: number, n: number) {
 	const x = I(g, uid)
 	// on the main scheme, card counters (knock counters…) are kept apart from acceleration tokens
 	const key = x.zone === 'main' ? 'mctr' : 'ctr'
+	// Lack of Chi: chi headed for Iron Fist lands on the obligation instead
+	const trap = n > 0 && x.code.startsWith('64001') ? Object.values(g.insts).find((y) => y.code === '64026' && y.zone === 'play') : undefined
+	if (trap) {
+		log(g, `The chi goes to ${face(trap).n} instead.`)
+		bump(g, trap.uid, n)
+		if ((trap.ctr ?? 0) >= 4) discard(g, trap.uid)
+		return
+	}
 	const was = x[key] ?? 0
 	x[key] = Math.max(0, was + n)
 	if (x[key] > was) tell(g, 'countUp', uid)
@@ -962,7 +970,7 @@ export function discard(g: Game, uid: number, sure = false) {
 	for (const a of attachments(g, uid)) discard(g, a.uid, true)
 	// Marked for Death: "When this scheme is defeated, return Mockingbird to her owner's hand."
 	const back = /when this scheme is defeated, return .+? to (?:her|his|its|their) owner's hand/i.test(face(i).x ?? '') && i.thr <= 0
-	for (const x of stashed(g, uid)) moveTo(g, x.uid, back ? 'hand' : 'discard')
+	for (const x of stashed(g, uid)) moveTo(g, x.uid, back ? 'hand' : x.owner >= 0 ? 'discard' : 'encDiscard')
 	if (reshuffled) {
 		const ar = g.areas[i.area]
 		moveTo(g, uid, 'encDeck', { quiet: true })
@@ -1462,7 +1470,7 @@ function endPlayerPhase(g: Game, area: number) {
 }
 
 /** Field Commander: Cyclops upgrades on minions aren't temporary. */
-const keeps = (g: Game, x: Inst) => x.host !== undefined && g.insts[x.host]?.zone === 'engaged' && face(x).t === 'upgrade' && table(g, x.area).some((y) => face(y).st === face(x).st && rulesOn(g, y, 'keepTemp').length)
+const keeps = (g: Game, x: Inst) => (x.host !== undefined && g.insts[x.host]?.zone === 'engaged' && face(x).t === 'upgrade' && table(g, x.area).some((y) => face(y).st === face(x).st && rulesOn(g, y, 'keepTemp').some((r) => !r.trait))) || (x.ctrl >= 0 && rulesOn(g, I(g, g.players[x.ctrl].ident), 'keepTemp').some((r) => !!r.trait && traitWords(face(x)).includes(r.trait)))
 
 function endRound(g: Game) {
 	for (const x of Object.values(g.insts)) {
@@ -4378,7 +4386,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				if (q?.k === 'search' && q.zone === 'discard') return g.players[p].discard.some((u) => cardFilter(q.what)(C(g, u)))
 				if (q?.k === 'ready' && q.who.startsWith('named:')) return !!fixedTargets(g, q.who, ctx)?.some((u) => I(g, u).ex)
 				if (q?.k === 'dmg' && q.to.startsWith('one:')) return targetsFor(g, q.to, ctx, attackTag).length > 0
-				if (q?.k === 'counter' && q.must) return !!fixedTargets(g, q.who!, ctx)?.some((u) => I(g, u).ctr >= 1)
+				if (q?.k === 'counter' && q.must) return !!fixedTargets(g, q.who!, ctx)?.some((u) => I(g, u).ctr >= (typeof q.n === 'number' && q.n < 0 ? -q.n : 1))
 				if (q?.k === 'payPlay') return payable(g, p, q).length > 0
 				return !(q?.k === 'attachSelf' && q.who.startsWith('named:') && !fixedTargets(g, q.who, ctx)?.length)
 			})
@@ -4442,6 +4450,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			// Sisterly Bond: your hero's ATK for an attack, THW for a thwart
 			const match = typeof s.n === 'object' && 'expr' in s.n && s.n.expr === 'matching power'
 			const n = match ? (aj?.k === 'power' ? stat(g, g.players[p].ident, aj.mode === 'attack' ? 'atk' : 'thw') : 0) : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
+			const extra = s.basic !== undefined && aj?.k === 'power' && aj.basic ? s.basic - n : 0
+			if (extra && aj?.k === 'power') aj.plus += extra
 			if (aj?.k === 'power' && s.every) aj.every = (aj.every ?? 0) + n
 			else if (aj?.k === 'power') aj.plus += n
 			else if (aj?.defender !== undefined) {
@@ -6031,6 +6041,82 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const pl = [...g.jobs].reverse().find((x): x is Extract<Job, { k: 'place' }> => x.k === 'place')
 			if (pl) pl.less = pl.less === 'all' || s.n === 'all' ? 'all' : (pl.less ?? 0) + s.n
 			return next()
+		}
+		case 'trimCounters': {
+			const me = heroOf(g, p)
+			const n = Math.max(0, me.ctr - s.keep)
+			if (n) {
+				bump(g, me.uid, -n)
+				const k = heal(g, me.uid, n)
+				log(g, `${srcName}: removes ${n} counter${n > 1 ? 's' : ''}${k ? ` and heals ${k}` : ''}.`, p)
+			}
+			return next()
+		}
+		case 'takeCounters': {
+			const me = heroOf(g, p)
+			const n = me.ctr
+			if (n && g.insts[src]) {
+				bump(g, me.uid, -n)
+				bump(g, src, n)
+			}
+			return next()
+		}
+		case 'putTop': {
+			const u = g.players[p].discard.at(-1)
+			if (u !== undefined && traitWords(face(g.insts[u])).includes(s.trait)) {
+				putIntoPlay(g, u, p)
+				log(g, `${nameOf(g, u)} enters play.`, p)
+			} else log(g, `${srcName}: the top card of the discard pile is no ${s.trait} card.`, p)
+			return next()
+		}
+		case 'tuckFind': {
+			// "find": wherever it is, the set-aside nemesis cards too
+			const found = Object.values(g.insts).filter((x) => x.area === area && face(x).n.toLowerCase() === s.name && !['removed', 'dealt', 'boost'].includes(x.zone)).slice(0, s.n)
+			for (const x of found) {
+				const deck = x.zone === 'encDeck'
+				for (const a of attachments(g, x.uid)) discard(g, a.uid, true)
+				moveTo(g, x.uid, 'removed', { host: src })
+				if (deck) g.areas[area].encDeck = shuffle(g, g.areas[area].encDeck)
+			}
+			log(g, `${srcName}: ${found.length} card${found.length === 1 ? '' : 's'} tucked underneath.`, p)
+			return next()
+		}
+		case 'tuckUnder': {
+			const host = named(g, area, s.name)[0]
+			if (host !== undefined && g.insts[src]) {
+				moveTo(g, src, 'removed', { host })
+				log(g, `${srcName} is tucked under ${nameOf(g, host)}.`, p)
+			}
+			return next()
+		}
+		case 'shieldTucked': {
+			const under = g.insts[src]?.tough ? undefined : stashed(g, src)[0]
+			if (under) {
+				moveTo(g, under.uid, 'encDeck')
+				g.areas[area].encDeck = shuffle(g, g.areas[area].encDeck)
+				soften(g, { less: 'all' })
+				log(g, `${nameOf(g, under.uid)} is shuffled into the encounter deck instead.`, p)
+			}
+			return next()
+		}
+		case 'tuckToll': {
+			const under = stashed(g, src).length ? src : named(g, area, 'davos')[0]
+			const tucked = under === undefined ? undefined : stashed(g, under).find((x) => face(x).n.toLowerCase() === s.name)
+			const out = minions(g, area).find((m) => face(m).n.toLowerCase() === s.name)
+			if (tucked && out && !s.how) {
+				if (j.pick === undefined) {
+					ask(g, { who: p, kind: 'choose', options: ['Discard the one tucked under Davos', 'Defeat the one in play'], text: `${srcName}: which goes?`, card: src })
+					return false
+				}
+				j.steps[j.i] = { ...s, how: j.pick ? 'defeat' : 'tucked' }
+				j.pick = undefined
+				return false
+			}
+			if (!tucked && !out) return next()
+			if (tucked && s.how !== 'defeat') moveTo(g, tucked.uid, 'encDiscard')
+			else if (out) out.dmg = Math.max(out.dmg, stat(g, out.uid, 'hp'))
+			j.steps = [...j.steps.slice(0, j.i), { k: 'attackPlus', n: s.n, stat: 'atk' }, ...j.steps.slice(j.i + 1)]
+			return false
 		}
 		case 'allBut':
 			for (const u of fixedTargets(g, s.on, ctx) ?? []) removeThreat(g, u, (g.insts[u]?.thr ?? 0) - s.n, ctx)

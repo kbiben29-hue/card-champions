@@ -5601,3 +5601,104 @@ test('Jessica Jones: Snooping Around reveals a discarded minion', () => {
 	assert.equal(x.insts[top].zone, 'engaged')
 	assert.equal(x.insts[file].ctr, 2)
 })
+
+const ironFist = (form: 'hero' | 'alter' = 'hero') => {
+	let g = ready(game('rhino', ['iron_fist']))
+	if (form === 'hero') g = settle(apply(g, { t: 'flip', player: 0 }))
+	for (const u of g.areas[0].encDeck) g.insts[u].code = '01186'
+	return { g, me: g.players[0].ident }
+}
+const run = (g: Game, code: string, src: number, k = 0) => resolveSteps(g, parse(card(code)).abilities[k].steps, { area: 0, player: 0, src })
+
+test('Iron Fist: chi is trimmed to 4 and heals, Dragon Punch and The Way of Things spend it', () => {
+	const { g, me } = ironFist()
+	g.insts[me].ctr = 6
+	g.insts[me].dmg = 3
+	let x = settle(run(g, '64001a', me, 1))
+	assert.equal(x.insts[me].ctr, 4)
+	assert.equal(x.insts[me].dmg, 1)
+	const m = put(x, '01101', 'engaged', 0) // a Hydra Mercenary-sized minion
+	const v = x.areas[0].villain
+	let y = run(x, '64003', me)
+	assert.equal((y.queue[0] as { options: string[] }).options.length, 5) // 4 chi: keep, 1 to 4
+	y = pick(y, /Remove 3 chi/)
+	y = answer(y, v)
+	y = settle(y)
+	assert.equal(y.insts[v].dmg, 8)
+	assert.equal(y.insts[v].stun, 1)
+	assert.equal(y.insts[me].ctr, 1)
+	assert.ok(m)
+	const main = x.areas[0].main
+	x.insts[main].thr = 6
+	let z = run(x, '64005', me)
+	z = settle(pick(z, /Remove 2 chi/))
+	assert.equal(z.insts[main].thr, 2)
+	assert.equal(z.insts[me].ctr, 2)
+})
+
+test('Iron Fist: Lack of Chi takes the chi until it holds 4', () => {
+	const { g, me } = ironFist()
+	g.insts[me].ctr = 3
+	const o = put(g, '64026', 'play', -1)
+	let x = settle(run(g, '64026', o))
+	assert.equal(x.insts[me].ctr, 0)
+	assert.equal(x.insts[o].ctr, 3)
+	x = settle(run(x, '64001a', me))
+	assert.equal(x.insts[me].ctr, 0)
+	assert.notEqual(x.insts[o].zone, 'play')
+})
+
+test('Iron Fist: Technique cards last for Danny Rand only; Book and Embody the Dragon', () => {
+	for (const form of ['alter', 'hero'] as const) {
+		const { g } = ironFist(form)
+		const t = put(g, '64010', 'play')
+		const x = settle(apply(g, { t: 'endTurn', player: 0 }))
+		assert.equal(x.insts[t].zone, form === 'alter' ? 'play' : 'discard')
+	}
+	const { g, me } = ironFist()
+	const e = put(g, '64009', 'play')
+	g.insts[me].ctr = 2
+	const x = settle(useIt(g, e))
+	assert.equal(x.insts[e].ctr, 1)
+	assert.equal(x.insts[me].ctr, 1)
+})
+
+test('Iron Fist: Davos hides behind the Crane Daughters', () => {
+	const { g, me } = ironFist()
+	const d = put(g, '64027', 'engaged', -1)
+	const cranes = [0, 1, 2].map(() => put(g, '64028', 'encDeck', -1))
+	let x = settle(run(g, '64027', d))
+	const under = () => Object.values(x.insts).filter((i) => i.host === d && i.code === '64028').length
+	assert.equal(under(), 3)
+	x = settle(hit(x, d))
+	assert.equal(x.insts[d].dmg, 0)
+	assert.equal(under(), 2)
+	x = settle(run(x, '64028', cranes[0], 1))
+	assert.ok(x.insts[d])
+})
+
+test('Iron Fist: Channel adds 2 to a basic attack, and the chi cards pay their cost', () => {
+	const { g, me } = ironFist()
+	put(g, '64008', 'play')
+	const k = put(g, '64011', 'play')
+	g.insts[me].ctr = 3
+	const v = g.areas[0].villain
+	let x = hit(g, v)
+	assert.equal(x.queue[0]?.kind, 'window')
+	x = settle(answer(x, 0))
+	assert.equal(x.insts[v].dmg, stat(x, me, 'atk') + 2)
+	assert.equal(x.insts[me].ctr, 2)
+	x = settle(useIt(x, k))
+	assert.equal(x.insts[me].ctr, 0)
+	assert.equal(x.insts[me].ex, false)
+})
+
+test('Iron Fist: Meditation finds a Technique and the Book replays one from the discard pile', () => {
+	const { g, me } = ironFist('alter')
+	const x = settle(run(g, '64001b', me))
+	assert.equal(Object.values(x.insts).filter((i) => i.zone === 'play' && card(i.code).tr?.includes('Technique')).length, 1)
+	const book = put(x, '64007', 'play')
+	const t = put(x, '64010', 'discard')
+	x.players[0].discard = [t]
+	assert.equal(settle(run(x, '64007', book)).insts[t].zone, 'play')
+})

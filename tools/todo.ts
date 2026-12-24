@@ -15,6 +15,7 @@ const FILE = new URL('../CARD-TODO.md', import.meta.url)
 
 /** Cards that are finished although the checker can't tell (special code in the engine, or truly a by-hand card): code → why. */
 const HANDLED: Record<string, string> = {
+	'64026': 'bump() puts chi headed for Iron Fist on the obligation; When Revealed is the takeCounters step',
 	'63001a': 'heroBoost(): a boost card for each basic power, Killer Instinct used by itself',
 	'63002': 'ninjaBoost() and stepActivate(): the Ninja boost abilities',
 	'63003': 'same',

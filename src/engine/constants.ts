@@ -155,7 +155,7 @@ export type Rule =
 	/** "You take the first turn during the player phase" (Field Commander) */
 	| { k: 'firstTurn' }
 	/** this hero's own upgrades stay on minions at the end of the round */
-	| { k: 'keepTemp' }
+	| { k: 'keepTemp'; trait?: string }
 	/** "While X is engaged with you, you are confused": holdStatus() in engine.ts */
 	| { k: 'afflict'; s: 'stun' | 'conf'; if?: Cond[] }
 	/** "The first player gains control of …" */
@@ -438,6 +438,7 @@ function readRule(s: string): Rule[] | null {
 	// (only once it is free: checkState() skips it while it is attached to something)
 	if (/^you take the first turn during the player phase$/.test(t)) return [{ k: 'firstTurn' }]
 	if (/^each cyclops upgrade attached to a minion loses the temporary keyword$/.test(t)) return [{ k: 'keepTemp' }]
+	if ((m = t.match(/^your (\S+) cards lose temporary$/))) return [{ k: 'keepTemp', trait: plainTrait(m[1]) }]
 	if (/^(?:while this card is not attached to the main scheme, (?:he|she|it) gains: ["“])?the first player gains control of (?:this card|him|her|it)$/.test(t)) return [{ k: 'firstPlayers' }]
 	if ((m = t.match(/^(?:max|limit) (\d+) per (player|ally|minion|enemy|character|identity|scheme|side scheme|encounter card|round|phase)$/))) return [{ k: 'max', n: Number(m[1]), per: m[2] === 'player' || m[2] === 'round' || m[2] === 'phase' ? m[2] : 'host' }]
 	if ((m = t.match(/^max (\d+) (\S+) card per player$/))) return [{ k: 'max', n: Number(m[1]), per: 'player', trait: plainTrait(m[2]) }]

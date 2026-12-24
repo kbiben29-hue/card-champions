@@ -255,6 +255,17 @@ export type Step =
 	/** prevent some of the threat about to be placed */
 	| { k: 'lessThreat'; n: number | 'all' }
 	| { k: 'allBut'; n: number; on: Who }
+	/** Iron Fist: your identity keeps `keep` counters and heals 1 for each one removed */
+	| { k: 'trimCounters'; keep: number }
+	/** move all counters from your identity to this card */
+	| { k: 'takeCounters' }
+	/** put the top card of your discard pile into play if it has this trait */
+	| { k: 'putTop'; trait: string }
+	/** Davos: tuck every minion of this name under him; tuck this card under the named one; a tucked one takes the damage; "discard a tucked one or defeat one → +n ATK" */
+	| { k: 'tuckFind'; name: string; n: number }
+	| { k: 'tuckUnder'; name: string }
+	| { k: 'shieldTucked' }
+	| { k: 'tuckToll'; name: string; n: number; how?: 'tucked' | 'defeat' }
 	| { k: 'ifHere'; what: 'thr' | 'dmg'; n: Num; expert?: number; steps: Step[] }
 	| { k: 'lose' }
 	| { k: 'statusOr'; s: 'stun' | 'conf'; alt: Step[] }
@@ -281,7 +292,7 @@ export type Step =
 	| { k: 'dropAttachments'; who: Who }
 	/** during an attack / thwart / defense: more damage, threat or DEF for this use only */
 	/** every: each time the attack deals damage, not just the first */
-	| { k: 'powerPlus'; n: Num; every?: true }
+	| { k: 'powerPlus'; /** n instead, for a basic attack */ basic?: number; n: Num; every?: true }
 	| { k: 'powerCons'; n: Num | 'none' }
 	/** once the attack / thwart is over (if it removed all threat, dealt damage or defeated its target) */
 	| { k: 'enterSelf' }
@@ -2755,6 +2766,26 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	/** whole effects of single cards, as steps (the printed words stay in Ability.text) */
 	const known1 = (b: string) =>
 		b
+			// Iron Fist: chi counters on his identity
+			.replace(/remove all but (\d+) chi counters from here and heal 1 damage for each chi counter removed this way\./, (_w, n) => `${D({ k: 'trimCounters', keep: Number(n) })}.`)
+			.replace(/Search your deck and discard pile for a (?:\[\[)?Technique(?:\]\])? card\. Put that card into play\./, () => `${D({ k: 'search', what: 'technique card', zone: 'deckDiscard', then: 'play' })}.`)
+			.replace(/^(Deal (\d+) damage to an enemy)\. You may remove up to (\d+) chi counters from your identity to deal (\d+) additional damage for each chi counter removed this way\. If you removed at least (\d+) counters, also stun that enemy\./, (_w, _hit, hit: string, max: string, more: string, stun: string) => {
+				const spend = Array.from({ length: Number(max) }, (_, k) => k + 1).map((k) => ({ label: `Remove ${k} chi: ${Number(hit) + k * Number(more)} damage${k >= Number(stun) ? ' and stun' : ''}`, steps: [{ k: 'counter', n: -k, who: 'hero', must: true }, { k: 'dmg', n: Number(hit) + k * Number(more), to: 'enemy' }, ...(k >= Number(stun) ? [{ k: 'status', s: 'stun', who: 'that' }] : [])] as Step[] }))
+				return `${D({ k: 'choose', options: [...spend, { label: `Keep your chi: ${hit} damage`, steps: [{ k: 'dmg', n: Number(hit), to: 'enemy' }] }] })}.`
+			})
+			.replace(/You may remove (\d+) chi counters from Iron Fist to remove (\d+) threat from a scheme\./, (_w, c: string, n: string) => `${D({ k: 'choose', options: [{ label: `Remove ${c} chi: ${n} more threat from a scheme`, steps: [{ k: 'counter', n: -Number(c), who: 'hero', must: true }, { k: 'thwart', n: Number(n), from: 'scheme' }] }, { label: 'Keep your chi', steps: [] }] })}.`)
+			.replace(/if the top card of your discard pile is a (?:\[\[)?Technique(?:\]\])?, put it into play\./, () => `${D({ k: 'putTop', trait: 'technique' })}.`)
+			.replace(/increase the amount of damage that attack deals by (\d+) \(by (\d+) instead if it is a basic attack\)\./, (_w, a, b) => `${D({ k: 'powerPlus', n: Number(a), basic: Number(b) })}.`)
+			.replace(/^Move 1 chi counter from Iron Fist to this card\./, () => `⟪cost ${JSON.stringify({ k: 'counter', n: 1, hero: true })}⟫ → ${D({ k: 'counter', n: 1 })}.`)
+			.replace(/[Rr]emove (\d+) chi counters? from Iron Fist(?= →)/, (_w, n) => `⟪cost ${JSON.stringify({ k: 'counter', n: Number(n), hero: true })}⟫`)
+			.replace(/→ ready him\./, '→ ready your hero.')
+			.replace(/generate \[wild\]\[wild\] resources\./, () => `${D({ k: 'resource', r: 'ww' })}.`)
+			.replace(/^Move all chi counters from your identity to this card\./, () => `${D({ k: 'takeCounters' })}.`)
+			// … his nemesis, Davos, and the Crane Daughters tucked under him
+			.replace(/Find and tuck the (\d+) Crane Daughter minions under here\./, (_w, n) => `${D({ k: 'tuckFind', name: 'crane daughter', n: Number(n) })}.`)
+			.replace(/shuffle a tucked Crane Daughter from under Davos into the encounter deck instead\./, () => `${D({ k: 'shieldTucked' })}.`)
+			.replace(/^After this activation, tuck this card under Davos\./, () => `${D({ k: 'atEnd', steps: [{ k: 'tuckUnder', name: 'davos' }] })}.`)
+			.replace(/discard a Crane Daughter tucked under him or defeat a Crane Daughter in play → Davos gets \+(\d+) ATK for this attack\./, (_w, n) => `${D({ k: 'tuckToll', name: 'crane daughter', n: Number(n) })}.`)
 			// Jessica Jones: evidence on Alias Investigations, pheromones on the Suggestions
 			.replace(/You cannot change back to alter-ego form this phase\./, () => `${D({ k: 'noFlip', phase: true })}.`)
 			.replace(/you may remove evidence counters from here equal to the villain's remaining hit points to defeat the villain's current stage\./, () => `${D({ k: 'solve' })}.`)
