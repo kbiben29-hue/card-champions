@@ -64,8 +64,8 @@ export type Cond =
 /** What a card can be kept from: things that happen to it … and things it does. `threat`: threat removed from it. */
 export type Act = 'damage' | 'defeat' | 'ready' | 'leave' | 'discard' | 'stun' | 'conf' | 'cancel' | 'heal' | 'threat' | 'attacked' | 'upgrades' | 'playerCards' | 'attack' | 'thwart' | 'defend' | 'recover' | 'activate' | 'basicAttack' | 'attackEvent' | 'flip' | 'mass' | 'toAlter' | 'toHero'
 /** Only when it comes from here. not: anybody but these identities; res: from cards without this printed icon */
-export interface By { how?: 'thwart' | 'attack'; friendly?: true; playerCard?: true; upgradesOf?: string; not?: string[]; res?: string; you?: true }
-export type Whom = Subject | { scheme: 'main' | 'side' | 'other' | 'otherSide' } | { support: string; mine?: true } | { playerCards: string } | { mass: true } | /** attachments on a hero or ally */ { onFriends: true }
+export interface By { how?: 'thwart' | 'attack'; friendly?: true; playerCard?: true; upgradesOf?: string; not?: string[]; res?: string; you?: true; /** player cards of one of these identities / of any other player */ of?: string[]; other?: string[] }
+export type Whom = Subject | { scheme: 'main' | 'side' | 'other' | 'otherSide' } | { support: string; mine?: true } | { playerCards: string } | { mass: true } | /** attachments on a hero or ally */ { onFriends: true } | /** enemies engaged with one of these identities, or (not) all the other enemies */ { engagedWith: string[]; not?: true }
 /** what the attack / thwart / defense is aimed at */
 export type At = 'self' | 'attached' | 'villain' | 'minion' | 'side' | { hosting: string }
 
@@ -565,6 +565,12 @@ function readBan(sentence: string, known: (name: string) => boolean, ident: bool
 		const who = readScheme(m[1], known)
 		return who && [no({ act: 'threat', ...(m[2] ? { by: /thwart/.test(m[2]) ? { how: 'thwart' as const } : { friendly: true as const } } : m[3] ? { by: { not: [m[3].toLowerCase()], how: 'thwart' as const } } : m[4] ? { by: { not: people(m[4]) } } : {}) }, who)]
 	}
+	// Back to the Future: the Cable player and everybody else are kept apart
+	const cable = ['cable', 'nathan summers']
+	if (/^the cable player cannot remove threat from schemes other than (?:back to the future|this (?:card|side scheme|scheme))$/i.test(s)) return [no({ act: 'threat', by: { of: cable } }, { scheme: 'other' })]
+	if (/^other players cannot remove threat from (?:back to the future|this (?:card|side scheme|scheme))$/i.test(s)) return [no({ act: 'threat', by: { other: cable } }, 'self')]
+	if (/^the cable player cannot damage enemies not engaged with them$/i.test(s)) return [no({ act: 'damage', by: { of: cable } }, { engagedWith: cable, not: true })]
+	if (/^other players cannot damage minions engaged with the cable player$/i.test(s)) return [no({ act: 'damage', by: { other: cable } }, { engagedWith: cable })]
 	if ((m = s.match(/^(?:players|characters) other than (\w+) cannot remove threat from (.+)$/i))) {
 		const who = readScheme(m[2], known)
 		return who && [no({ act: 'threat', by: { not: people(m[1]) } }, who)]

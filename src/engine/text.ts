@@ -324,7 +324,14 @@ export type Step =
 	/** your identity has this keyword */
 	| { k: 'ifKw'; kw: string; steps: Step[] }
 	/** look at the top n encounter cards and discard one of them (then "that card") */
-	| { k: 'encPick'; n: number; /** then put the others back in any order */ order?: true }
+	/** 'won': X = the side schemes in the victory display; may: discarding one is your choice */
+	| { k: 'encPick'; n: number | 'won'; may?: true; /** then put the others back in any order */ order?: true }
+	/** Bodyslide: each other player may change to the form you are in */
+	| { k: 'followForm' }
+	/** Temporal Leap: a side scheme from the victory display comes back and takes n threat from the main scheme */
+	| { k: 'leap'; n: number }
+	/** Technovirus Resurgence: find that side scheme and attach this obligation to it */
+	| { k: 'resurge'; name: string }
 	/** the cards chosen so far go back on top of the encounter deck in that order */
 	| { k: 'encOrder'; from: number[]; done: number[] }
 	/** resolve the "Special" ability of up to n (all: each) of your upgrades with this trait, in the order you choose; that: just the card found before; drop: then discard them */
@@ -2676,6 +2683,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/move 1 threat from a scheme to your suit form upgrade\./, () => `${D({ k: 'thwart', n: 1, from: 'scheme' })}. ${D({ k: 'ifDid', steps: [{ k: 'threat', n: 1, on: 'suit' }] })}.`)
 			.replace(/If there is no threat on your suit form upgrade, this card gains surge\. Otherwise, choose to either take 1 damage for each .+? In either case, discard this card\./, () => `${D({ k: 'ifSuit', no: [{ k: 'surge' }], yes: [{ k: 'choose', options: [{ label: 'Take 1 damage for each threat on your suit form upgrade', steps: [{ k: 'dmg', n: { mul: 1, count: 'threat on your suit form upgrade' }, to: 'hero' }] }, { label: 'Remove each threat from your suit form upgrade', steps: [{ k: 'allBut', n: 0, on: 'suit' }] }] }] })}. ${D({ k: 'discardSelf' })}.`)
 			.replace(/If ([A-Z][\w ]+) is not in play, find (?:him|her|it) and put (?:him|her|it) into play engaged with the ([A-Z][\w ]+) player\./, (_w, x: string, y: string) => `${D({ k: 'ifInPlay', name: x.toLowerCase(), not: true, steps: [{ k: 'asPlayer', name: y.toLowerCase(), steps: [{ k: 'encSearch', what: x, then: 'engage', discard: true }] }] })}.`)
+			// Cable
+			.replace(/Each other player may change to the form you are in\./, () => `${D({ k: 'followForm' })}.`)
+			.replace(/Look at the top X cards of the encounter deck, where X is the number of side schemes in the victory display\. You may discard 1 of those cards\. Put the rest back in any order\./, () => `${D({ k: 'encPick', n: 'won', may: true, order: true })}.`)
+			.replace(/remove this card from the game and put a side scheme from the victory display into play → move (\d+) threat from the main scheme to that side scheme\./, (_w, n) => `⟪cost ${JSON.stringify({ k: 'do', text: 'remove Temporal Leap from the game', steps: [{ k: 'removeSelf' }, { k: 'leap', n: Number(n) }] })}⟫ → ${D({ k: 'done' })}.`)
+			.replace(/Search your deck, discard pile, hand, and victory display for Technovirus Purge and put it into play\.[^]*deal yourself 1 facedown encounter card\./, () => `${D({ k: 'resurge', name: 'technovirus purge' })}.`)
 			// Gambit: his charge counters
 			.replace(/that event deal \+1 damage for each counter removed\./, () => `${D({ k: 'powerPlus', n: { mul: 1, count: 'thing paid' }, every: true })}.`)
 			.replace(/For this attack, If Gambit's "Throw de Card" ability removed at least:[\s\S]+$/i, () => `${D({ k: 'byCharge', kws: ['ranged', 'piercing', 'overkill'] })}.`)

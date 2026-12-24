@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**63 of 209 jobs done. 2529 of 4188 cards (60%) need nothing more.**
+**64 of 209 jobs done. 2534 of 4188 cards (61%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (44/71)
+## 2. Heroes (45/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -89,7 +89,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-warm** ~~War Machine (James Rhodes)~~
 - [x] **H-iceman** ~~Iceman (Bobby Drake)~~
 - [x] **H-colossus** ~~Colossus (Piotr Rasputin)~~
-- [ ] **H-cable** Cable (Nathan Summers) · 11
+- [x] **H-cable** ~~Cable (Nathan Summers)~~
 - [ ] **H-psylocke** Psylocke (Betsy Braddock) · 18
 - [ ] **H-jubilee** Jubilee (Jubilation Lee) · 4
 - [ ] **H-x23** X-23 (Laura Kinney) · 13

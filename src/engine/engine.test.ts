@@ -4990,3 +4990,75 @@ test("Colossus: Piotr's Studio digs for a Colossus card; Homesick and Rampaging 
 		assert.equal(deck - x.areas[0].encDeck.length, surges ? 2 : 0) // the surge card (Advance) and its boost card
 	}
 })
+
+// ───────── Cable ─────────
+
+const won = (g: Game, code: string) => {
+	const u = put(g, code, 'side', -1)
+	g.insts[u].zone = 'victory'
+	return u
+}
+const only = (g: Game, code: string, src: number, player = 0) => resolveSteps(g, parse(card(code)).abilities[0].steps, { area: 0, player, src })
+
+test('Cable: Bodyslide lets the others follow; Precognition looks at one card per scheme in the victory display', () => {
+	const two = ready(game('rhino', ['cable', 'spider_man']))
+	let g = only(two, '40002', two.players[0].ident)
+	assert.deepEqual([g.queue[0].kind, g.queue[0].who], ['choose', 1])
+	g = apply(g, { t: 'answer', player: 1, value: 0 })
+	assert.deepEqual(g.players.map((p) => p.form), ['hero', 'hero'])
+
+	const f = fight('cable')
+	assert.equal(only(f.g, '40004', f.me).queue.length, 0) // nothing in the victory display
+	won(f.g, '40018')
+	won(f.g, '40019')
+	won(f.g, '40006')
+	const top = f.g.areas[0].encDeck.slice(0, 3)
+	let a = only(f.g, '40004', f.me)
+	assert.deepEqual([a.queue[0].kind, (a.queue[0] as { options: number[] }).options], ['searchPick', top])
+	const b = answer(answer(a, top[1]), top[2]) // discard one, the last of the others goes on top
+	assert.deepEqual([b.areas[0].encDeck.slice(0, 2), b.areas[0].encDiscard.includes(top[1])], [[top[2], top[0]], true])
+	a = answer(answer(answer(a, null), top[2]), top[0]) // keep all three
+	assert.deepEqual(a.areas[0].encDeck.slice(0, 3), [top[2], top[0], top[1]])
+})
+
+test('Cable: Temporal Leap saves the main scheme; Technovirus Resurgence needs its Purge', () => {
+	const f = fight('cable')
+	const leap = put(f.g, '40013', 'play')
+	const back = won(f.g, '40018')
+	const full = threshold(f.g, 0)
+	f.g.insts[f.main].thr = full - 1
+	const g = drive(resolveSteps(f.g, [{ k: 'threat', n: 1, on: 'main' }], { area: 0, player: 0, src: f.v }), ['Temporal Leap'])
+	assert.deepEqual([g.insts[leap].zone, g.insts[back].zone, g.insts[f.main].thr], ['removed', 'side', full - 4])
+	assert.equal(g.insts[back].thr, (card('40018').bt ?? 0) + 4)
+
+	const h = fight('cable')
+	// his Setup side scheme is done with (only one player side scheme at a time)
+	for (const x of Object.values(h.g.insts)) if (x.zone === 'side' && card(x.code).t === 'player_side_scheme') x.zone = 'removed'
+	const purge = put(h.g, '40006', 'hand')
+	const o = put(h.g, '40031', 'attached', -1)
+	const r = only(h.g, '40031', o)
+	assert.deepEqual([r.insts[purge].zone, r.insts[o].host], ['side', purge])
+	// the Purge is already out: the card is discarded and another is dealt
+	const o2 = put(r, '40031', 'attached', -1)
+	const again = only(r, '40031', o2)
+	assert.equal(again.areas[0].encDiscard.includes(o2), true)
+})
+
+test('Back to the Future keeps the Cable player and the others apart', () => {
+	const two = ready(game('rhino', ['cable', 'spider_man']))
+	const future = put(two, '40033', 'side', -1)
+	const mine = put(two, '01101', 'engaged', -1)
+	const theirs = put(two, '01101', 'engaged', -1)
+	two.insts[mine].ctrl = 0
+	two.insts[theirs].ctrl = 1
+	const [cable, peter] = two.players.map((p) => p.ident)
+	const v = two.areas[0].villain
+	// 1 damage from a player's identity: does it land?
+	const lands = (player: number, u: number) => resolveSteps(two, [{ k: 'dmg', n: 1, to: 'that' }], { area: 0, player, src: player ? peter : cable, that: u }).insts[u].dmg === 1
+	assert.deepEqual([lands(0, mine), lands(0, theirs), lands(0, v)], [true, false, false])
+	assert.deepEqual([lands(1, mine), lands(1, theirs), lands(1, v)], [false, true, true])
+	two.insts[future].thr = 3
+	two.insts[two.areas[0].main].thr = 3
+	assert.deepEqual(thwartTargets(two, 0, cable), [future])
+	assert.equal(thwartTargets(two, 1, peter).includes(future), false)
+})

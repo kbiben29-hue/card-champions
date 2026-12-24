@@ -586,6 +586,12 @@ function bonusOf(g: Game, uid: number, s: Stat, base: number): number {
 }
 /** Is `t` one of the cards a "cannot" is about? */
 function isWhom(g: Game, x: Inst, t: Inst, w: Whom, p: number): boolean {
+	if (typeof w === 'object' && 'engagedWith' in w) {
+		if (t.area !== x.area || (t.zone !== 'engaged' && t.zone !== 'villain')) return false
+		const pl = t.zone === 'engaged' ? g.players[t.ctrl] : undefined
+		const theirs = !!pl && [pl.hero, pl.alter].some((k) => w.engagedWith.includes(card(k).n.toLowerCase()))
+		return theirs !== !!w.not
+	}
 	if (typeof w === 'object' && 'scheme' in w) return t.area === x.area && (w.scheme === 'main' ? t.zone === 'main' : (t.zone === 'side' || (w.scheme === 'other' && t.zone === 'main')) && !(w.scheme !== 'side' && t.uid === x.uid))
 	if (typeof w === 'object' && 'support' in w) return t.zone === 'play' && face(t).t === 'support' && (!w.mine || t.ctrl === p) && (!w.support || hasAny(g, t.uid, [w.support]))
 	if (typeof w === 'object' && 'onFriends' in w) return face(t).t === 'attachment' && t.host !== undefined && (g.insts[t.host]?.zone === 'identity' || (g.insts[t.host]?.zone === 'play' && face(g.insts[t.host]).t === 'ally'))
@@ -599,6 +605,12 @@ function isWhom(g: Game, x: Inst, t: Inst, w: Whom, p: number): boolean {
 function comesFrom(g: Game, by: By, p: number, ctx?: Partial<Ctx>): boolean {
 	const src = ctx?.src !== undefined ? g.insts[ctx.src] : undefined
 	const c = src && face(src)
+	const names = by.of ?? by.other
+	if (names) {
+		if (ctx?.player === undefined || !src || src.owner < 0) return false
+		const pl = g.players[ctx.player]
+		return [pl.hero, pl.alter].some((k) => names.includes(card(k).n.toLowerCase())) === !!by.of
+	}
 	if (by.you) return ctx?.player === p && !!src && src.owner >= 0
 	if (by.not) {
 		const pl = ctx?.player !== undefined && src && src.owner >= 0 ? g.players[ctx.player] : undefined
@@ -3278,6 +3290,8 @@ function canDo(g: Game, p: number, src: number, s: Step, text: string, hand: num
 	const of = (who: Who) => (who === 'that' ? null : (fixedTargets(g, who, ctx) ?? targetsFor(g, who, ctx)).map((u) => g.insts[u]).filter(Boolean))
 	const n = 'n' in s && typeof s.n === 'number' ? s.n : 1
 	switch (s.k) {
+		case 'leap':
+			return won(g, ctx.area) > 0
 		case 'exhaust':
 			return of(s.who)?.some((x) => !x.ex) ?? true
 		case 'dmg': {
@@ -6027,18 +6041,32 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				const u = drawEncounter(g, area)
 				if (u !== null) ar.encDeck.unshift(u)
 			}
-			const top = ar.encDeck.slice(0, s.n)
+			const top = ar.encDeck.slice(0, s.n === 'won' ? won(g, area) : s.n)
 			ctx.milled = []
 			ctx.did = top.length > 0
-			if (!top.length) return next()
-			if (j.pick === undefined || !top.includes(j.pick)) {
+			if (!top.length) {
+				log(g, `${srcName}: no cards to look at.`, p)
+				return next()
+			}
+			const kept = j.pick === -1 // "you may discard": declined
+			if (kept) j.pick = undefined
+			else if (j.pick === undefined || !top.includes(j.pick)) {
+				if (s.may) {
+					ask(g, { who: p, kind: 'searchPick', skip: true, options: top, text: `${srcName}: you may discard one of the top ${top.length} encounter card${top.length > 1 ? 's' : ''}.`, card: src })
+					return false
+				}
 				if (top.length === 1) j.pick = top[0]
 				else {
 					ask(g, { who: p, kind: 'searchPick', options: top, text: `${srcName}: the top ${top.length} encounter cards. Discard one: ${top.map((u) => `${nameOf(g, u)} (${C(g, u).boost ?? 0} boost icons)`).join(' or ')}. ${s.order ? 'The others go back in any order.' : 'The other stays on top.'}`, card: src })
 					return false
 				}
 			}
-			const u = j.pick
+			if (kept) {
+				// one card more than 1 to put in order; j.pick is free again for that
+				if (s.order && top.length > 1) j.steps = [...j.steps.slice(0, j.i + 1), { k: 'encOrder', from: top, done: [] }, ...j.steps.slice(j.i + 1)]
+				return next()
+			}
+			const u = j.pick!
 			moveTo(g, u, 'encDiscard')
 			log(g, `${srcName}: ${nameOf(g, u)} is discarded.`, p)
 			ctx.that = u
@@ -6048,6 +6076,55 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			tell(g, 'encMilled', u, { player: p })
 			counting(g, [u])
 			return last
+		}
+		case 'followForm': {
+			j.i++
+			const form = g.players[p].form
+			const others = rotate(g.areas[area].players, p).filter((q) => q !== p && !g.players[q].out && g.players[q].form !== form && !cannotFlip(g, q))
+			for (const q of others.reverse()) pushSteps(g, [{ k: 'choose', options: [{ label: `Change to ${form === 'hero' ? 'hero' : 'alter-ego'} form`, steps: [{ k: 'flip' }] }, { label: 'No', steps: [] }] }], { ...ctx, player: q })
+			return false
+		}
+		case 'leap': {
+			const opts = Object.values(g.insts).filter((x) => x.area === area && x.zone === 'victory' && /side_scheme$/.test(face(x).t)).map((x) => x.uid)
+			if (!opts.length) return next()
+			if (j.pick === undefined || !opts.includes(j.pick)) {
+				if (opts.length === 1) j.pick = opts[0]
+				else {
+					ask(g, { who: p, kind: 'searchPick', options: opts, text: `${srcName}: choose a side scheme to bring back.`, card: src })
+					return false
+				}
+			}
+			const u = j.pick
+			const x = I(g, u)
+			const c = face(x)
+			const main = I(g, g.areas[area].main)
+			const moved = Math.min(s.n, main.thr)
+			moveTo(g, u, 'side')
+			x.thr = (c.bt ?? 0) * (has(c, 'btF') ? 1 : perHero(g, area)) + kw(g, u, 'hinder') + moved
+			main.thr -= moved
+			log(g, `${srcName}: ${c.n} returns, and ${moved} threat moves to it from the main scheme.`, p)
+			entered(g, u)
+			return next()
+		}
+		case 'resurge': {
+			const pl = g.players[p]
+			const u = [...pl.deck, ...pl.discard, ...pl.hand, ...Object.values(g.insts).filter((x) => x.owner === p && x.zone === 'victory').map((x) => x.uid)].find((u) => sameName(C(g, u), s.name))
+			if (u === undefined) {
+				j.steps = [...j.steps.slice(0, j.i), { k: 'discardSelf' }, { k: 'dealEncounter', each: false }, ...j.steps.slice(j.i + 1)]
+				return false
+			}
+			const inDeck = pl.deck.includes(u)
+			putIntoPlay(g, u, p)
+			if (inDeck) pl.deck = shuffle(g, pl.deck)
+			log(g, `${srcName}: ${nameOf(g, u)} enters play.`, p)
+			const o = g.insts[src]
+			if (o) {
+				g.areas[area].encDiscard = g.areas[area].encDiscard.filter((v) => v !== src)
+				o.zone = 'attached'
+				o.host = u
+				tell(g, 'attachedTo', src, { host: u })
+			}
+			return next()
 		}
 		case 'encOrder': {
 			const ar = g.areas[area]
@@ -6653,7 +6730,8 @@ export function apply(g0: Game, it: Intent): Game {
 			} else if (job?.k === 'steps') {
 				const v = typeof it.value === 'number' ? it.value : null
 				const paying = job.steps[job.i]?.k === 'cost'
-				if (v === null && paying) job.pick = (head.kind === 'target' || head.kind === 'searchPick') && head.skip ? -1 : undefined // costs aren't skipped
+				if (v === null && head.kind === 'searchPick' && job.steps[job.i]?.k === 'encPick') job.pick = -1 // keep them all, but still order them
+				else if (v === null && paying) job.pick = (head.kind === 'target' || head.kind === 'searchPick') && head.skip ? -1 : undefined // costs aren't skipped
 				else if (v === null && head.kind === 'target' && head.skip) job.i++
 				else if (v === null) {
 					// declined: skip (the rest of) this step
