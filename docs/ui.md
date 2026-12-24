@@ -1,0 +1,53 @@
+# Decks, new-game wizard, UI, layouts, online play
+
+Moved from CLAUDE.md.
+
+- `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
+  MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).
+- `src/engine/autoplay.ts` — a simple autoplayer for tests and `npm run sim` (not an opponent).
+- New-game wizard (`Screens.tsx`): 1 How to play (solo · two-handed solo · co-op on one device or online ·
+  1 v 1 on one device or online; "New to Marvel Champions?" rules) → 2 Decks (seat tabs; every official
+  precon `PRECONS`/`preconDeck()` as a gallery with aspect/owned filters, or upload a MarvelCDB link) →
+  3 Villain (grid of every expansion → its scenarios, or search; 1 v 1: the two leaders) → 4 Ready
+  (Standard/Expert, modular sets). Collection (📦) dims unowned packs. Online co-op: host + 1 friend in area 0.
+- Precons: `src/data/precons.json` (built by `scripts/build-data.mjs`): each hero box prints its 40-card deck
+  as one numbered run after the hero (stops at a gap or the next hero; hero-special decks left out); the
+  core set's five come from MarvelCDB's starter decklists 1–5 (`data/core-precons.json`).
+- Rules in context (`src/ui/rules.ts`, our own wording after the Rules Reference): `RULES` glossary (the 📖
+  Rules panel, searchable), `rulesForText()` (rules for keywords on the card in the viewer),
+  `ruleForPrompt()` (📖 note on prompts), `tipForLog()` (one-time tips the first time something happens;
+  "No more tips" → localStorage `champions.tips`).
+- Look: comic lettering — Bangers for titles and every button (black-outlined caption boxes with hard
+  shadows), POW starburst (`clip-path`) for each screen's main action (`button.primary`), Comic Neue text.
+- Solo / team-up / phones / upright screens use the **tabletop** (`.board.tabletop`, like Earthborne Rangers,
+  Kris's favourite layout): a normal responsive page (no scaled stage; `--cw` card width from the screen),
+  villain + schemes + piles at the top, an inked dashed "Engaged with …" zone, your mat (name chip, HP/THW/
+  ATK/DEF stat chips, identity, in-play reach, piles), and the hand docked at the bottom with action pills
+  (`.handbar`); prompts float bottom-right above it. Cards sit at small random tilts. The scaled
+  comic-page grid below is only the 1 v 1 console on iPads/computers held sideways.
+- Menus show hero portraits cropped from card art (`Face` in `Screens.tsx`), no emoji.
+- The comic page (`.felt.page` CSS grid of `.cpanel` sections on white paper gutters, each with a
+  `Caption` box, flat colour + Ben-Day halftone dots; the villain is the splash panel with speed lines):
+  villain · scheme · encounter / minions (· team) / hero · in play · your deck / hand. Landscape grid,
+  `.pocket` (phones sideways: villain row, your row, hand) and `.portrait` (upright: two columns, stacked).
+  The hand fans with CSS container units so every card fits (`--n`, `--cw`).
+- Screen sizes (`App.tsx useFit`): upright screens (`portrait`) get a 1080-wide stage (640 on phones); phones (coarse pointer, short side < 600) get a 960-wide stage and the
+  `.pocket` CSS (compact cards, full-screen viewer/log sheets, 1 v 1 uses the table + enemy strip instead of
+  the console); tablets/computers get 1440 wide, `.tall` bigger cards when the stage is ≥ 960 high (iPad).
+  The stage sits inside the safe area (notch / home bar).
+- `src/ui/` — `Board.tsx` (both layouts, drag & drop with window-level pointer listeners — `onDown`/`drop`,
+  character effects from `src/ui/fx.tsx`: `HERO_FX` per hero set (land / hit effect, arrival, colours, sound
+  word — Hulk smash, Cyclops red beam, Spider-Man webs, fliers swoop from the deck, Strange's sigil,
+  Wolverine's claws, Nightcrawler's BAMF…), played when a card lands and when your hero hurts an enemy or
+  thwarts; `?fxdemo` / `?fxdemo=hit` shows them all; `src/ui/show.tsx`: the villain intro splash (once
+  per game), `BigBanner` phase/attack banners, floating damage/threat/heal numbers and K.O., the attacker's
+  lunge + red edge flash, identity flip, new-stage flash, `GameOver` victory/defeat splash; on/off in the Rules panel (localStorage `champions.fx`), tap → `Viewer` with actions and
+  table tools, `PromptBox`, `Reference` rules card, log), `Screens.tsx` (home, new game: heroes, aspects,
+  deck import, collection, villain + modular + expert, Civil War leaders, join), `Card.tsx` (pictures with
+  fallback text cards, rules text with icons), `styles.css`.
+- `src/App.tsx` — 1440-wide stage scaled to fit (height follows the screen's shape: 800–1080), autosave
+  (`champions.save.v1`), undo, hot-seat hand-off cover between competitive teams, online host/guest.
+- `src/ui/pullRefresh.ts` — pull down from the top of the screen to reload (iPhone/iPad; the browser's own is
+  off via `overscroll-behavior: none`). Never starts on cards (`touch-action: none`), inputs, during a drag, or
+  inside a scrolled-down list. Autosave brings the table back.
+- `src/net/` — PeerJS online play copied from Argaia (`champions-<code>` peer ids; `?net=local` for tabs).
