@@ -816,6 +816,7 @@ function entered(g: Game, uid: number) {
 /** ctx: the effect that readies it (none: the end of the player phase). */
 function readyCard(g: Game, uid: number, ctx?: Ctx) {
 	const x = I(g, uid)
+	if (x.ex && x.zone === 'identity' && g.players[x.owner].tired) return log(g, `${nameOf(g, uid)} can't ready until your next turn ends.`, x.owner)
 	if (!x.ex || stopped(g, 'ready', uid, "can't ready", ctx)) return
 	if (tell(g, 'readying', uid)) return
 	x.ex = false
@@ -1304,6 +1305,7 @@ function stepTurnEnd(g: Game, j: Extract<Job, { k: 'turnEnd' }>): boolean {
 		for (const u of j.discard ?? []) if (pl.hand.includes(u)) moveTo(g, u, 'discard')
 		pl.done = true
 		if (pl.stuck) pl.stuck--
+		if (pl.tired) pl.tired--
 		emit(g, { on: 'turnEnds', area: ar.id, player: pl.id })
 		runLater(g, (w, c) => w === 'turn' && c.player === pl.id)
 		return false
@@ -1818,7 +1820,9 @@ function stepReveal(g: Game, j: Extract<Job, { k: 'reveal' }>): boolean {
 					i.zone = 'boost' // its When Revealed says which ally it goes on
 					break
 				}
-				const host = attachHost(g, j.area, pr.attach)
+				// "Attach to the minion with … . If you cannot, this card gains surge."
+				const none = !!pr.attach && /^the minion with/i.test(pr.attach) && pr.rules.some((r) => r.k === 'surgeIfLoose') && !minions(g, j.area).length
+				const host = none ? null : attachHost(g, j.area, pr.attach)
 				if (host) {
 					i.zone = 'attached'
 					i.host = host
@@ -1900,7 +1904,8 @@ function attachHost(g: Game, area: number, what?: string): number | null {
 		// "Attach to a Mystic minion"
 		const tr = w.replace(/\[\[|\]\]/g, '').match(/^an? ([\w-]+) minion$/)?.[1]
 		const m = minions(g, area).filter((x) => !tr || !NAMES.traits.has(tr) || hasAny(g, x.uid, [tr]))
-		return m.length ? m.sort((a, b) => stat(g, b.uid, 'hp') - stat(g, a.uid, 'hp'))[0].uid : ar.villain
+		const hp = (x: Inst) => stat(g, x.uid, 'hp') - (/remaining hit points/.test(w) ? x.dmg : 0)
+		return m.length ? m.sort((a, b) => hp(b) - hp(a))[0].uid : ar.villain
 	}
 	return ar.villain
 }
@@ -2386,7 +2391,7 @@ function openWindow(g: Game, p: number, w: Window, ctx: Ctx) {
 			if (canPayCost(g, p, u, ab)) offers.push({ uid: u, ab: k, label: `${nameOf(g, u)}: ${ab.text.replace(/^[^:]*:\s*/, '')}` })
 		})
 	}
-	for (const u of pl.hand) {
+	for (const u of muted(g, p) ? [] : [...pl.hand, ...asIfInHand(g, p)]) {
 		const c = C(g, u)
 		if (c.t !== 'event') continue
 		const abs = parse(c, card(pl.alter).n).abilities
@@ -2422,6 +2427,10 @@ const witnesses = (g: Game, ev: Ev): Seen => ({ ev, fixed: onEvent(g, ev).map(({
 function announce(g: Game, s: Seen) {
 	if (s.fixed.length) g.jobs.push({ k: 'event', ev: s.ev, step: 0, left: [], used: [], fixed: s.fixed })
 }
+/** in your hand, or playable as if it were (an event attached to George Stacy) */
+const held = (g: Game, x: Inst) => x.zone === 'hand' || (x.zone === 'removed' && x.host !== undefined && x.owner >= 0 && asIfInHand(g, x.owner).includes(x.uid))
+/** "You cannot play events until after that attack resolves" */
+const muted = (g: Game, p: number) => g.jobs.some((j) => j.k === 'activate' && j.mute && j.target === p)
 const OFF_TABLE = ['deck', 'discard', 'encDeck', 'encDiscard', 'removed', 'victory', 'setAside']
 /** the abilities of an event job that can still be used */
 function pending(g: Game, j: Extract<Job, { k: 'event' }>): { uid: number; k: number; ab: Ability; p: number }[] {
@@ -2434,7 +2443,7 @@ function pending(g: Game, j: Extract<Job, { k: 'event' }>): { uid: number; k: nu
 		if (!ab) return []
 		// a card that left play can only react to its own or its host's end
 		const m = momentOf(c, ab)
-		if (c.t === 'event' ? x.zone !== 'hand' : OFF_TABLE.includes(x.zone) && m?.about?.is !== 'self' && m?.about?.is !== 'host' && !m?.about?.name) return []
+		if (c.t === 'event' ? !held(g, x) : OFF_TABLE.includes(x.zone) && m?.about?.is !== 'self' && m?.about?.is !== 'host' && !m?.about?.name) return []
 		return ready(g, o.p, x, o.k, ab, c) ? [{ ...o, ab }] : []
 	})
 }
@@ -2443,7 +2452,7 @@ const hushed = (g: Game, p: number) => g.phase === 'player' && g.active !== p &&
 /** "You cannot defend": no (defense) abilities of yours either; the same for (attack) and (thwart). Allies act for themselves. */
 const labelOff = (g: Game, p: number, x: Inst, ab: Ability) => x.owner >= 0 && face(x).t !== 'ally' && !!ab.tag && (['attack', 'thwart', 'defend'] as const).some((a) => ab.tag!.includes(a === 'defend' ? 'defense' : a) && banned(g, a, g.players[p].ident))
 const ready = (g: Game, p: number, x: Inst, k: number, ab: Ability, c: CardData) =>
-	!(x.owner >= 0 && hushed(g, p)) && !labelOff(g, p, x, ab) && (!ab.form || ab.form === g.players[p].form) && !usedUp(g, x.uid, k, ab) && (x.zone === 'hand' && !ab.when ? !rulesProblem(g, p, x.uid) && !!payFor(g, p, x.uid, ab) : canPayCost(g, p, x.uid, ab))
+	!(x.owner >= 0 && hushed(g, p)) && !labelOff(g, p, x, ab) && (!ab.form || ab.form === g.players[p].form) && !usedUp(g, x.uid, k, ab) && (held(g, x) && !ab.when ? !(c.t === 'event' && muted(g, p)) && !rulesProblem(g, p, x.uid) && !!payFor(g, p, x.uid, ab) : canPayCost(g, p, x.uid, ab))
 
 /** Does this card fit "you", "an ally you control", "attached minion", "a Sentinel minion"…? `x` is the card with the text. */
 function nounFits(g: Game, x: Inst, n: Noun, uid: number | undefined): boolean {
@@ -2480,7 +2489,7 @@ function nounFits(g: Game, x: Inst, n: Noun, uid: number | undefined): boolean {
 /** Abilities during an event; "when you change to hero form" is printed on the side you just left. */
 const eventAbilities = (g: Game, uid: number, ev: Ev): { c: CardData; abs: Ability[] } => {
 	const i = I(g, uid)
-	if (i.zone === 'hand') return { c: face(i), abs: parse(face(i), card(g.players[i.owner].alter).n).abilities }
+	if (held(g, i)) return { c: face(i), abs: parse(face(i), card(g.players[i.owner].alter).n).abilities }
 	if (i.zone !== 'identity') return { c: face(i), abs: P(g, uid).abilities }
 	const pl = g.players[i.owner]
 	if (i.blank) return { c: formCard(g, pl.id), abs: [] }
@@ -2494,7 +2503,7 @@ function holder(g: Game, x: Inst, depth = 0): number {
 		const host = x.host !== undefined && depth < 4 ? g.insts[x.host] : undefined
 		return host ? holder(g, host, depth + 1) : -1
 	}
-	if (x.zone === 'identity' || x.zone === 'hand') return x.owner
+	if (x.zone === 'identity' || x.zone === 'hand' || (x.zone === 'removed' && held(g, x))) return x.owner
 	return x.zone === 'play' || x.zone === 'engaged' ? x.ctrl : -1
 }
 
@@ -2642,12 +2651,12 @@ function onEvent(g: Game, ev: Ev): { uid: number; k: number; ab: Ability; p: num
 	for (const x of Object.values(g.insts)) {
 		// a spent or discarded card, or one just drawn, reacts to its own moment wherever it is
 		const own = x.uid === ev.card && ['spent', 'milled', 'inHand'].includes(ev.on)
-		if (x.area !== ev.area || x.facedown || !own && !['play', 'identity', 'main', 'side', 'env', 'villain', 'engaged', 'attached', 'hand'].includes(x.zone)) continue
+		if (x.area !== ev.area || x.facedown || !own && !['play', 'identity', 'main', 'side', 'env', 'villain', 'engaged', 'attached', 'hand'].includes(x.zone) && !held(g, x)) continue
 		const h = holder(g, x)
 		if (h >= 0 && g.players[h].out) continue
 		const { c, abs } = eventAbilities(g, x.uid, ev)
 		const gained = x.zone === 'hand' && abs.some((ab) => ab.when?.some((w) => w.k === 'inHand'))
-		if (x.zone === 'hand' && c.t !== 'event' && !own && !gained) continue
+		if (held(g, x) && c.t !== 'event' && !own && !gained) continue
 		abs.forEach((ab, k) => {
 			if (gained && !own && !ab.when) return
 			const m = momentOf(c, ab)
@@ -2668,7 +2677,7 @@ function useOnEvent(g: Game, p: number, ev: Ev, uid: number, k: number) {
 	const { c, abs } = eventAbilities(g, uid, ev)
 	const ab = abs[k]
 	if (ab.perAspect) x.used = [...(x.used ?? []), aspectKey(C(g, ev.card!))]
-	const event = x.zone === 'hand' && ev.on !== 'inHand' && !ab.when
+	const event = held(g, x) && ev.on !== 'inHand' && !ab.when
 	const payer = p
 	if (event) {
 		spend(g, p, costOf(g, p, uid), payFor(g, p, uid, ab) ?? [], uid)
@@ -3010,7 +3019,9 @@ const askFirst = (s: Step) => ASK_FIRST.has(s.k) || (s.k === 'dmg' && ['thisCard
 
 /** Forced abilities first, then each player may use theirs, one at a time. */
 function stepEvent(g: Game, j: Extract<Job, { k: 'event' }>): boolean {
-	const all = pending(g, j).filter((o) => !j.used.includes(`${o.uid}:${o.k}`))
+	// "(Max 1 per basic power use.)": a second copy has to wait for the next one
+	const again = (o: { uid: number }) => /max 1 per basic power use/i.test(C(g, o.uid).x ?? '') && j.used.some((k) => C(g, Number.parseInt(k)).n === C(g, o.uid).n)
+	const all = pending(g, j).filter((o) => !j.used.includes(`${o.uid}:${o.k}`) && !again(o))
 	if (j.step === 0) {
 		const f = all.find((o) => /^forced/.test(o.ab.timing))
 		if (f) {
@@ -3030,7 +3041,7 @@ function stepEvent(g: Game, j: Extract<Job, { k: 'event' }>): boolean {
 	const mine = all.filter((o) => o.p === p && !/^forced/.test(o.ab.timing) && !wasted(o.ab))
 	// free help from a card in play just happens
 	const own = (o: { uid: number }) => o.uid === j.ev.card && isCardMoment(j.ev.on) && j.ev.on !== 'milled'
-	const free = mine.find((o) => (own(o) || I(g, o.uid).zone !== 'hand') && !o.ab.cost.length && (own(o) || !o.ab.steps.some(askFirst)))
+	const free = mine.find((o) => (own(o) || !held(g, I(g, o.uid))) && !o.ab.cost.length && (own(o) || !o.ab.steps.some(askFirst)))
 	if (free) {
 		j.used.push(`${free.uid}:${free.k}`)
 		useOnEvent(g, p, j.ev, free.uid, free.k)
@@ -3046,7 +3057,7 @@ function stepEvent(g: Game, j: Extract<Job, { k: 'event' }>): boolean {
 		text: `${momentText(g, j.ev)} Use a card?`.trim(),
 		options: mine.map((o) => {
 			const c = C(g, o.uid)
-			return { uid: o.uid, ab: o.k, label: `${I(g, o.uid).zone === 'hand' && !o.ab.when ? `Play ${c.n} (cost ${costOf(g, o.p, o.uid)})` : c.n}: ${o.ab.text.replace(/^[^:]*:\s*/, '')}` }
+			return { uid: o.uid, ab: o.k, label: `${held(g, I(g, o.uid)) && !o.ab.when ? `Play ${c.n} (cost ${costOf(g, o.p, o.uid)})` : c.n}: ${o.ab.text.replace(/^[^:]*:\s*/, '')}` }
 		}),
 	})
 	return false
@@ -3463,7 +3474,7 @@ function stepCost(g: Game, j: Extract<Job, { k: 'steps' }>, c: Cost, next: () =>
 			return swap(charge((can[can.length > 1 ? j.pick! : 0] ?? can[0]).cost))
 		}
 		case 'res': {
-			const n = askN(mostRes(g, p, c), 'how many resources do you spend?')
+			const n = askN(Math.min(mostRes(g, p, c), c.cap ? countOf(g, pl.area, p, c.cap, src) : Infinity), 'how many resources do you spend?')
 			if (n === null) return false
 			payRes(g, p, c, n)
 			paid(n)
@@ -3584,7 +3595,7 @@ export function costOf(g: Game, p: number, uid: number): number {
 	const x = I(g, uid)
 	const c = face(x)
 	const rules = parse(c, card(g.players[p].alter).n).rules
-	let n = c.cost ?? 0
+	let n = Math.max(0, c.cost ?? 0) // X is part of the ability's own cost
 	for (const r of rules) if (r.k === 'price' && (!r.if || r.if.every((q) => standing(g, x, q, p)))) n += r.n * (r.per ? tally(g, x, p, r.per) : 1)
 	for (const y of table(g, g.players[p].area)) {
 		const you = youOf(g, y)
@@ -4154,10 +4165,12 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const real = able.filter((o) => {
 				const q = o.steps[0]
 				if (q?.k === 'cost' && q.c.k === 'cards' && !q.c.upTo && !o.steps.some((r) => r.k === 'surgeIfNot')) return costCards(g, p, src, q.c).length > 0
+				if (q?.k === 'search' && q.zone === 'discard') return g.players[p].discard.some((u) => cardFilter(q.what)(C(g, u)))
+				if (q?.k === 'ready' && q.who.startsWith('named:')) return !!fixedTargets(g, q.who, ctx)?.some((u) => I(g, u).ex)
 				return !(q?.k === 'attachSelf' && q.who.startsWith('named:') && !fixedTargets(g, q.who, ctx)?.length)
 			})
 			const can = real.length ? real : able.length ? able : s.options
-			if (j.pick === undefined) {
+			if (j.pick === undefined || !can[j.pick]) {
 				ask(g, { who: p, kind: 'choose', options: can.map((o) => o.label), text: `${srcName}: choose one.`, card: src })
 				return false
 			}
@@ -5075,18 +5088,19 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'tuck': {
 			const pl = g.players[p]
-			const opts = s.max !== undefined && stashed(g, src).length >= s.max ? [] : pl.hand.filter((u) => u !== src && isWhat(g, u, s.what))
+			const opts = s.max !== undefined && stashed(g, src).length >= s.max ? [] : [...pl.hand, ...(s.pile ? pl.discard : [])].filter((u) => u !== src && isWhat(g, u, s.what))
 			ctx.did = opts.length > 0
 			if (!opts.length) {
 				log(g, `${srcName}: no card can be attached.`, p)
 				return next()
 			}
 			if (j.pick === undefined || !opts.includes(j.pick)) {
-				ask(g, { who: p, kind: 'searchPick', options: opts, text: `${srcName}: choose a card from your hand to attach facedown.`, card: src })
+				ask(g, { who: p, kind: 'searchPick', options: opts, text: `${srcName}: choose a card from your hand${s.pile ? ' or discard pile' : ''} to attach facedown.`, card: src })
 				return false
 			}
-			moveTo(g, j.pick, 'removed', { host: src })
-			log(g, `${pl.name} attaches a card facedown to ${srcName}.`, p)
+			const on = (s.on ? named(g, area, s.on)[0] : undefined) ?? src
+			moveTo(g, j.pick, 'removed', { host: on })
+			log(g, `${pl.name} attaches a card facedown to ${nameOf(g, on)}.`, p)
 			return next()
 		}
 		case 'untuck': {
@@ -5122,7 +5136,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			log(g, `${srcName}'s text box is blank until the end of the phase.`, p)
 			return next()
 		case 'ifInPlay': {
-			const here = named(g, area, s.name).length > 0
+			// a subtitle or an alter-ego is a name too: Wanda Maximoff is the Scarlet Witch ally, or that player's identity
+			const here = named(g, area, s.name).length > 0 || table(g, area).some((x) => (x.zone === 'identity' ? [g.players[x.owner].hero, g.players[x.owner].alter].some((c) => card(c).n.toLowerCase() === s.name) : face(x).s?.toLowerCase() === s.name))
 			j.i++
 			if (here !== s.not) pushSteps(g, s.steps, ctx)
 			ctx.did = here !== s.not
@@ -5173,7 +5188,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const t = s.hero && g.players[p].form !== 'hero' ? [] : (fixedTargets(g, s.who, ctx) ?? [])
 			j.i++
 			if (!s.scheme) ctx.did = false // "if no attack was made this way"
-			for (const u of t) if (g.insts[u]?.zone === 'engaged' || g.insts[u]?.zone === 'villain') g.jobs.push({ ...activation(g, area, u, p, s.scheme ? 'scheme' : 'attack'), by: src, ...(s.plus ? { plus: s.plus } : {}) })
+			for (const u of t) if (g.insts[u]?.zone === 'engaged' || g.insts[u]?.zone === 'villain') g.jobs.push({ ...activation(g, area, u, p, s.scheme ? 'scheme' : 'attack'), by: src, ...(s.plus ? { plus: s.plus } : {}), ...(s.mute ? { mute: true as const } : {}) })
 			return false
 		}
 		case 'cheapNext': {
@@ -6148,6 +6163,19 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			ctx.did = out.length > 0
 			return next()
 		}
+		case 'multiverse': {
+			const pl = g.players[p]
+			for (const u of [...pl.hand]) moveTo(g, u, 'discard')
+			for (const u of [...pl.discard]) moveTo(g, u, 'deck')
+			shuffle(g, pl.deck)
+			drawUp(g, p)
+			for (const x of table(g, area)) if ((x.zone === 'identity' ? x.owner : x.zone === 'play' ? x.ctrl : -1) === p && face(x).st === pl.set) readyCard(g, x.uid, ctx)
+			log(g, `${srcName}: a new hand, and ${pl.name}'s own cards are ready.`, p)
+			return next()
+		}
+		case 'tired':
+			g.players[p].tired = g.phase === 'player' && g.active === p && !g.players[p].done ? 2 : 1
+			return next()
 		case 'manual': {
 			// collect consecutive manual lines into one prompt
 			const lines: string[] = []
@@ -6424,7 +6452,7 @@ export function apply(g0: Game, it: Intent): Game {
 				if (ej && o) useOnEvent(g, p, ej.ev, o.uid, o.ab)
 				else if (o) {
 					const x = I(g, o.uid)
-					if (x.zone === 'hand') {
+					if (held(g, x)) {
 						const c = face(x)
 						const ab = parse(c, card(pl.alter).n).abilities[o.ab]
 						spend(g, p, costOf(g, p, o.uid), payFor(g, p, o.uid, ab) ?? [], o.uid)

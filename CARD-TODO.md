@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**56 of 209 jobs done. 2480 of 4188 cards (59%) need nothing more.**
+**58 of 209 jobs done. 2489 of 4188 cards (59%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (37/71)
+## 2. Heroes (39/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -81,9 +81,9 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-rogue** ~~Rogue (Anna Marie)~~
 - [x] **H-magneto** ~~Magneto (Erik Lehnsherr)~~
 - [x] **H-nightcrawler** ~~Nightcrawler (Kurt Wagner)~~
-- [ ] **H-ghost_spider** Ghost-Spider (Gwen Stacy) · 8
+- [x] **H-ghost_spider** ~~Ghost-Spider (Gwen Stacy)~~
 - [x] **H-wsp** ~~Wasp (Nadia Van Dyne)~~
-- [ ] **H-qsv** Quicksilver (Pietro Maximoff) · 6
+- [x] **H-qsv** ~~Quicksilver (Pietro Maximoff)~~
 - [ ] **H-nebu** Nebula (Nebula) · 13
 - [ ] **H-valk** Valkyrie (Brunnhilde) · 6
 - [ ] **H-warm** War Machine (James Rhodes) · 4

@@ -109,6 +109,7 @@ function one(p: string, names: string[]): Cost[] {
 	let m: RegExpMatchArray | null
 	const event = names[0] === '\u0000'
 	// what known1() already understood
+	if ((m = p.match(/^⟪cost (.+)⟫$/))) return [JSON.parse(m[1]) as Cost]
 	if ((m = p.match(/^⟪do (.+)⟫$/))) return [{ k: 'do', text: p, steps: [JSON.parse(m[1]) as Step] }]
 	if ((m = p.match(/^discard (?:a copy of (.+) from an enemy|a minion with (.+) attached)$/i)) && NAMES.cards.has((m[1] ?? m[2]).toLowerCase())) return [{ k: 'do', text: p, steps: [{ k: 'dropOff', name: (m[1] ?? m[2]).toLowerCase(), what: m[1] ? 'card' : 'host' }] }]
 	const isThis = (w: string) => whoOf(w, names) === 'thisCard' || /^this (?:card|ally|upgrade|support)$/i.test(w) || (!!names[2] && names[2].length > 3 && norm(w).startsWith(norm(names[2])))

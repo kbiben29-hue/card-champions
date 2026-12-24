@@ -4543,3 +4543,141 @@ test("Nightcrawler's nemesis: Azazel is dealt facedown or found and revealed; Cr
 	const lost = settle(answer(o, 1))
 	assert.deepEqual(f.ids.map((u) => lost.insts[u].zone), ['discard', 'discard', 'hand'])
 })
+
+/** alter-ego form without the form change of the turn */
+const atHome = (g: Game): Game => {
+	const x = structuredClone(g)
+	x.players[0].form = 'alter'
+	x.insts[x.players[0].ident].code = x.players[0].alter
+	return x
+}
+const toDiscard = (g: Game, u: number) => {
+	for (const z of ['hand', 'deck'] as const) g.players[0][z] = g.players[0][z].filter((q) => q !== u)
+	g.insts[u].zone = 'discard'
+	g.players[0].discard.push(u)
+}
+
+test('Ghost-Spider: responses held by George Stacy are offered at their moment; one of a kind per basic power', () => {
+	const f = fight('ghost_spider', ['27002', '27002', '27004', ...FUEL, ...FUEL], ['27007'])
+	const george = f.ids[f.ids.length - 1]
+	const kick = f.ids[0]
+	f.g.players[0].hand = f.g.players[0].hand.filter((u) => u !== kick)
+	Object.assign(f.g.insts[kick], { zone: 'removed', host: george })
+	f.g.insts[f.main].thr = 5
+	let a = apply(f.g, { t: 'basic', player: 0, power: 'attack', target: f.v })
+	assert.equal(optionsOf(a).length, 3)
+	const k = (optionsOf(a) as { uid: number }[]).findIndex((o) => o.uid === kick)
+	a = answer(a, k)
+	while (a.queue[0]?.kind === 'target') a = answer(a, f.v)
+	assert.deepEqual([a.insts[kick].zone, a.insts[f.v].dmg, a.insts[f.me].ex], ['discard', 2 + 6, false]) // Dizzying Reflexes
+	// the second Ghost Kick waits for another basic power; Phantom Flip doesn't
+	assert.deepEqual((optionsOf(a) as { uid: number }[]).map((o) => o.uid), [f.ids[2]])
+	assert.equal(settle(answer(a, 0)).insts[f.main].thr, 0)
+	// left play: they can't be played any more
+	const gone = structuredClone(f.g)
+	discard(gone, george)
+	assert.equal(optionsOf(apply(gone, { t: 'basic', player: 0, power: 'attack', target: f.v })).length, 2)
+})
+
+test('Gwen Stacy: her action, Parental Guidance and Ticket to the Multiverse', () => {
+	const f = fight('ghost_spider', ['27003', '27002', '01088'], ['27007', '27008', '27009'])
+	const [guide, kick, , george, ticket, bracelet] = f.ids
+	const h = atHome(f.g)
+	h.insts[george].ex = true
+	assert.equal(settle(useAct(h, f.me, /George Stacy/i)).insts[george].ex, false)
+	// from the discard pile too, and never the event itself
+	toDiscard(h, kick)
+	const a = settle(playIt(h, guide))
+	assert.deepEqual([a.insts[kick].zone, a.insts[kick].host, a.insts[guide].zone], ['removed', george, 'discard'])
+	const none = structuredClone(h)
+	discard(none, george)
+	const got = settle(playIt(none, guide))
+	assert.equal(got.insts[Object.values(got.insts).find((x) => x.code === '27007' && x.zone === 'hand')!.uid].zone, 'hand')
+
+	const t = structuredClone(f.g)
+	toDiscard(t, kick)
+	for (const u of [f.me, george, bracelet]) t.insts[u].ex = true
+	const b = settle(useAct(t, ticket, /remove ticket/i))
+	assert.deepEqual([b.insts[ticket].zone, b.players[0].discard.length, b.players[0].hand.length], ['removed', 0, handSize(b, 0)])
+	assert.deepEqual([f.me, george, bracelet].map((u) => b.insts[u].ex), [false, false, false])
+	assert.equal(Object.values(b.insts).filter((x) => x.zone === 'dealt').length, 0)
+})
+
+test("Ghost-Spider's obligation and nemesis: Worried Father, In Cold Blood, Experimental Injection, Pirouette and Punch", () => {
+	const f = fight('ghost_spider', ['27005', '27006', ...FUEL, ...FUEL], ['27007'])
+	const george = f.ids[f.ids.length - 1]
+	const r = reveal(atHome(f.g), '27025')
+	let a = settle(r.g)
+	assert.equal(a.insts[r.u].zone, 'play')
+	const kept = Object.values(a.insts).find((x) => x.host === r.u)!
+	assert.equal(kept.code, '27007')
+	a = settle(useAct(a, r.u, /George Stacy/i))
+	assert.deepEqual([a.insts[kept.uid].zone, a.insts[r.u].zone, a.insts[f.me].ex], ['hand', 'removed', true])
+	assert.ok(george)
+
+	// Web Binding would stop a normal attack, not this one
+	const m = put(f.g, '27027', 'engaged', -1)
+	assert.ok(atWindow(act(f.g, m)))
+	let b = reveal(f.g, '27029').g
+	while (b.queue[0]?.kind === 'window') b = answer(b, null) // Pirouette and Punch, before the attack
+	assert.equal(b.queue[0]?.kind, 'defend')
+	b = settle(b)
+	assert.equal(b.insts[f.me].dmg, 3)
+
+	const bare = structuredClone(f.g)
+	bare.insts[m].zone = 'encDiscard'
+	const top = bare.areas[0].encDeck[0]
+	bare.players[0].hand = []
+	const inj = reveal(bare, '27028')
+	const c = settle(inj.g)
+	assert.deepEqual([c.insts[inj.u].zone, c.insts[top].zone === 'encDeck'], ['encDiscard', false])
+	const p = settle(useCard(reveal(f.g, '01186').g, 'Play Pirouette'))
+	assert.equal(p.insts[f.v].dmg, 1 + (card('01186').boost ?? 0))
+	assert.equal(p.insts[f.main].thr, f.g.insts[f.main].thr)
+})
+
+test('Quicksilver: Double Time, Speed Cyclone, Superpowered Siblings, Serval Industries, Need for Speed', () => {
+	const f = fight('qsv', ['14004', '14006', ...FUEL], ['14007'])
+	f.g.insts[f.main].thr = 5
+	let a = playIt(f.g, f.ids[0], f.v)
+	a = answer(a, 0)
+	a = answer(a, 1)
+	while (a.queue[0]?.kind === 'target') a = answer(a, f.main)
+	assert.deepEqual([a.insts[f.v].dmg, a.insts[f.main].thr], [2, 3])
+	assert.equal(settle(answer(playIt(f.g, f.ids[0]), 0)).insts[f.v].dmg, 4)
+
+	const ms = ['01101', '01101'].map((c) => put(f.g, c, 'engaged', -1))
+	const c = playIt(f.g, f.ids[1])
+	assert.deepEqual(optionsOf(c), ['1', '2', '3']) // three enemies
+	let d = answer(c, 1)
+	d = answer(d, ms[0])
+	d = settle(answer(d, f.v))
+	assert.deepEqual([d.insts[ms[0]].stun, d.insts[f.v].stun, d.insts[ms[1]].stun, d.players[0].hand.length], [1, 1, 0, f.g.players[0].hand.length - 2]) // one double resource pays for two
+	const broke = structuredClone(f.g)
+	broke.players[0].hand = [f.ids[1]]
+	assert.notEqual(playProblem(broke, 0, f.ids[1]), null)
+
+	const home = atHome(f.g)
+	const n = home.players[0].hand.length
+	assert.equal(drive(useAct(home, f.me, /discard 2/i)).players[0].hand.length, n)
+	const twins = structuredClone(home)
+	put(twins, '14002', 'play')
+	assert.equal(drive(useAct(twins, f.me, /discard 2/i)).players[0].hand.length, n + 1)
+	toDiscard(home, f.ids[0])
+	toDiscard(home, f.ids[1])
+	const s = settle(useAct(home, f.ids[f.ids.length - 1], /shuffle 2/i))
+	assert.deepEqual([s.insts[f.ids[0]].zone, s.insts[f.ids[1]].zone], ['deck', 'deck'])
+
+	// taken in the villain phase: exhausted for the whole next turn, ready again when it ends
+	const o = answer(reveal(home, '14024').g, 1)
+	const t = settle(o)
+	assert.deepEqual([t.insts[f.me].ex, t.players[0].tired], [true, 2])
+	const e = settle(resolveSteps(t, [{ k: 'ready', who: 'hero' }], { area: 0, player: 0, src: f.me }))
+	assert.equal(e.insts[f.me].ex, true)
+	t.insts[f.main].thr = 0 // (or the villain wins first)
+	const next = settle(apply(t, { t: 'endTurn', player: 0 }))
+	next.insts[f.main].thr = 0
+	assert.deepEqual([next.insts[f.me].ex, next.players[0].tired], [true, 1])
+	assert.ok(!settle(apply(next, { t: 'endTurn', player: 0 })).players[0].tired)
+	assert.equal(kw(reveal(f.g, '14026').g, reveal(f.g, '14026').u, 'incite'), 2)
+})

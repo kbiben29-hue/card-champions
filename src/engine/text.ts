@@ -147,7 +147,8 @@ export type Step =
 	/** only if the step before did something ("…, then …") */
 	| { k: 'ifDid'; steps: Step[] }
 	/** attach a card from your hand facedown here (never more than max); add up to n of the cards attached here to your hand */
-	| { k: 'tuck'; what: string; max?: number }
+	/** on: a named card in play instead of this one; pile: from your discard pile too */
+	| { k: 'tuck'; what: string; max?: number; on?: string; pile?: true }
 	| { k: 'untuck'; n: number; may?: true }
 	/** exhaust each ready card like this in play */
 	| { k: 'exhaustKind'; trait: string; kind: string }
@@ -170,8 +171,8 @@ export type Step =
 	| { k: 'ifStatus'; s: 'stun' | 'conf' | 'tough'; who: Who; steps: Step[] }
 	| { k: 'forEachPlayer'; steps: Step[] }
 	| { k: 'revealTop' }
-	/** hero: "attacks your hero", so not in alter-ego form */
-	| { k: 'enemyAttacks'; who: Who; plus?: number; scheme?: true; hero?: true }
+	/** hero: "attacks your hero", so not in alter-ego form; mute: you can't play events during it */
+	| { k: 'enemyAttacks'; mute?: true; who: Who; plus?: number; scheme?: true; hero?: true }
 	| { k: 'thatCard'; then: 'reveal' | 'play' | 'engage' | 'engageFirst' | 'hand' }
 	| { k: 'discardAfterAttack' }
 	| { k: 'lookTop'; n: number; rest?: 'bottom' }
@@ -349,6 +350,10 @@ export type Step =
 	| { k: 'byPull'; rows: { r: string; steps: Step[] }[] }
 	/** the top n cards of your discard pile are shuffled into your deck */
 	| { k: 'discardBack'; n: number }
+	/** Ticket to the Multiverse: a new hand from everything you have, and your identity-specific cards ready */
+	| { k: 'multiverse' }
+	/** your identity can't ready until your next turn ends */
+	| { k: 'tired' }
 	| { k: 'manual'; text: string }
 
 export type Timing =
@@ -388,7 +393,7 @@ export type Cost =
 	| { k: 'exhaust'; hero?: true }
 	| { k: 'counter'; n: number; hero?: true }
 	/** r: exact types ("pp"); printed: no wilds; max: you choose how many; per: as many as there are … */
-	| { k: 'res'; n: number; r?: string; printed?: true; how?: 'same' | 'diff'; max?: number | 'X'; per?: string }
+	| { k: 'res'; n: number; r?: string; printed?: true; how?: 'same' | 'diff'; max?: number | 'X'; per?: string; /** X is never more than there are … */ cap?: string }
 	| { k: 'discardThis' }
 	| { k: 'cards'; act: 'exhaust' | 'discard' | 'choose' | 'remove'; from: 'play' | 'hand' | 'discard'; /** only cards you control; only events you could play now */ mine?: true; playable?: true; what: Match[]; n: number; upTo?: true; random?: true; text: string }
 	/** discard up to `max` from your deck; take up to `max` damage; remove counters / threat from here */
@@ -469,7 +474,7 @@ export interface Parsed {
 const strip = (s: string) =>
 	s
 		.replace(/<i>\s*\(((?:attack|thwart|defense|defence|alliance)(?:,\s*\w+)*)\)\s*<\/i>/gi, '($1)') // ability tags stay
-		.replace(/<i>\s*\([^)]*\)\s*<\/i>/g, '') // reminder text
+		.replace(/<(i|em)>\s*\([^)]*\)\s*<\/\1>/g, '') // reminder text
 		.replace(/<\/?(b|i|em|strong|u)>|<b\/>/g, '')
 		.replace(/<hr\s*\/?>/g, '\n')
 		.replace(/\[\[([^\]]+)\]\]/g, '$1')
@@ -606,6 +611,8 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^deal (.+?) to the (.+?) player as a facedown encounter card$/i)) && NAMES.identities.has(m[2].toLowerCase())) return [{ k: 'asPlayer', name: m[2].toLowerCase(), steps: [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'deal' }] }]
 	if ((m = s.match(/^search the encounter deck(, | and )discard pile(, and set-aside area)? for a copy of the (.+?) treachery and shuffle it into your deck$/i))) return [{ k: 'encToDeck', name: m[3].toLowerCase(), ...(m[2] ? { aside: true as const } : {}) }]
 	if ((m = s.match(/^the defeating player (discard|draw)s (.+?)(?: of their (deck))?$/i)) && (m[3] || m[1].toLowerCase() === 'draw')) return sentence(`${m[1]} ${m[2]}${m[3] ? ' of your deck' : ''}`, names, villainNames)
+	if ((m = s.match(/^search your deck, hand, discard pile, and play area for (.+?) and attach (?:him|her|it) facedown to this card$/i))) return [{ k: 'stashNamed', name: m[1].toLowerCase() }]
+	if (/^you cannot ready your identity until your next turn ends$/i.test(s)) return [{ k: 'tired' }]
 	if (/^gain a tough status card$/i.test(s)) return [{ k: 'status', s: 'tough', who: 'hero' }]
 	if ((m = s.match(/^shuffle the top (\d+) cards of your discard pile into your deck$/i))) return [{ k: 'discardBack', n: Number(m[1]) }]
 	if ((m = s.match(/^shuffle the topmost (.+? card) in your discard pile into your deck(?: and (heal \d+ damage from your identity))?$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'shuffle', top: -1 }, ...(m[2] ? (sentence(m[2], names, villainNames) ?? []) : [])]
@@ -941,7 +948,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^remove (\d+) threat from each of them$/i))) return [{ k: 'thwart', n: Number(m[1]), from: 'picks' as Who }]
 	if ((m = s.match(/^return (.+?)(?: from play)? to your hand$/i)) && NAMES.cards.has(m[1].toLowerCase()) && !names.includes(m[1])) return [{ k: 'returnNamed', name: m[1] }]
 	if ((m = s.match(/^shuffle (\d+|a|an|one) (.+?) (?:cards? )?from you[r]? discard pile into your deck$/i)))
-		return Array.from({ length: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 }, () => ({ k: 'search', what: m![2], zone: 'discard', then: 'shuffle' }) as Step)
+		return Array.from({ length: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 }, () => ({ k: 'search', what: NAMES.identities.has(m![2].toLowerCase()) ? `${m![2]} card` : m![2], zone: 'discard', then: 'shuffle' }) as Step)
 	if ((m = s.match(/^choose up to (\d+) (?:different )?cards in your discard pile and shuffle them into your deck$/i)))
 		return Array.from({ length: Number(m[1]) }, () => ({ k: 'search', what: 'card', zone: 'discard', then: 'shuffle', may: true }) as Step)
 	if (/^cancel (?:the effects of|all of the effects of|the "?when revealed"? (?:effects|ability) of) that (?:treachery|card)(?: and discard it)?$/i.test(s)) return [{ k: 'cancel' }]
@@ -2646,6 +2653,19 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/if you discarded at least 1 of the following resource icons:((?:\n\[\w+\] [—–-] .+)+)$/, (_w, l: string) => `${D({ k: 'byPull', rows: [...l.matchAll(/\[(\w)\w*\] [—–-] (.+)/g)].map((q) => ({ r: q[1], steps: effect(q[2], names, villainNames) })) })}.`)
 			.replace(/take 1 damage for each card discarded by it\./, () => `${D({ k: 'dmg', n: { expr: 'cards pulled' }, to: 'hero' })}.`)
 			.replace(/Each Acolyte minion engaged with a player activates against that player\. If no minion activates this way, .+$/, () => `${D({ k: 'traitAttack', trait: 'acolyte', mine: false, acts: true })}. ${D({ k: 'otherwise', steps: [{ k: 'encMill', n: 99, until: 'acolyte minion' }, { k: 'thatCard', then: 'reveal' }] })}.`)
+			// Ghost-Spider: George Stacy and her Ticket
+			.replace(/^Choose to either shuffle (Ticket to the Multiverse) from your discard pile into your deck or ready George Stacy\./, (_w, x) => `${D({ k: 'choose', options: [{ label: `Shuffle ${x} from your discard pile into your deck`, steps: [{ k: 'search', what: x, zone: 'discard', then: 'shuffle' }] }, { label: 'Ready George Stacy', steps: [{ k: 'ready', who: 'named:george stacy' }] }] })}.`)
+			.replace(/^\s*[•-] If George Stacy is in play, attach 1 event [\s\S]+$/, () => `${D({ k: 'ifInPlay', name: 'george stacy', not: false, steps: [{ k: 'tuck', what: 'event', on: 'george stacy', pile: true }] })}. ${D({ k: 'ifInPlay', name: 'george stacy', not: true, steps: [{ k: 'search', what: 'George Stacy', zone: 'deckDiscard', then: 'hand' }] })}.`)
+			.replace(/discard your hand, shuffle your discard pile into your deck, draw up to your hand size, and ready each Ghost-Spider card you control\./, () => `${D({ k: 'multiverse' })}.`)
+			.replace(/^(Exhaust Gwen Stacy) and remove this obligation from the game → add George Stacy to your hand\./, (_w, x) => `${x} → ${D({ k: 'unstash' })}. ${D({ k: 'removeSelf' })}.`)
+			.replace(/The Lizard attacks you\. You cannot play events until after that attack resolves\./, () => `${D({ k: 'enemyAttacks', who: 'named:lizard', mute: true })}.`)
+			// Quicksilver
+			.replace(/→ draw 2 cards \(draw 3 cards instead if (Wanda Maximoff) is in play\)\./, (_w, x: string) => `→ ${([false, true]).map((not) => D({ k: 'ifInPlay', name: x.toLowerCase(), not, steps: [{ k: 'draw', n: not ? 2 : 3, each: false }] })).join('. ')}.`)
+			.replace(/^Choose two of the following \(you may choose the same option twice\):((?:\n[-•] .+)+)$/, (_w, l: string) => {
+				const pick = D({ k: 'choose', options: l.trim().split('\n').map((x) => x.replace(/^[-•] |\.$/g, '')).map((x) => ({ label: x, steps: effect(`${x}.`, names, villainNames) })) })
+				return `${pick}. ${pick}.`
+			})
+			.replace(/^Stun X Enemies\./i, () => `⟪cost ${JSON.stringify({ k: 'res', n: 1, max: 'X', cap: 'enemy in play' })}⟫ → ${D({ k: 'pickMany', who: 'enemy', max: 'X' })}. ${D({ k: 'status', s: 'stun', who: 'picks' })}.`)
 			// Blizzard
 			.replace(/Choose a non-ELITE minion → until the end of the round, treat that minion's text box as if it were blank .*$/m, `${D({ k: 'blankMinion' })}.`)
 			// Lost Visor
