@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**58 of 209 jobs done. 2489 of 4188 cards (59%) need nothing more.**
+**61 of 209 jobs done. 2507 of 4188 cards (60%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (39/71)
+## 2. Heroes (42/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -84,9 +84,9 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-ghost_spider** ~~Ghost-Spider (Gwen Stacy)~~
 - [x] **H-wsp** ~~Wasp (Nadia Van Dyne)~~
 - [x] **H-qsv** ~~Quicksilver (Pietro Maximoff)~~
-- [ ] **H-nebu** Nebula (Nebula) · 13
-- [ ] **H-valk** Valkyrie (Brunnhilde) · 6
-- [ ] **H-warm** War Machine (James Rhodes) · 4
+- [x] **H-nebu** ~~Nebula (Nebula)~~
+- [x] **H-valk** ~~Valkyrie (Brunnhilde)~~
+- [x] **H-warm** ~~War Machine (James Rhodes)~~
 - [ ] **H-iceman** Iceman (Bobby Drake) · 13
 - [ ] **H-colossus** Colossus (Piotr Rasputin) · 9
 - [ ] **H-cable** Cable (Nathan Summers) · 11
@@ -99,7 +99,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [ ] **H-luke_cage** Luke Cage (Luke Cage) · 10
 - [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 18
 - [ ] **H-iron_fist** Iron Fist (Danny Rand) · 16
-- [ ] **H-warlock** Adam Warlock (Adam Warlock) · 7
+- [ ] **H-warlock** Adam Warlock (Adam Warlock) · 6
 - [ ] **H-nova** Nova (Sam Alexander) · 7
 - [ ] **H-spider_woman** Spider-Woman (Jessica Drew) · 5
 - [ ] **H-black_panther_shuri** Black Panther (Shuri) · 11
@@ -223,7 +223,7 @@ By the box they came in.
 - [ ] **M-trors** The Rise of Red Skull · 5
 - [ ] **M-toafk** The Once and Future Kang · 13
 - [ ] **M-gmw** The Galaxy's Most Wanted · 35
-- [ ] **M-mts** The Mad Titan's Shadow · 21
+- [ ] **M-mts** The Mad Titan's Shadow · 20
 - [ ] **M-hood** The Hood · 30
 - [ ] **M-sm** Sinister Motives · 55
 - [ ] **M-nova** Nova · 4

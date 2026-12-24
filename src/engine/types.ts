@@ -320,6 +320,8 @@ export type Job =
 	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; /** the card whose steps wait to know if it really attacked */ by?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[]
 			/** the attacked player can't play events until it is over (In Cold Blood) */
 			mute?: true
+			/** a hero or ally attacks you (Old Rivals) */
+			friend?: true
 			/** the card that made your hero the defender (Bamf!) */
 			via?: number
 			/** attacks a hero, schemes against an alter-ego: decided when it starts */

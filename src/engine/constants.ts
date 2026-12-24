@@ -65,9 +65,9 @@ export type Cond =
 export type Act = 'damage' | 'defeat' | 'ready' | 'leave' | 'discard' | 'stun' | 'conf' | 'cancel' | 'heal' | 'threat' | 'attacked' | 'upgrades' | 'playerCards' | 'attack' | 'thwart' | 'defend' | 'recover' | 'activate' | 'basicAttack' | 'attackEvent' | 'flip' | 'mass' | 'toAlter' | 'toHero'
 /** Only when it comes from here. not: anybody but these identities; res: from cards without this printed icon */
 export interface By { how?: 'thwart' | 'attack'; friendly?: true; playerCard?: true; upgradesOf?: string; not?: string[]; res?: string; you?: true }
-export type Whom = Subject | { scheme: 'main' | 'side' | 'other' | 'otherSide' } | { support: string; mine?: true } | { playerCards: string } | { mass: true }
+export type Whom = Subject | { scheme: 'main' | 'side' | 'other' | 'otherSide' } | { support: string; mine?: true } | { playerCards: string } | { mass: true } | /** attachments on a hero or ally */ { onFriends: true }
 /** what the attack / thwart / defense is aimed at */
-export type At = 'self' | 'attached' | 'villain' | 'minion' | 'side'
+export type At = 'self' | 'attached' | 'villain' | 'minion' | 'side' | { hosting: string }
 
 export type Kind = 'minion' | 'enemy' | 'character' | 'friendly' | 'ally' | 'hero' | 'heroOrAlly' | 'identity' | 'villain'
 export interface Each { kind: Kind; trait?: string; /** controlled by the player this card belongs to */ mine?: true; tough?: true; /** exactly this many hit points left */ left?: number }
@@ -532,6 +532,7 @@ function readAct(text: string): Ban[] | null {
 	if ((m = t.match(/^take damage from (.+) upgrades$/))) return [{ act: 'damage', by: { upgradesOf: plainTrait(m[1]) } }]
 	if (/^take damage from player cards$/.test(t)) return [{ act: 'damage', by: { playerCard: true } }]
 	if ((m = t.match(/^take damage except from (\w+)['’]s attacks$/))) return [{ act: 'damage', by: { not: [m[1]], how: 'attack' } }]
+	if ((m = t.match(/^attack the enemy with (.+) attached$/))) return [{ act: 'attack', at: { hosting: m[1].replace(/-/g, ' ') } }]
 	if (/^be healed by player card effects$/.test(t)) return [{ act: 'heal', by: { playerCard: true } }]
 	if (/^be readied by player card effects$/.test(t)) return [{ act: 'ready', by: { playerCard: true } }]
 	if ((m = t.match(/^(attack|thwart) (this card|this scheme|side schemes|minions|the villain)$/))) return [{ act: m[1] as Act, at: /^this/.test(m[2]) ? 'self' : m[2] === 'minions' ? 'minion' : m[2] === 'the villain' ? 'villain' : 'side' }]
@@ -543,6 +544,7 @@ function readBan(sentence: string, known: (name: string) => boolean, ident: bool
 	let s = sentence.replace(/\s*\([^()]*\)\s*\.?$/, '').replace(/\[\[|\]\]/g, '').replace(/\.$/, '').trim()
 	if (/^If you cannot, attach to the villain$/i.test(s) || /^this card['’]s printed text box cannot be treated as if it were blank$/i.test(s)) return [{ k: /blank$/i.test(s) ? 'neverBlank' : 'fine' }] // attachHost()
 	if (/^the engaged player must defend against this card['’]s attacks with an ally they control, if able$/i.test(s)) return [{ k: 'allyMustDefend' }]
+	if (/^players cannot discard attachments that are attached to friendly characters$/i.test(s)) return [{ k: 'no', act: 'discard', who: { onFriends: true } }]
 	if (/^your hero['’]s basic thwart power can only remove threat from the scheme with the most threat$/i.test(s)) return [{ k: 'thwartMost' }]
 	const all = [...conds]
 	let m = s.match(/^in expert mode, (.+)$/i)

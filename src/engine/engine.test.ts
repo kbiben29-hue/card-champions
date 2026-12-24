@@ -4681,3 +4681,147 @@ test('Quicksilver: Double Time, Speed Cyclone, Superpowered Siblings, Serval Ind
 	assert.ok(!settle(apply(next, { t: 'endTurn', player: 0 })).players[0].tired)
 	assert.equal(kw(reveal(f.g, '14026').g, reveal(f.g, '14026').u, 'incite'), 2)
 })
+
+test('Nebula: Combat Protocols, Lethal Intent, Wide Stance, Combat Ready, Gamora', () => {
+	const T = { cut: '22004', evade: '22005', tough: '22006', gun: '22007', wide: '22008' }
+	const f = fight('nebu', ['22010', '01088', '01088'], [T.gun, T.tough, T.cut])
+	const tech = f.ids.slice(3)
+	f.g.insts[f.main].thr = 5
+	f.g.insts[f.v].tough = 0
+	assert.equal(stat(f.g, f.me, 'atk'), 3) // Unyielding Persistence
+	// Combat Protocols: each in the order you choose, then all of them are discarded
+	const nebula = parse(card('22001a')).abilities[0].steps
+	let a = resolveSteps(f.g, nebula, { area: 0, player: 0, src: f.me })
+	assert.deepEqual(optionsOf(a), tech)
+	a = answer(a, tech[0])
+	while (a.queue[0]) a = answer(a, (optionsOf(a) as number[]).includes(tech[1]) ? tech[1] : (optionsOf(a) as number[]).includes(f.v) ? f.v : (optionsOf(a)[0] as number))
+	assert.deepEqual([a.insts[f.v].dmg, a.insts[f.me].tough, a.insts[f.main].thr], [4, 1, 2])
+	assert.deepEqual(tech.map((u) => a.insts[u].zone), ['discard', 'discard', 'discard'])
+	// it fires by itself when her turn begins
+	const eve = structuredClone(f.g)
+	eve.insts[f.main].thr = 0
+	const turn = settle(apply(eve, { t: 'endTurn', player: 0 }))
+	assert.deepEqual(tech.map((u) => turn.insts[u].zone), ['discard', 'discard', 'discard'])
+	// Lethal Intent: X = 2 of the 3, and they stay
+	let l = playIt(f.g, f.ids[0])
+	assert.deepEqual(optionsOf(l), ['1', '2', '3'])
+	l = answer(l, 1)
+	assert.deepEqual(optionsOf(l), tech)
+	l = answer(l, tech[1])
+	assert.equal(l.insts[f.me].tough, 1)
+	l = settle(answer(l, tech[2]))
+	assert.deepEqual([l.insts[f.main].thr, l.insts[f.v].dmg, l.insts[tech[0]].zone], [2, 0, 'play'])
+	// Wide Stance: discard 1 of 3, the others back in the order you say
+	const w = structuredClone(f.g)
+	const wide = put(w, T.wide, 'play')
+	const top = w.areas[0].encDeck.slice(0, 3)
+	let b = resolveSteps(w, parse(card(T.wide)).abilities[0].steps, { area: 0, player: 0, src: wide })
+	b = answer(answer(b, top[1]), top[2])
+	assert.deepEqual([b.insts[top[1]].zone, b.areas[0].encDeck.slice(0, 2)], ['encDiscard', [top[2], top[0]]])
+	// Combat Ready, both halves
+	const home = atHome(f.g)
+	for (const u of [...home.players[0].deck]) if (/Technique/.test(card(home.insts[u].code).tr ?? '')) home.insts[u].code = '01088'
+	const ready1 = put(home, '22009', 'hand')
+	toDiscard(home, tech[0])
+	toDiscard(home, tech[1])
+	const c = playIt(home, ready1)
+	assert.match(String(optionsOf(c)[1]), /^Discard cards from the top of your deck/)
+	const s = settle(answer(c, 0))
+	assert.deepEqual([s.insts[tech[0]].zone, s.insts[tech[1]].zone], ['deck', 'deck'])
+	home.insts[home.players[0].deck[1]].code = T.tough
+	const u = home.players[0].deck[1]
+	const d = settle(answer(playIt(home, ready1), 1))
+	assert.deepEqual([d.insts[u].zone, d.insts[f.me].tough], ['play', 1])
+	// Evasive Maneuvering; Gamora resolves one
+	const e = structuredClone(f.g)
+	for (const x of tech) e.insts[x].zone = 'removed'
+	put(e, T.evade, 'play')
+	const gam = put(e, '22002', 'hand')
+	for (let k = 0; k < 3; k++) put(e, '01088', 'hand')
+	let o = playIt(e, gam)
+	while (o.queue[0]?.kind === 'window') o = answer(o, 0)
+	assert.deepEqual(optionsOf(o), ['Stun an enemy', 'Confuse an enemy'])
+	assert.equal(settle(answer(o, 1)).insts[f.v].conf, 1)
+})
+
+test('Nebula: Inferiority Complex and Old Rivals', () => {
+	const f = fight('nebu', [], ['22007', '22006', '22004'])
+	const bad = answer(noFlip(reveal(f.g, '22027').g), 1)
+	assert.equal(optionsOf(bad).length, 3)
+	assert.equal(f.ids.filter((u) => settle(bad).insts[u].zone === 'discard').length, 2)
+	// the Gamora ally attacks without exhausting
+	const g = structuredClone(f.g)
+	const gam = put(g, '22002', 'play')
+	const r = settle(reveal(g, '22031').g)
+	assert.deepEqual([r.insts[f.me].dmg, r.insts[gam].ex], [2, false])
+	const r2 = reveal(g, '22031').g
+	assert.equal(r2.queue[0]?.kind, 'defend')
+	// nobody there: surge
+	const top = f.g.areas[0].encDeck[0]
+	const s = settle(reveal(f.g, '22031').g)
+	assert.notEqual(s.insts[top].zone, 'encDeck')
+	assert.equal(settle(r2).insts[g.areas[0].encDeck[0]].zone, 'encDeck')
+})
+
+test('War Machine: ammo counters come, move and go', () => {
+	const f = fight('warm', [], ['23003', '23007', '23005'])
+	const [bunker, cannon, gun] = f.ids
+	f.g.insts[f.v].tough = 0
+	assert.equal(f.g.insts[f.me].ctr, 5)
+	f.g.insts[bunker].ctr = 2
+	const m = settle(useAct(f.g, bunker, /move each ammo/i))
+	assert.deepEqual([m.insts[bunker].ctr, m.insts[f.me].ctr], [0, 7])
+	const a = drive(useAct(f.g, cannon, /deal 1 damage/i), [], [f.v])
+	assert.deepEqual([a.insts[f.v].dmg, a.insts[f.me].ctr, a.insts[cannon].ex], [1, 4, false])
+	const dry = structuredClone(f.g)
+	dry.insts[f.me].ctr = 0
+	const b = drive(useAct(dry, cannon, /deal 1 damage/i), [], [f.v])
+	assert.deepEqual([b.insts[f.v].dmg, b.insts[cannon].ex], [1, true])
+	const r = settle(useAct(f.g, gun, /generate/i))
+	assert.deepEqual([r.players[0].pool, r.insts[f.me].ctr], ['w', 6])
+	// home again: they are gone
+	f.g.players[0].flippedThisRound = false
+	assert.equal(settle(apply(f.g, { t: 'flip', player: 0 })).insts[f.me].ctr, 0)
+	// Equipment Malfunction: surge with 2 or fewer
+	const top = f.g.areas[0].encDeck[0]
+	const many = answer(noFlip(reveal(f.g, '23028').g), 1)
+	const few = answer(noFlip(reveal({ ...f.g, insts: { ...f.g.insts, [f.me]: { ...f.g.insts[f.me], ctr: 2 } } }, '23028').g), 1)
+	assert.deepEqual([settle(many).insts[f.me].ctr, settle(many).insts[top].zone, settle(few).insts[top].zone === 'encDeck'], [0, 'encDeck', false])
+})
+
+test('Valkyrie: Death-Glow is played from set aside, comes back and readies her', () => {
+	const f = fight('valk', ['01088'], ['25004', '25008', '25005', '25006'])
+	const glow = Object.values(f.g.insts).find((x) => x.code === '25002')!
+	assert.equal(glow.zone, 'setAside')
+	const m = put(f.g, '01101', 'engaged', -1)
+	assert.ok(asIfInHand(f.g, 0).includes(glow.uid))
+	const a = settle(playIt(f.g, glow.uid, m))
+	assert.deepEqual([a.insts[glow.uid].zone, a.insts[glow.uid].host], ['play', m])
+	assert.ok(!asIfInHand(a, 0).includes(glow.uid))
+	a.insts[m].dmg = 1
+	a.insts[f.main].thr = 6
+	a.insts[f.me].dmg = 3
+	const k = drive(apply(a, { t: 'basic', player: 0, power: 'attack', target: m }), ['Valhalla', 'Flight'])
+	assert.deepEqual([k.insts[glow.uid].zone, k.insts[f.me].ex, k.insts[f.ids[1]].ex, k.insts[f.me].dmg, k.insts[f.ids[2]].zone, k.insts[f.main].thr], ['setAside', false, true, 2, 'discard', 1])
+	// detach it at home
+	const home = atHome(a)
+	assert.equal(settle(useAct(home, f.me, /Detach/)).insts[glow.uid].zone, 'setAside')
+	assert.ok(!asIfInHand(atHome(f.g), 0).includes(glow.uid)) // hero form only
+	assert.ok(actionsFor(atHome(f.g), 0, f.me).find((x) => /Detach/.test(x.label))?.why)
+	// Trouble in Otherworld
+	assert.ok(attackTargets(a, 0).includes(m))
+	put(a, '25028', 'env', -1)
+	assert.ok(!attackTargets(a, 0).includes(m))
+})
+
+test('Enchantress finds Seduced; Powerful Enchantments keeps it on', () => {
+	const f = fight('valk', ['01088', '01089'])
+	const s = f.g.areas[0].encDeck[3]
+	f.g.insts[s].code = '25032'
+	const a = settle(reveal(f.g, '25029').g)
+	assert.deepEqual([a.insts[s].zone, a.insts[s].host], ['attached', f.me])
+	const home = atHome(a)
+	assert.equal(settle(useAct(home, s, /discard this card/i)).insts[s].zone, 'encDiscard')
+	put(home, '25030', 'side', -1)
+	assert.ok(!actionsFor(home, 0, s).some((x) => /discard this card/i.test(x.label) && !x.why))
+})

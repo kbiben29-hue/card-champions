@@ -237,7 +237,7 @@ export type Step =
 	| { k: 'statusOr'; s: 'stun' | 'conf'; alt: Step[] }
 	| { k: 'spendRes'; r: string; n: number }
 	| { k: 'attackPlus'; n: Num; stat: 'atk' | 'sch' }
-	| { k: 'ifCounters'; n: number; steps: Step[] }
+	| { k: 'ifCounters'; n: number; hero?: true; steps: Step[] }
 	| { k: 'ifHero'; steps: Step[] }
 	| { k: 'minionsActivate' }
 	| { k: 'engageSelf' }
@@ -323,7 +323,19 @@ export type Step =
 	/** your identity has this keyword */
 	| { k: 'ifKw'; kw: string; steps: Step[] }
 	/** look at the top n encounter cards and discard one of them (then "that card") */
-	| { k: 'encPick'; n: number }
+	| { k: 'encPick'; n: number; /** then put the others back in any order */ order?: true }
+	/** the cards chosen so far go back on top of the encounter deck in that order */
+	| { k: 'encOrder'; from: number[]; done: number[] }
+	/** resolve the "Special" ability of up to n (all: each) of your upgrades with this trait, in the order you choose; that: just the card found before; drop: then discard them */
+	| { k: 'techs'; trait: string; n: number | 'X' | 'all'; done?: number[]; that?: true; drop?: true }
+	/** a card you set aside can be played as if it were in your hand: asIfInHand() in engine.ts offers the card itself */
+	| { k: 'playAside'; name: string }
+	/** every counter here moves to your identity */
+	| { k: 'giveCounters' }
+	/** surge if n or fewer counters were removed */
+	| { k: 'surgeIfFew'; n: number }
+	/** a hero or ally with this name attacks you, without exhausting */
+	| { k: 'friendAttacks'; name: string }
 	/** Rogue: attach Touched to any other character; you get the traits of whoever has it; is it on a friendly character? */
 	| { k: 'touch' }
 	| { k: 'copyTraits' }
@@ -2547,6 +2559,14 @@ function prepBody(b: string): string {
 
 const cache = new Map<string, Parsed>()
 
+/** A choice shows the words printed on the card, never the ⟪do …⟫ marks. */
+function printedLabels(abilities: Ability[]) {
+	for (const ab of abilities) {
+		const said = ab.text.split('\n').filter((l) => /^\s*[•-]/.test(l)).map((l) => l.replace(/^\s*[•-]\s*|\.\s*$/g, ''))
+		for (const s of ab.steps) if (s.k === 'choose' && s.options.length === said.length) s.options.forEach((o, k) => (/⟪|⟫|^\W*$/.test(o.label) ? (o.label = said[k]) : 0))
+	}
+}
+
 export function parse(c: CardData, alterName?: string): Parsed {
 	const hit = cache.get(c.c)
 	if (hit) return hit
@@ -2666,6 +2686,31 @@ export function parse(c: CardData, alterName?: string): Parsed {
 				return `${pick}. ${pick}.`
 			})
 			.replace(/^Stun X Enemies\./i, () => `⟪cost ${JSON.stringify({ k: 'res', n: 1, max: 'X', cap: 'enemy in play' })}⟫ → ${D({ k: 'pickMany', who: 'enemy', max: 'X' })}. ${D({ k: 'status', s: 'stun', who: 'picks' })}.`)
+			// Nebula: her Technique upgrades
+			.replace(/resolve the "Special" ability on each (\w+) upgrade you control, then discard each \w+ upgrade resolved this way\./, (_w, t: string) => `${D({ k: 'techs', trait: t.toLowerCase(), n: 'all', drop: true })}.`)
+			.replace(/choose an? (\w+) upgrade you control, then resolve its "Special" ability\./, (_w, t: string) => `${D({ k: 'techs', trait: t.toLowerCase(), n: 1 })}.`)
+			.replace(/^Choose up to X (\w+) upgrades you control\. Resolve each of their "Special" abilities \(in the order of your choice\)\./, (_w, t: string) => `⟪cost ${JSON.stringify({ k: 'res', n: 1, max: 'X', cap: `${t.toLowerCase()} upgrade you control` })}⟫ → ${D({ k: 'techs', trait: t.toLowerCase(), n: 'X' })}.`)
+			.replace(/(until you discard a (\w+) upgrade)\. Put that upgrade into play, then resolve its "Special" ability\./, (_w, _x, t: string) => `⟫⟫${t}`)
+			.replace(/Discard cards from the top of your deck ⟫⟫(\w+)/, (_w, t: string) => `${D({ k: 'deckUntil', what: `${t.toLowerCase()} upgrade`, then: 'play' })}. ${D({ k: 'techs', trait: t.toLowerCase(), n: 1, that: true })}.`)
+			.replace(/Choose to either stun or confuse an enemy\./, () => `${D({ k: 'choose', options: [{ label: 'Stun an enemy', steps: [{ k: 'status', s: 'stun', who: 'enemy' }] }, { label: 'Confuse an enemy', steps: [{ k: 'status', s: 'conf', who: 'enemy' }] }] })}.`)
+			.replace(/Look at the top (\d+) cards of the encounter deck\. Discard 1 and put the others back in any order\./, (_w, n) => `${D({ k: 'encPick', n: Number(n), order: true })}.`)
+			.replace(/Choose and discard (\d+) (\w+) upgrades you control\. If no upgrade was discarded this way, this card gains surge\./, (_w, n, t: string) => `${D({ k: 'cost', c: { k: 'cards', act: 'discard', from: 'play', mine: true, what: [{ kind: 'upgrade', traits: [t.toLowerCase()] }], n: Number(n), text: `discard a ${t} upgrade` } })}. ${D({ k: 'surgeIfNot', by: 'milled' })}.`)
+			.replace(/If the (\w+) hero or ally is in play, she attacks you\s*(?:\([^)]*\))?\s*\./, (_w, x: string) => `${D({ k: 'friendAttacks', name: x.toLowerCase() })}.`)
+			.replace(/Shuffle up to (\d+) (\w+) upgrades from your discard pile into your deck\./, (_w, n, t: string) => `${D({ k: 'search', what: `${t.toLowerCase()} upgrade`, zone: 'discard', then: 'shuffle', upTo: Number(n) })}.`)
+			// War Machine: ammo counters on his identity
+			.replace(/discard each ammo counter from your identity\./, () => `${D({ k: 'counter', n: -99, who: 'hero' })}.`)
+			.replace(/move each ammo counter here to War Machine\./, () => `${D({ k: 'giveCounters' })}.`)
+			.replace(/( resource) for a War Machine event and place (\d+) ammo counter on War Machine\./, (_w, x, n) => `${x}. ${D({ k: 'counter', n: Number(n), who: 'hero' })}.`)
+			.replace(/You may remove 1 ammo from War Machine to ready shoulder cannon\./i, () => `${D({ k: 'powerEnd', steps: [{ k: 'ifCounters', n: 1, hero: true, steps: [{ k: 'choose', options: [{ label: 'Remove 1 ammo counter → ready Shoulder Cannon', steps: [{ k: 'counter', n: -1, who: 'hero' }, { k: 'ready', who: 'thisCard' }] }, { label: 'No', steps: [] }] }] }] })}.`)
+			.replace(/If (\d+) or fewer ammo counters were removed this way, this card gains surge\./, (_w, n) => `${D({ k: 'surgeIfFew', n: Number(n) })}.`)
+			// Valkyrie: Death-Glow
+			.replace(/^Set the Death Glow upgrade aside, out of play\./, () => `${D({ k: 'ownAside', name: 'death-glow' })}.`)
+			.replace(/^Play the set-aside Death-Glow upgrade as if it were in your hand\./, () => `${D({ k: 'playAside', name: 'death-glow' })}.`)
+			.replace(/^Detach Death-Glow and set it aside, out of play\./, () => `⟪cost ${JSON.stringify({ k: 'do', text: 'Detach Death-Glow', steps: [{ k: 'ownAside', name: 'death-glow' }] })}⟫ → ${D({ k: 'done' })}.`)
+			.replace(/ Shuffle the rest back into your deck\./, '')
+			.replace(/Search the encounter deck, discard pile, and set-aside area for a copy of (\w+) and attach it to your identity\./, (_w, x: string) => `${D({ k: 'encSearch', what: x, then: 'play', discard: true, host: 'hero' })}.`)
+			// Unyielding Persistence: a villain has her name too
+			.replace(/\bGive ([A-Z]\w+) a tough status card\./, (w, x: string) => (c.f === 'hero' && NAMES.identities.has(x.toLowerCase()) ? 'Give your hero a tough status card.' : w))
 			// Blizzard
 			.replace(/Choose a non-ELITE minion → until the end of the round, treat that minion's text box as if it were blank .*$/m, `${D({ k: 'blankMinion' })}.`)
 			// Lost Visor
@@ -2678,7 +2723,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		.replace(/^(<b>(?:Hero |Alter-Ego )?(?:Action|Interrupt|Response|Resource)<\/b>) (?=[A-Z])/gm, '$1: ')
 		.replace(/(has boost icons equal to:)((?:\n- \d+\+?, .+)+)/i, (_w, q: string, l: string) => `${q} ${l.trim().split('\n').map((x) => x.replace(/^- |\.$/g, '')).join('; ')}.`)
 		// choices printed as plain lines
-		.replace(/(choose one) of the following:\n([^•]+)$/i, (_w, q: string, l: string) => `${q}:\n${l.split('\n').filter((x) => x.trim()).map((x) => `• ${x.trim()}`).join('\n')}`)
+		.replace(/(choose one)(?: of the following)?:\n(?!\s*[-–\[])([^•]+)$/i, (_w, q: string, l: string) => `${q}:\n${l.split('\n').filter((x) => x.trim()).map((x) => `• ${x.trim()}`).join('\n')}`)
 		.replace(/<b>(Forced (?:Interrupt|Response))<\/b> (?=When|After)/g, '<b>$1</b>: ')
 		.replace(/^Restricted\.? (?:<i>)?\(Max 2[^)]*\)\.?(?:<\/i>)?/gm, 'Restricted.')
 		.replace(/When Reveled/g, 'When Revealed')
@@ -2703,7 +2748,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	}
 	if (c.t === 'obligation' && !lines.some((l) => /^(when revealed|forced|action|hero action|alter-ego action)/i.test(l))) {
 		// choices were joined to the "Give to the … player" line before them
-		const body = lines.map((l) => (/^give to the /i.test(l) ? l.split('\n').slice(1).join('\n') : l)).filter(Boolean).join('\n')
+		const body = lines.map((l) => (/^give to /i.test(l) ? l.split('\n').slice(1).join('\n') : l)).filter(Boolean).join('\n')
 		out.abilities.push({ timing: 'whenRevealed', cost: [], steps: effect(known1(body), names, villainNames), text: body })
 		// "The next event you play costs 3 additional resources. Discard this obligation after you play an event.": it stays until then
 		const next = body.match(/the next event you play costs (\d+) additional resources\. (discard this obligation after you play an event)/i)
@@ -2711,6 +2756,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			out.rules.push({ k: 'tax', n: Number(next[1]), types: ['event'], you: true })
 			out.abilities.push({ timing: 'forcedResponse', trigger: 'After you play an event', cost: [], steps: [{ k: 'discardSelf' }], text: next[2] })
 		}
+		printedLabels(out.abilities)
 		cache.set(c.c, out)
 		return out
 	}
@@ -2945,6 +2991,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		x.text += `\n${y.text}`
 		out.abilities.pop()
 	}
+	printedLabels(out.abilities)
 	cache.set(c.c, out)
 	return out
 }
