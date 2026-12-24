@@ -82,6 +82,8 @@ export interface Inst {
 }
 
 export interface Hit {
+	/** it was indirect damage */
+	indirect?: true
 	/** the card that did it, and the player it was done for */
 	src: number
 	player: number
@@ -179,6 +181,8 @@ export interface Ctx {
 	player: number
 	src: number
 	that?: number
+	/** the damage being dealt is indirect */
+	indirect?: true
 	/** links the paying of a cost to the ability it is for; what was paid: how many ("X"), and which cards */
 	bill?: number
 	paid?: { n: number; cards: number[] }
@@ -352,6 +356,9 @@ export type Job =
 			peek?: boolean
 			counted?: boolean
 			cancelBoost?: 'icons' | 'both' | 'card'
+			/** for the whole attack: no boost icons or abilities / a player's hero has retaliate */
+			noBoost?: true
+			heroRetaliate?: { player: number; n: number }
 			boostTotal?: number
 			ends?: { if?: 'killed'; steps: Step[]; ctx: Ctx }[] }
 	| { k: 'reveal'; area: number; player: number; uid: number; step: number; fromDeck: boolean; surge?: boolean; cancelled?: boolean }

@@ -688,7 +688,14 @@ function rulesAbout<K extends 'less' | 'ignore' | 'blank'>(g: Game, uid: number,
 const ignores = (g: Game, uid: number, what: Ignored, basic = false) => rulesAbout(g, uid, 'ignore').some(({ r }) => r.what.includes(what) && (basic || !r.basic))
 /** … or the card itself does: "remove 3 threat from a scheme, ignoring the patrol keyword and the crisis icon" */
 const passes = (g: Game, uid: number | undefined, what: Ignored, src: number, basic = false) =>
+	(!basic && asForm(g, what, src)) ||
 	(uid !== undefined && ignores(g, uid, what, basic)) || (!basic && !!g.insts[src] && new RegExp(`ignoring [^.]*\\b${what === 'cri' ? 'crisis' : what}\\b`, 'i').test(C(g, src).x ?? ''))
+/** "If you are Angel, this thwart ignores the crisis icon and the patrol keyword" */
+function asForm(g: Game, what: Ignored, src: number) {
+	const x = g.insts[src]
+	const m = x && /If you are (\w+), this thwart ignores ([^.]*)/i.exec(C(g, src).x ?? '')
+	return !!m && formCard(g, x.ctrl >= 0 ? x.ctrl : x.owner).n.toLowerCase() === m[1].toLowerCase() && m[2].toLowerCase().includes(what === 'cri' ? 'crisis' : what)
+}
 /** "Reduce the damage X takes from each attack by 1" (once per attack, however many times it hits) */
 function reduced(g: Game, uid: number, n: number, ctx: Ctx): number {
 	if (ctx.how !== 'attack' && ctx.how !== 'cons') return n
@@ -1546,7 +1553,8 @@ function activation(g: Game, area: number, enemy: number, target: number, mode: 
 
 const defense = (j: Extract<Job, { k: 'activate' }>, on: 'using' | 'used'): Ev => ({ on, area: j.area, player: j.target, card: j.defender, acts: ['defend'], basic: true, targets: [j.enemy] })
 
-const dealsIndirect = (g: Game, uid: number) => /'s attacks deal indirect damage/i.test(C(g, uid).x ?? '') || attachments(g, uid).some((a) => /attached minion's attacks deal indirect damage/i.test(face(a).x ?? ''))
+const dealsIndirect = (g: Game, uid: number) => /'s attacks deal indirect damage/i.test(C(g, uid).x ?? '') || attachments(g, uid).some((a) => /attached minion's attacks deal indirect damage/i.test(face(a).x ?? '')) ||
+	Object.values(g.insts).some((y) => IN_PLAY.includes(y.zone) && traitWords(C(g, uid)).includes(/each attack from an? \[*(\w+)\]* enemy deals indirect damage/i.exec(face(y).x ?? '')?.[1].toLowerCase() ?? ''))
 
 function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 	const e = g.insts[j.enemy]
@@ -1666,7 +1674,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			j.cancelBoost = undefined
 			if (emit(g, foeEv('boosting', b))) return false
 		}
-		const off = j.cancelBoost
+		const off = j.noBoost ? 'both' : j.cancelBoost
 		if (!off && !j.counted) {
 			j.counted = true
 			if (counting(g, [b])) return false
@@ -1776,19 +1784,19 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 				if (piercing) dropTough(g, victim)
 				const isAlly = vi.zone === 'play'
 				const hpLeft = stat(g, victim, 'hp') - vi.dmg
-				const dealt = damage(g, victim, dmg, { area: j.area, player: j.target, src: j.enemy, how: 'attack' })
+				const dealt = damage(g, victim, dmg, { area: j.area, player: j.target, src: j.enemy, how: 'attack', ...(j.spread ? { indirect: true as const } : {}) })
 				j.dealt = dealt
 				if (dealt > 0 && j.gains.includes('stunOnDamage') && g.insts[victim]) setStatus(g, victim, 'stun')
 				const beaten = !!g.insts[victim] && vi.dmg >= stat(g, victim, 'hp')
 				const over = Math.max(0, dealt - hpLeft)
-				if (dealt) after.push({ on: 'hurt', area: j.area, player: j.target, card: victim, attacker: j.enemy, dealt, hit: { src: j.enemy, player: j.target, how: 'attack', excess: over, exact: false } })
+				if (dealt) after.push({ on: 'hurt', area: j.area, player: j.target, card: victim, attacker: j.enemy, dealt, hit: { src: j.enemy, player: j.target, how: 'attack', excess: over, exact: false, ...(j.spread ? { indirect: true as const } : {}) } })
 				after.push({ ...open, dealt, excess: over, killed: beaten, hurt: dealt > 0 })
 				for (const x of j.ends ?? []) if (!x.if || beaten) pushSteps(g, x.steps, x.ctx)
 				if (isAlly && overkill && dealt > hpLeft) strike(g, g.players[j.target].ident, dealt - hpLeft, { area: j.area, player: j.target, src: j.enemy, how: 'attack' })
 				log(g, `${ename} deals ${dealt} damage to ${nameOf(g, victim)}.`, j.target)
 				// retaliate
 				if (g.insts[victim] && vi.zone !== 'discard') {
-					back = (j.gains.includes('ranged') && !kw(g, j.enemy, 'lose:ranged')) || kw(g, j.enemy, 'ranged') || ignores(g, j.enemy, 'retaliate') ? 0 : kw(g, victim, 'retaliate')
+					back = (j.gains.includes('ranged') && !kw(g, j.enemy, 'lose:ranged')) || kw(g, j.enemy, 'ranged') || ignores(g, j.enemy, 'retaliate') ? 0 : kw(g, victim, 'retaliate') + (j.heroRetaliate && victim === g.players[j.heroRetaliate.player].ident ? j.heroRetaliate.n : 0)
 				}
 			}
 		}
@@ -2063,13 +2071,13 @@ export function damage(g: Game, uid: number, n: number, ctx: Ctx, sure = false):
 		if (k) log(g, `${leech.name} heals ${k}.`, leech.id)
 	}
 	const over = i.dmg - stat(g, uid, 'hp')
-	i.hit = { src: ctx.src, player: ctx.player, how: ctx.how, basic: ctx.basic, excess: Math.max(0, over), exact: over === 0 }
+	i.hit = { src: ctx.src, player: ctx.player, how: ctx.how, basic: ctx.basic, excess: Math.max(0, over), exact: over === 0, ...(ctx.indirect ? { indirect: true as const } : {}) }
 	return n
 }
 
 const hurtEv = (g: Game, on: 'hurting' | 'hurt', uid: number, n: number, ctx: Ctx): Ev => {
 	const h = on === 'hurt' ? I(g, uid).hit : undefined
-	return { on, area: I(g, uid).area, player: ctx.player, card: uid, ...(ctx.how === 'attack' ? { attacker: ctx.src } : {}), dealt: n, hit: { src: ctx.src, player: ctx.player, how: ctx.how, basic: ctx.basic, excess: h?.excess ?? 0, exact: h?.exact ?? false } }
+	return { on, area: I(g, uid).area, player: ctx.player, card: uid, ...(ctx.how === 'attack' ? { attacker: ctx.src } : {}), dealt: n, hit: { src: ctx.src, player: ctx.player, how: ctx.how, basic: ctx.basic, excess: h?.excess ?? 0, exact: h?.exact ?? false, ...(ctx.indirect ? { indirect: true as const } : {}) } }
 }
 /** Damage that isn't a step (retaliate, overkill, consequential): waits its turn when a card cares, otherwise dealt now. */
 function strike(g: Game, uid: number, n: number, ctx: Ctx) {
@@ -2664,6 +2672,7 @@ function momentFits(g: Game, x: Inst, m: Moment, ev: Ev): boolean {
 		// "you would be defeated" is about your identity only
 		if (m.about.is === 'you' && about?.zone !== 'identity') return false
 		const by = ev.hit
+		if (m.indirect && !by?.indirect) return false
 		if (m.by && !nounFits(g, x, m.by, by?.src)) return false
 		if (m.exact && !by?.exact) return false
 		if (m.min !== undefined && (ev.dealt ?? 0) < m.min) return false
@@ -5200,6 +5209,21 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			v.bonus = { ...(v.bonus ?? {}), shield: 1 }
 			return next()
 		}
+		case 'forAttack': {
+			const aj = attackJob(g)
+			if (aj && s.noBoost) aj.noBoost = true
+			if (aj && s.retaliate) aj.heroRetaliate = { player: p, n: s.retaliate }
+			return next()
+		}
+		case 'surgeIfThat':
+			if (ctx.that !== undefined && traitWords(C(g, ctx.that)).includes(s.trait)) markSurge(g, src)
+			return next()
+		case 'ifForm': {
+			j.i++
+			ctx.did = formCard(g, p).n.toLowerCase() === s.name
+			if (ctx.did) pushSteps(g, s.steps, ctx)
+			return false
+		}
 		case 'otherwise': {
 			j.i++
 			if (!ctx.did) pushSteps(g, s.steps, ctx)
@@ -5658,7 +5682,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'flip': {
 			const pl = g.players[p]
 			const all = otherForms(g, p)
-			const to = s.to === undefined ? all : s.to === 'alter' || s.to === 'hero' ? (pl.form === s.to ? [] : all.filter((c) => (c === pl.alter) === (s.to === 'alter'))) : all.filter((c) => c === s.to || (c !== pl.alter && (s.to === 'other' ? pl.form === 'hero' : traitWords(card(c)).includes(s.to!))))
+			const to = s.to === undefined ? all : s.to === 'alter' || s.to === 'hero' ? (pl.form === s.to ? [] : all.filter((c) => (c === pl.alter) === (s.to === 'alter'))) : all.filter((c) => c === s.to || card(c).n.toLowerCase() === s.to || (c !== pl.alter && (s.to === 'other' ? pl.form === 'hero' : traitWords(card(c)).includes(s.to!))))
 			if (to.length > 1 && !cannotFlip(g, p)) {
 				j.steps = [...j.steps.slice(0, j.i), { k: 'choose', options: to.map((c) => ({ label: formName(g, p, c), steps: [{ k: 'flip', to: c }] })) }, ...j.steps.slice(j.i + 1)]
 				return false
@@ -6470,7 +6494,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			for (const u of own) {
 				if (!share(u) || (aj && u === main)) continue
 				log(g, `${nameOf(g, u)} takes ${share(u)} indirect damage.`, p)
-				strike(g, u, share(u), ctx)
+				strike(g, u, share(u), { ...ctx, indirect: true })
 			}
 			return last
 		}
@@ -6594,7 +6618,7 @@ const cannotFlip = (g: Game, p: number, to?: string) => {
 /** The sides this identity can change to now: Ant-Man and Wasp have two hero forms, and any form can become any other (FFG). */
 export function otherForms(g: Game, p: number): string[] {
 	const pl = g.players[p]
-	const heroSides = /^(ant|wsp)$/.test(pl.set) ? setCards(pl.set).filter((c) => c.t === 'hero').map((c) => c.c) : [pl.hero]
+	const heroSides = /^(ant|wsp|angel)$/.test(pl.set) ? setCards(pl.set).filter((c) => c.t === 'hero').map((c) => c.c) : [pl.hero]
 	return [...heroSides, pl.alter].filter((c) => c !== formCard(g, p).c)
 }
 const formName = (g: Game, p: number, code: string) => {

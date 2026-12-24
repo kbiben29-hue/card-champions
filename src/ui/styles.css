@@ -5636,3 +5636,18 @@ div.textcard.f-bas {
 	padding: 1px 2px;
 	pointer-events: none;
 }
+
+/* a choice between your other forms: the cards themselves */
+.form-card {
+	display: block;
+	width: 2.6rem;
+}
+.form-card img,
+.form-card .textcard {
+	display: block;
+	width: 100%;
+}
+.dock .act:has(.form-card) {
+	border-radius: 8px;
+	padding: 3px;
+}

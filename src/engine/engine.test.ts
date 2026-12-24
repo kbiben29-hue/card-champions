@@ -5240,3 +5240,51 @@ test('X-23: Cybermods without Lady Deathstrike digs for a minion and attaches to
 	const a = resolveSteps(f.g, [], { area: 0, player: 0, src: f.me })
 	assert.deepEqual([a.insts[minion].zone, a.insts[mods].zone, a.insts[mods].host], ['engaged', 'attached', minion], a.log.slice(-6).map((l) => l.t).join(' | '))
 })
+
+test('Angel: Archangel form, the Aerial events and his nemesis cards', () => {
+	const run = (g: Game, code: string, a = 0, src = g.players[0].ident) => resolveSteps(g, parse(card(code)).abilities[a].steps, { area: 0, player: 0, src })
+	// Apocalyptic Influence: first changes form, then threat
+	const f = fight('angel')
+	const arch = run(f.g, '42024')
+	assert.equal(arch.insts[f.me].code, '42001c')
+	const thr = arch.insts[f.main].thr
+	assert.equal(run(arch, '42024').insts[f.main].thr, thr + 2)
+	assert.ok(actionsFor(arch, 0, f.me).some((a) => a.intent.t === 'flip' && a.intent.to === '42001a'))
+	// Natural Flight ignores the crisis icon only as Angel
+	for (const [form, down] of [['42001a', 4], ['42001c', 0]] as const) {
+		const g = fight('angel', ['42006']).g
+		g.players[0].hero = g.insts[f.me].code = form
+		g.insts[g.areas[0].main].thr = 5
+		put(g, '01108', 'side', -1)
+		const fly = g.players[0].hand.find((u) => g.insts[u].code === '42006')!
+		const t = resolveSteps(g, parse(card('42006')).abilities[0].steps, { area: 0, player: 0, src: fly, how: 'thwart' })
+		const q = t.queue[0]
+		assert.equal(q?.kind === 'target' && q.options.includes(t.areas[0].main), down > 0, form)
+	}
+	// Harpoon: indirect damage equal to the event's cost, shared with allies
+	const h = fight('angel')
+	const ev = put(h.g, '42029', 'hand')
+	h.g.players[0].hand = h.g.players[0].hand.filter((u) => u !== ev)
+	h.g.insts[ev].zone = 'deck'
+	h.g.players[0].deck.unshift(ev)
+	const hooked = put(h.g, '42026', 'side', -1)
+	let d = run(h.g, '42025')
+	assert.ok(hooked)
+	assert.equal(d.insts[h.me].dmg, 2)
+	assert.equal(d.insts[h.me].ex, true)
+	// Spear Shot: an AERIAL event surges
+	d = run(h.g, '42028')
+	assert.equal(d.insts[h.me].dmg, 2)
+})
+
+test('Angel: Aerial Agility blanks the boost cards, or gives Archangel tough and retaliate', () => {
+	for (const form of ['42001a', '42001c']) {
+		const { g, me, v } = fight('angel', ['42004', '01088'])
+		g.players[0].hero = g.insts[me].code = form
+		let a = strike(g)
+		assert.equal(a.queue[0]?.kind, 'window', a.log.slice(-4).map((l) => l.t).join(' | '))
+		a = settle(answer(a))
+		if (form === '42001a') assert.equal(a.insts[me].dmg, Math.max(0, stat(g, v, 'atk') - 0))
+		else assert.deepEqual([a.insts[me].dmg, a.insts[v].dmg], [0, 2]) // retaliate 1, and 1 from his Archangel response
+	}
+})

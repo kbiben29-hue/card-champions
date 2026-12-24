@@ -900,7 +900,7 @@ export function Board({
 					<span className="acts">
 						{idAct.map((a, k) => (
 							<button key={k} className={`act act-${k}`} disabled={!!a.why} title={a.why ? `${a.label} — ${a.why}` : a.label} onClick={() => startAim(a.intent)}>
-								{a.intent.t === 'ability' ? `${a.label.split(':')[0]} ability` : a.label}
+								{a.intent.t === 'ability' ? `${a.label.split(':')[0]} ability` : a.intent.t === 'flip' && a.intent.to ? <span className="form-card"><CardImg code={a.intent.to} /></span> : a.label}
 							</button>
 						))}
 						{lowHp && <span className="hint warn">Low on health: flip to {card(g.players[me].alter).n} and Recover before you end your turn.</span>}
@@ -1423,7 +1423,7 @@ function Viewer({
 					<div className="acts">
 						{acts.map((a, k) => (
 							<button key={k} disabled={!!a.why} title={a.why} onClick={() => act(a.intent)}>
-								{a.label}
+								{a.intent.t === 'flip' && a.intent.to ? <span className="form-card" title={a.label}><CardImg code={a.intent.to} /></span> : a.label}
 								{a.why ? <small> — {a.why}</small> : null}
 							</button>
 						))}

@@ -85,6 +85,11 @@ export type Step =
 	| { k: 'ifPvp'; steps: Step[] }
 	/** change form; to: 'giant' / 'tiny' / 'other' (hero form), 'hero' / 'alter', or that side's card code */
 	| { k: 'flip'; to?: string }
+	/** this enemy attack only: boost cards do nothing / your hero has retaliate (Aerial Agility) */
+	| { k: 'forAttack'; noBoost?: true; retaliate?: number }
+	| { k: 'surgeIfThat'; trait: string }
+	/** did = you are in the form of this name */
+	| { k: 'ifForm'; name: string; steps: Step[] }
 	/** you can't change form until your next turn ends */
 	| { k: 'noFlip' }
 	/** divide this much damage / threat removal among enemies / schemes as you choose (uids: chosen so far) */
@@ -755,6 +760,17 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^stun the attacking enemy after that attack resolves$/i.test(s)) return [{ k: 'atEnd', steps: [{ k: 'status', s: 'stun', who: 'that' }] }]
 	if ((m = s.match(/^the player who defeated this scheme searches the encounter deck, discard pile, and set-aside area for a copy of the (.+?) minion and puts it into play engaged with them$/i))) return [{ k: 'encSearch', what: `${m[1]} minion`, then: 'engage', discard: true }]
 	if ((m = s.match(/^search the encounter deck, discard pile, and set-aside area for (.+?) and put it into play$/i)) && NAMES.cards.has(m[1].toLowerCase())) return [{ k: 'encSearch', what: m[1], then: 'play', discard: true }]
+	// Angel: two hero forms too, told apart by name
+	if ((m = s.match(/^change to (angel|archangel) form$/i))) return [{ k: 'flip', to: m[1].toLowerCase() }]
+	if ((m = s.match(/^if you are in (angel|archangel) form, (.+)$/i))) {
+		const st = sentence(m[2], names, villainNames)
+		if (st) return [{ k: 'ifForm', name: m[1].toLowerCase(), steps: st }]
+	}
+	if (/^if you are angel, this thwart ignores the crisis icon(?: \(\[crisis\]\))? and the patrol keyword$/i.test(s)) return [{ k: 'noop' }] // passes() in engine.ts
+	if (/^ignore each boost icon(?: \(\[boost\]\))? and each "Boost" ability for this attack$/i.test(s)) return [{ k: 'forAttack', noBoost: true }]
+	if ((m = s.match(/^gain retaliate (\d+) for this attack$/i))) return [{ k: 'forAttack', retaliate: Number(m[1]) }]
+	if (/^take indirect damage equal to that event's printed cost$/i.test(s)) return [{ k: 'spread', n: { expr: "that card's printed cost" } }]
+	if ((m = s.match(/^if that event has the (\w+) trait, this card gains surge$/i))) return [{ k: 'surgeIfThat', trait: m[1].toLowerCase() }]
 	// Ant-Man, Wasp: two hero forms
 	if ((m = s.match(/^change to your (giant|tiny|other) hero form$/i))) return [{ k: 'flip', to: m[1].toLowerCase() }]
 	if (/^you cannot change form until your next turn ends$/i.test(s)) return [{ k: 'noFlip' }]
@@ -1231,7 +1247,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^each player discards the top (\d+|) ?cards? of their deck$/i))) return [{ k: 'deckMill', n: m[1] ? Number(m[1]) : 1, each: true }]
 	if ((m = s.match(/^(each player )?discards? (\d+|a|an) (random )?cards? (?:at random )?from (?:your|their) hand$/i)))
 		return [{ k: 'discardHand', n: /^\d+$/.test(m[2]) ? Number(m[2]) : 1, random: !!m[3] || /at random/i.test(s), each: !!m[1] }]
-	if ((m = s.match(/^deal (\d+) indirect damage to (each player|you|each hero)$/i))) return [{ k: 'dmg', n: Number(m[1]), to: /you/i.test(m[2]) ? 'hero' : 'eachHero' }]
+	if ((m = s.match(/^deal (\d+) indirect damage to (each player|you|each hero)$/i))) return /you/i.test(m[2]) ? [{ k: 'spread', n: Number(m[1]) }] : [{ k: 'forEachPlayer', steps: [{ k: 'spread', n: Number(m[1]) }] }]
 	if ((m = s.match(/^deal (\d+|X) damage to the villain and each minion engaged with (?:you|that player)$/i))) return [{ k: 'dmg', n: num(m[1]), to: 'villainAndMine' }]
 	if ((m = s.match(/^(.+?) (?:cannot|can't) take (?:any )?damage (?:this phase|until the end of the phase)$/i))) {
 		const w = whoOf(m[1], names)
@@ -1377,7 +1393,8 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	}
 	if ((m = s.match(/^prevent (all|\d+) of (?:that|the) damage$/i))) return [{ k: 'prevent', n: m[1].toLowerCase() === 'all' ? 'all' : Number(m[1]) }]
 	if (/^cancel (its|that card's|the) "?when revealed"? (effects?|ability)/i.test(s) || /^cancel the effects of that card/i.test(s)) return [{ k: 'cancel' }]
-	if ((m = s.match(/^(?:you )?take (\d+) (?:indirect )?damage$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'hero' }]
+	if ((m = s.match(/^(?:you )?take (\d+) indirect damage$/i))) return [{ k: 'spread', n: Number(m[1]) }]
+	if ((m = s.match(/^(?:you )?take (\d+) damage$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'hero' }]
 	if (/^take damage equal to the printed cost of that card$/i.test(s)) return [{ k: 'dmg', n: { expr: 'the printed cost of that card' }, to: 'hero' }]
 	if ((m = s.match(/^discard the top (\d+|) ?cards? of your deck(?: instead)?$/i))) return [{ k: 'mill', n: m[1] ? Number(m[1]) : 1 }]
 	if (/^(?:this|that) attack deals indirect damage$/i.test(s)) return [{ k: 'attackGains', kw: 'indirect' }]
@@ -1567,7 +1584,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 				const c = l.match(/^(.+?)(?:\s+[-–—]\s+|,\s*)(.+)$/)
 				return c ? { cond: c[1].replace(/^if you are /i, ''), text: c[2] } : { cond: l, text: '' }
 			})
-		const mode = /resource/.test(head) ? 'res' : rows.every((r) => /(hero|alter-ego) form$/i.test(r.cond)) ? 'form' : rows.every((r) => NAMES.identities.has(r.cond.toLowerCase()) || names.slice(0, 2).includes(r.cond)) ? 'name' : 'ask'
+		const mode = /resource/.test(head) ? 'res' : rows.every((r) => /(hero|alter-ego) form$/i.test(r.cond)) ? 'form' : rows.every((r) => NAMES.identities.has(r.cond.toLowerCase()) || names.slice(0, 2).includes(r.cond) || /^(angel|archangel)$/i.test(r.cond)) ? 'name' : 'ask'
 		const out = rows.map((r) => ({ cond: r.cond, steps: /^all of the above\.?$/i.test(r.text) ? [{ k: 'noop' } as Step] : effect(r.text, names, villainNames) }))
 		return [...before, { k: 'branch', mode, rows: out }]
 	}
@@ -1796,6 +1813,8 @@ function windowOf(trigger: string): Window | undefined {
 export type CardMoment = 'encMilled' | 'enters' | 'played' | 'playingAny' | 'engages' | 'revealing' | 'revealed' | 'inHand' | 'spent' | 'dealing' | 'dealtTo' | 'milled' | 'countUp' | 'countOut' | 'accel' | 'attachedTo' | 'readying' | 'readied' | 'encReset' | 'deckReset' | 'abUsed' | 'surging' | 'counting'
 /** A moment in the game that triggers an ability; the engine's emit() announces the same ones. */
 export interface Moment {
+	/** damage: only indirect damage counts */
+	indirect?: true
 	/** a defeat, or the main scheme losing its last threat */
 	lastThreat?: true
 	on: 'madeDefender' | 'villainPhaseBegins' | 'recovering' | 'stepOneDone' | 'stepThree' | 'villainPhaseEnds' | 'playerPhaseBegins' | 'playerPhaseEnds' | 'roundEnds' | 'turnBegins' | 'turnEnds' | 'changing' | 'changed' | 'flipped' | 'recovered' | 'defending' | 'defended' | 'falling' | 'defeat' | 'fell' | 'leaves' | 'cleared' | 'using' | 'used' | 'playing' | 'playedEvent' | 'foeWould' | 'foeActs' | 'foeActed' | 'foeGiven' | 'boosting' | 'boosted' | 'hurting' | 'hurt' | 'statusing' | 'statusOn' | 'toughOff' | 'threatening' | 'threatened' | 'lifted' | 'completing' | 'ignored' | CardMoment
@@ -2502,6 +2521,7 @@ function damageMoment(c: CardData, ab: Ability, t0: string): Moment | null {
 	}
 	if (/^when you would take any amount of damage from the villain's attack$/.test(t)) return { on: 'hurting', about: { is: 'you' }, by: { kinds: ['villain'] }, how: 'attack' }
 	if (/^after damage is placed here$/.test(t)) return { on: 'hurt', about: { is: 'self' } }
+	if ((m = t.match(/^after (.+?) takes any amount of indirect damage$/))) return of('hurt', m[1], { indirect: true })
 	if ((m = t.match(/^(when|after) (.+?) (?:would (?:take|be dealt)|takes?|is dealt) (?:any amount of |at least (\d+) |more than (\d+) |(\d+) or more )?(consequential )?damage( while defending)?( exactly equal to his remaining hit points)?$/))) {
 		const min = m[3] || m[5] ? Number(m[3] ?? m[5]) : m[4] ? Number(m[4]) + 1 : 0
 		return of(m[1] === 'when' ? 'hurting' : 'hurt', m[2], { ...(min ? { min } : {}), ...(m[6] ? { how: 'cons' as const } : {}), ...(m[7] ? { guarding: true as const } : {}), ...(m[8] ? { lethal: true as const } : {}) })
