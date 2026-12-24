@@ -175,6 +175,8 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   Whole effects of a single card go in `known1()` in text.ts, after `Ability.text` is kept: rewriting `raw` would put the ⟪do …⟫ marks on screen.
   Obligations with only an Alter-Ego Action stay in front of you: their plain orders ("Search …", "Flip …") are a When Revealed, the rest is constant text.
   **Luke Cage**: `dealMe` = this card becomes your facedown encounter card (`damage()` ignores a card in `dealt`), `attacksAgain` = same target again, `ifBoostAbility`, `returnSelf`, `engageHost`, who `tired` = your exhausted characters.
+  **Jessica Jones**: a card named in text ("evidence counters on Alias Investigations") is found by name: cost `counter.on`, option step `counter.must`. `solve` / `frame` / `attachScheme` are hers. `payPlay` = a card effect lets you play a card
+  and pay for it (from the deck for `off` less, or from hand with a printed icon), choosing the paying cards one at a time. Toll `flip` = an extra cost to change form either way (the player's own flip only, not card effects).
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
 - `src/engine/decks.ts` — starter decks (hero kit + aspect + basic, 40 cards from owned packs),
   MarvelCDB import (`fromMarvelCdb`, public API `/api/public/decklist|deck/<id>`).

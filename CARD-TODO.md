@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**70 of 209 jobs done. 2586 of 4188 cards (62%) need nothing more.**
+**71 of 209 jobs done. 2599 of 4188 cards (62%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (51/71)
+## 2. Heroes (52/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -97,7 +97,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-angel** ~~Angel (Warren Worthington III)~~
 - [x] **H-elektra** ~~Elektra (Elektra Natchios)~~
 - [x] **H-luke_cage** ~~Luke Cage (Luke Cage)~~
-- [ ] **H-jessica_jones** Jessica Jones (Jessica Jones) · 18
+- [x] **H-jessica_jones** ~~Jessica Jones (Jessica Jones)~~
 - [ ] **H-iron_fist** Iron Fist (Danny Rand) · 16
 - [ ] **H-warlock** Adam Warlock (Adam Warlock) · 6
 - [ ] **H-nova** Nova (Sam Alexander) · 7

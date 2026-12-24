@@ -112,7 +112,7 @@ export type Rule =
 	| { k: 'onlyRes'; r: string }
 	| { k: 'makes'; r: string; per: string; max: number }
 	/** "As an additional cost to …" */
-	| { k: 'toll'; on: 'attack' | 'basicAttack' | 'toHero'; cost: Cost }
+	| { k: 'toll'; on: 'attack' | 'basicAttack' | 'toHero' | 'flip'; cost: Cost }
 	| { k: 'confuseToPlay'; unless: string }
 	/** an encounter card that finds nothing to attach to gains surge */
 	| { k: 'surgeIfLoose' }
@@ -278,6 +278,7 @@ const COUNTS = [
 	/^the highest thw value among characters in play$/,
 	/^the printed cost of the highest-cost card you control$/,
 	/^ironheart's version number$/,
+	/^the highest (?:sch or thw|atk) among characters in play$/,
 ]
 function readCount(text: string): string | null {
 	const t = low(text).replace(/\s+/g, ' ').replace(/^equal to /, '').replace(/\.$/, '').trim()
@@ -483,6 +484,7 @@ function readRule(s: string): Rule[] | null {
 		return per ? [{ k: 'makes', r: m[1][0], per, max: Number(m[3]) }] : null
 	}
 	// additional costs
+	if (/^as an additional cost to change forms, discard 1 card from your hand$/.test(t)) return [{ k: 'toll', on: 'flip', cost: DISCARD_1 }]
 	if (/^as an additional cost for this card to attack, you must discard 1 card from your hand$/.test(t)) return [{ k: 'toll', on: 'attack', cost: DISCARD_1 }]
 	if (/^as an additional cost for each hero to make a basic attack, that hero must spend 1 of any resource$/.test(t)) return [{ k: 'toll', on: 'basicAttack', cost: { k: 'res', n: 1 } }]
 	if (/^as an additional cost to change to hero form during your turn, you must spend 2 resources of the same type$/.test(t)) return [{ k: 'toll', on: 'toHero', cost: { k: 'res', n: 2, how: 'same' } }]
@@ -662,6 +664,10 @@ export function readConstant(sentence: string, c: CardData, known: (name: string
 	const px = (c.t === 'minion' || c.t === 'ally') && s.match(/^X is equal to (?:the number of )?(.+)$/)
 	const count = px && readCount(px[1])
 	if (count) return { ...out, mods: (['atk', 'thw', 'sch', 'def'] as const).filter((q) => c[q] === -1).map((stat) => ({ stat, n: 1, who: 'self', per: count })) }
+	// Purple Man borrows the best numbers on the table
+	const borrow = s.match(/^(?:\[star\] )?(?:.+'s|His) (SCH|ATK) is equal to (the highest (?:SCH or THW|ATK) among characters in play)\.?$/i)
+	const best = borrow && readCount(borrow[2])
+	if (borrow && best) return { ...out, mods: [{ stat: STATS[borrow[1].toUpperCase()], n: 1, who: 'self', per: best }] }
 	const whole = readRule(s)
 	if (whole) return { ...out, rules: whole }
 	// "… for each Defender character you control (to a maximum of 4) and can be spent for another player …"

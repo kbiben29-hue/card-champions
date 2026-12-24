@@ -92,7 +92,14 @@ export type Step =
 	/** did = you are in the form of this name */
 	| { k: 'ifForm'; name: string; steps: Step[] }
 	/** you can't change form until your next turn ends */
-	| { k: 'noFlip' }
+	| /** phase: only until this turn ends */ { k: 'noFlip'; phase?: true }
+	/** Jessica Jones: play a card, paying `off` less: an ally searched out of your deck, or a card in hand with this printed icon */
+	| { k: 'payPlay'; off?: number; icon?: 'e' | 'm' | 'p'; uid?: number }
+	/** remove counters from the named card to defeat the villain's stage / a non-Elite minion */
+	| { k: 'solve' }
+	| { k: 'frame'; on: string }
+	/** attach this card to a side scheme that isn't permanent */
+	| { k: 'attachScheme' }
 	/** divide this much damage / threat removal among enemies / schemes as you choose (uids: chosen so far) */
 	| { k: 'split'; of: 'dmg' | 'thwart' | 'heal'; n: number; uids?: number[] }
 	/** your hero's attacks have this keyword until the end of the round, while that card is in play (Claw Mastery) */
@@ -127,7 +134,7 @@ export type Step =
 	| { k: 'removeSelf' }
 	| { k: 'exhaustHeroCost' }
 	/** max: never more than this many on it (then "if you cannot" is true) */
-	| { k: 'counter'; n: Num; who?: Who; max?: number }
+	| { k: 'counter'; n: Num; who?: Who; max?: number; /** an option that needs the counter to be there */ must?: true }
 	| { k: 'encSearch'; what: string; then: 'reveal' | 'play' | 'engage' | 'hand'; discard: boolean; host?: Who }
 	| { k: 'fdBoost'; who: Who | 'thisEnemy'; n: number; discardSelf?: boolean }
 	| { k: 'pick'; who: Who }
@@ -188,7 +195,7 @@ export type Step =
 	| { k: 'revealTop' }
 	/** hero: "attacks your hero", so not in alter-ego form; mute: you can't play events during it */
 	| { k: 'enemyAttacks'; mute?: true; who: Who; plus?: number; scheme?: true; hero?: true }
-	| { k: 'thatCard'; then: 'reveal' | 'play' | 'engage' | 'engageFirst' | 'hand' }
+	| { k: 'thatCard'; then: 'reveal' | 'play' | 'engage' | 'engageFirst' | 'hand'; /** only a card of one of these types */ only?: string[] }
 	| { k: 'discardAfterAttack' }
 	| { k: 'lookTop'; n: number; rest?: 'bottom' }
 	| { k: 'manualLook'; n: number }
@@ -447,7 +454,7 @@ export interface Match {
 /** `hero`: the cost is paid by your identity, not by this card ("exhaust your hero") */
 export type Cost =
 	| { k: 'exhaust'; hero?: true }
-	| { k: 'counter'; n: number; hero?: true }
+	| { k: 'counter'; n: number; hero?: true; /** on the card of yours with this name */ on?: string }
 	/** r: exact types ("pp"); printed: no wilds; max: you choose how many; per: as many as there are … */
 	| { k: 'res'; n: number; r?: string; printed?: true; how?: 'same' | 'diff'; max?: number | 'X'; per?: string; /** X is never more than there are … */ cap?: string }
 	| { k: 'discardThis' }
@@ -2748,6 +2755,24 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	/** whole effects of single cards, as steps (the printed words stay in Ability.text) */
 	const known1 = (b: string) =>
 		b
+			// Jessica Jones: evidence on Alias Investigations, pheromones on the Suggestions
+			.replace(/You cannot change back to alter-ego form this phase\./, () => `${D({ k: 'noFlip', phase: true })}.`)
+			.replace(/you may remove evidence counters from here equal to the villain's remaining hit points to defeat the villain's current stage\./, () => `${D({ k: 'solve' })}.`)
+			.replace(/^(Deal 3 damage to an enemy)\. You may remove 1 evidence counter from Alias Investigations to deal 2 additional damage and for this attack to gain either overkill or piercing\./, (_w, hit: string) => {
+				const spend = (kw: 'overkill' | 'piercing') => ({ label: `Remove 1 evidence counter: 2 more damage and ${kw}`, steps: [{ k: 'counter', n: -1, who: 'named:alias investigations', must: true }, { k: 'powerPlus', n: 2 }, { k: 'attackGains', kw }] as Step[] })
+				return `${D({ k: 'choose', options: [spend('overkill'), spend('piercing'), { label: 'Keep the evidence', steps: [] }] })}. ${hit}.`
+			})
+			.replace(/Remove 4 threat from a scheme and place 2 evidence counters on Alias Investigations\./, 'Remove 4 threat from a scheme. Place 2 evidence counters on Alias Investigations.')
+			.replace(/[Pp]lace 2 evidence counters on Alias Investigations\./g, () => `${D({ k: 'counter', n: 2, who: 'named:alias investigations' })}.`)
+			.replace(/If that card is a minion or side scheme, reveal it\./, () => `${D({ k: 'thatCard', then: 'reveal', only: ['minion', 'side_scheme'] })}.`)
+			.replace(/Remove 2 evidence counters from Alias Investigations(?= and exhaust)/, () => `⟪cost ${JSON.stringify({ k: 'counter', n: 2, on: 'alias investigations' })}⟫`)
+			.replace(/search your deck for an ally and play it as if it were in your hand, reducing its resource cost by 2\.(?: <i>\(Shuffle\.\)<\/i>)?/, () => `${D({ k: 'payPlay', off: 2 })}.`)
+			.replace(/ and choose a non-\S*Elite\S* minion\. Remove X evidence counters from Alias Investigations[\s\S]*?discard that minion\./, () => ` → ${D({ k: 'frame', on: 'alias investigations' })}.`)
+			.replace(/If this card is in your play area, attach it to a non-permanent encounter side scheme\./, () => `${D({ k: 'attachScheme' })}.`)
+			.replace(/Choose:\s*• Remove an ally you control from the game → remove this card from the game\.\s*• Confuse your identity → discard this card\./, () => `${D({ k: 'choose', options: [{ label: 'Remove an ally you control from the game, and this card with it', steps: [{ k: 'cost', c: { k: 'cards', act: 'remove', from: 'play', mine: true, what: [{ kind: 'ally' }], n: 1, text: 'remove an ally you control from the game' } }, { k: 'removeSelf' }] }, { label: 'Confuse your identity and discard this card', steps: [{ k: 'status', s: 'conf', who: 'hero' }, { k: 'discardSelf' }] }] })}.`)
+			.replace(/Place 2 pheromone counters on each Suggestion obligation in play\./, () => ['energy', 'mental', 'physical'].map((r) => `${D({ k: 'counter', n: 2, who: `named:suggestion ([${r}])` })}.`).join(' '))
+			.replace(/place 2\s+(?:(?:<i>)?\(additional\)(?:<\/i>)?\s*)?pheromone counters on it\./, () => `${D({ k: 'counter', n: 2, who: 'that' })}.`)
+			.replace(/choose to either play a card that has a printed \[(energy|mental|physical)\] resource icon[\s\S]*?or add 2 threat to the main scheme\./, (_w, r: string) => `${D({ k: 'choose', options: [{ label: `Play a card with a printed ${r} icon`, steps: [{ k: 'payPlay', icon: r[0] as 'e' }] }, { label: 'Add 2 threat to the main scheme', steps: [{ k: 'threat', n: 2, on: 'main' }] }] })}.`)
 			// Elektra: "up to" is always taken in full
 			.replace(/^Deal up to (5) damage to an enemy\./, 'Deal $1 damage to an enemy.')
 			.replace(/^Remove up to (4) threat from a scheme\./, 'Remove $1 threat from a scheme.')

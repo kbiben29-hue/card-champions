@@ -522,6 +522,10 @@ function tally(g: Game, x: Inst, p: number, what: string, who = x.uid): number {
 	if (what.startsWith('[crisis]')) return (['acc', 'haz', 'cri', 'amp'] as const).reduce((a, k) => a + icons(g, x.area, k), 0)
 	if (what === "the main scheme's current stage number") return Number.parseInt(String(card(I(g, ar.main).code).stage)) || 1
 	if (what === 'the highest thw value among characters in play') return Math.max(0, ...ar.players.filter((q) => !g.players[q].out).flatMap((q) => charactersOf(g, q)).map((u) => stat(g, u, 'thw')))
+	if ((m = what.match(/^the highest (sch or thw|atk) among characters in play$/))) {
+		const all = [...enemies(g, x.area), ...ar.players.filter((q) => !g.players[q].out).flatMap((q) => charactersOf(g, q))].filter((u) => u !== x.uid)
+		return Math.max(0, ...all.map((u) => (m![1] === 'atk' ? stat(g, u, 'atk') : Math.max(stat(g, u, 'sch'), stat(g, u, 'thw')))))
+	}
 	if (!pl) return 0
 	if ((m = what.match(/^(.+) you control$/))) return m[1] === 'other ally' ? charactersOf(g, p).slice(1).filter((u) => u !== x.uid).length : controls(g, p, m[1])
 	if (/^facedown encounter cards? in front of you$/.test(what)) return Object.values(g.insts).filter((y) => y.zone === 'dealt' && y.ctrl === p).length
@@ -831,6 +835,8 @@ function tell(g: Game, on: Ev['on'], uid?: number, more: Partial<Ev> = {}): bool
 function entered(g: Game, uid: number) {
 	const x = I(g, uid)
 	if (x.owner < 0 && !x.ctr && !x.facedown) x.ctr = P(g, uid).starts ?? 0
+	// a revealed obligation gets its Uses counters too (the Suggestions)
+	if (face(x).t === 'obligation' && !x.ctr && !x.facedown) x.ctr = countersOn(face(x))
 	// Teamwork: if another minion with that trait is in play, the new one activates (FFG's 2024 wording: only the new one)
 	const team = x.zone === 'engaged' && !x.facedown && g.phase !== 'setup' ? P(g, uid).team : undefined
 	if (team && minions(g, x.area).some((m) => m.uid !== uid && hasAny(g, m.uid, [team]))) {
@@ -2667,6 +2673,8 @@ function isWhat(g: Game, uid: number, what: string): boolean {
 	const c = face(t)
 	const w = what.replace(/^encounter card$/, 'card').replace(/^(side scheme)$/, 'side scheme')
 	if (w === 'card') return true
+	// the three Suggestions are told apart by their titles, not a trait
+	if (w === 'suggestion obligation') return c.t === 'obligation' && c.n.startsWith('Suggestion')
 	if (w === 'player card') return t.owner >= 0 && !t.facedown
 	if (t.facedown) return /\bminion\b/.test(w) && !/ minion$/.test(w.replace(/^(non-elite|drone) /, ''))
 	if (w.startsWith('non-')) return !hasWord(c, w.slice(4).split(' ')[0]) && isWhat(g, uid, w.split(' ').slice(1).join(' '))
@@ -3443,14 +3451,14 @@ function canPay(g: Game, p: number, src: number, cost: Cost[], hand = g.players[
 	const taken: number[] = []
 	const each: { opts: number[]; n: number }[] = []
 	const x = I(g, src)
-	const on = (c: { hero?: true }) => (c.hero ? heroOf(g, p) : x)
+	const on = (c: { hero?: true; on?: string }) => (c.hero ? heroOf(g, p) : c.on ? (mine(g, p, c.on) ?? x) : x)
 	const res: ResCost[] = []
 	const suit = massOf(g, p)?.thr
 	for (const c of cost) {
 		if (c.k === 'exhaust') {
 			if (on(c).ex) return false
 			taken.push(on(c).uid)
-		} else if (c.k === 'counter' && on(c).ctr < c.n) return false
+		} else if (c.k === 'counter' && ((c.on && !mine(g, p, c.on)) || on(c).ctr < c.n)) return false
 		else if (c.k === 'drain' && !(c.suit ? suit : on(c)[c.of])) return false
 		else if (c.k === 'deck' && !g.players[p].deck.length) return false
 		else if (c.k === 'hurt' && heroOf(g, p).tough) return false
@@ -3484,6 +3492,29 @@ function canPay(g: Game, p: number, src: number, cost: Cost[], hand = g.players[
 	}
 	return cost.every((c) => c.k !== 'or' || c.options.some((o) => canPay(g, p, src, o.cost, hand)))
 }
+/** The card in play with this name that this player controls. */
+const mine = (g: Game, p: number, name: string) => Object.values(g.insts).find((x) => x.zone === 'play' && x.ctrl === p && face(x).n.toLowerCase() === name)
+/** Minions that can be discarded for the evidence on that card: 2 less than the hit points they have left. */
+const framed = (g: Game, p: number, on: string) => {
+	const have = mine(g, p, on)?.ctr
+	if (have === undefined) return []
+	return Object.values(g.insts)
+		.filter((x) => x.area === g.players[p].area && x.zone === 'engaged' && !x.facedown && !hasAny(g, x.uid, ['elite']) && evidenceFor(g, x.uid) <= have)
+		.map((x) => x.uid)
+}
+const evidenceFor = (g: Game, uid: number) => Math.max(0, stat(g, uid, 'hp') - I(g, uid).dmg - 2)
+const openSchemes = (g: Game, area: number) => sides(g, area).filter((x) => face(x).t === 'side_scheme' && !kw(g, x.uid, 'permanent')).map((x) => x.uid)
+/** Cards payPlay can play now: allies in the deck, or cards in hand with the printed icon. */
+function payable(g: Game, p: number, s: Extract<Step, { k: 'payPlay' }>): number[] {
+	const pl = g.players[p]
+	const price = (u: number) => Math.max(0, costOf(g, p, u) - (s.off ?? 0))
+	if (s.icon) return pl.hand.filter((u) => printedRes(g, u).includes(s.icon!) && !playProblem(g, p, u))
+	return pl.deck.filter((u) => {
+		const c = C(g, u)
+		const out = c.u && Object.values(g.insts).some((x) => x.ctrl === p && ['play', 'identity'].includes(x.zone) && face(x).n === c.n)
+		return c.t === 'ally' && !out && !rulesProblem(g, p, u) && !!autoPay(g, p, price(u), [u], u)
+	})
+}
 const canPayCost = (g: Game, p: number, uid: number, ab: Ability) => {
 	if (noTarget(g, p, uid, ab)) return false
 	const by = aid(g, p, ab)
@@ -3492,7 +3523,8 @@ const canPayCost = (g: Game, p: number, uid: number, ab: Ability) => {
 /** All it does is discard this card, and something forbids that (Powerful Enchantments). */
 const pinned = (g: Game, uid: number, ab: Ability) => ab.steps.length === 1 && ab.steps[0].k === 'discardSelf' && !!banned(g, 'discard', uid)
 /** All it does is hurt "an enemy with an upgrade attached", and there is none. */
-const noTarget = (g: Game, p: number, uid: number, ab: Ability) => ab.steps.length === 1 && ab.steps[0].k === 'dmg' && ab.steps[0].to === 'upgraded' && !targetsFor(g, 'upgraded', { area: g.players[p].area, player: p, src: uid, how: 'attack' }, true).length
+const noTarget = (g: Game, p: number, uid: number, ab: Ability) =>
+	ab.steps.some((s) => (s.k === 'frame' && !framed(g, p, s.on).length) || (s.k === 'attachScheme' && (I(g, uid).zone !== 'play' || I(g, uid).host !== undefined || !openSchemes(g, g.players[p].area).length))) || ab.steps.length === 1 && ab.steps[0].k === 'dmg' && ab.steps[0].to === 'upgraded' && !targetsFor(g, 'upgraded', { area: g.players[p].area, player: p, src: uid, how: 'attack' }, true).length
 /** A ready card that makes a resource for just this ability (Ruby Quartz Visor for Optic Blast). */
 function aid(g: Game, p: number, ab: Ability): { x: Inst; r: string; gains: Step[] } | undefined {
 	if (!ab.name) return undefined
@@ -3532,7 +3564,7 @@ function payNow(g: Game, p: number, uid: number, c: Cost, pay: number[] = []): b
 	const x = I(g, uid)
 	if (c.k === 'exhaust') (c.hero ? heroOf(g, p) : x).ex = true
 	else if (c.k === 'counter') {
-		bump(g, c.hero ? heroOf(g, p).uid : uid, -c.n)
+		bump(g, c.hero ? heroOf(g, p).uid : c.on ? mine(g, p, c.on)!.uid : uid, -c.n)
 		x.used = [...(x.used ?? []), -1]
 	} else if (c.k === 'res' && !c.max) payRes(g, p, c, resN(g, p, c, uid), pay)
 	else if (c.k === 'discardThis') discard(g, uid)
@@ -4346,9 +4378,13 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				if (q?.k === 'search' && q.zone === 'discard') return g.players[p].discard.some((u) => cardFilter(q.what)(C(g, u)))
 				if (q?.k === 'ready' && q.who.startsWith('named:')) return !!fixedTargets(g, q.who, ctx)?.some((u) => I(g, u).ex)
 				if (q?.k === 'dmg' && q.to.startsWith('one:')) return targetsFor(g, q.to, ctx, attackTag).length > 0
+				if (q?.k === 'counter' && q.must) return !!fixedTargets(g, q.who!, ctx)?.some((u) => I(g, u).ctr >= 1)
+				if (q?.k === 'payPlay') return payable(g, p, q).length > 0
 				return !(q?.k === 'attachSelf' && q.who.startsWith('named:') && !fixedTargets(g, q.who, ctx)?.length)
 			})
 			const can = real.length ? real : able.length ? able : s.options
+			// no evidence to spend: nothing to ask
+			if (can.length === 1 && !can[0].steps.length && s.options.some((o) => o.steps[0]?.k === 'counter' && o.steps[0].must)) return next()
 			if (j.pick === undefined || !can[j.pick]) {
 				ask(g, { who: p, kind: 'choose', options: can.map((o) => o.label), text: `${srcName}: choose one.`, card: src })
 				return false
@@ -5533,7 +5569,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'thatCard': {
 			// "discard cards until a Magnetic card is discarded. Reveal that card"
 			const u = ctx.that
-			if (s.then !== 'reveal' || u === undefined || g.insts[u]?.zone !== 'encDiscard') return next()
+			if (s.then !== 'reveal' || u === undefined || g.insts[u]?.zone !== 'encDiscard' || (s.only && !s.only.includes(face(I(g, u)).t))) return next()
 			moveTo(g, u, 'dealt')
 			I(g, u).ctrl = p
 			j.i++
@@ -5782,6 +5818,86 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			}
 			return next()
 		}
+		case 'payPlay': {
+			const pl = g.players[p]
+			// a card is chosen, then the cards that pay for it, one at a time
+			if (s.uid === undefined) {
+				const opts = payable(g, p, s)
+				if (!opts.length) {
+					log(g, `${srcName}: no card to play.`, p)
+					if (!s.icon) pl.deck = shuffle(g, pl.deck)
+					return next()
+				}
+				if (j.pick === undefined || !opts.includes(j.pick)) {
+					ask(g, { who: p, kind: 'searchPick', options: opts, text: `${srcName}: choose a card to play${s.off ? ` for ${s.off} less` : ''}.`, card: src })
+					return false
+				}
+				const u = j.pick
+				// it doesn't pay for itself
+				moveTo(g, u, 'removed')
+				if (!s.icon) pl.deck = shuffle(g, pl.deck)
+				j.steps = [...j.steps.slice(0, j.i), { ...s, uid: u }, ...j.steps.slice(j.i + 1)]
+				j.pick = undefined
+				j.picks = []
+				return false
+			}
+			const u = s.uid
+			const price = Math.max(0, costOf(g, p, u) - (s.off ?? 0))
+			const paying = j.picks ?? []
+			if (j.pick !== undefined && pl.hand.includes(j.pick) && !paying.includes(j.pick)) paying.push(j.pick)
+			j.picks = paying
+			j.pick = undefined
+			if (spend(g, p, price, paying, u)) {
+				j.i++
+				j.picks = undefined
+				log(g, `${pl.name} plays ${C(g, u).n}.`, p)
+				lay(g, p, u, undefined, srcName)
+				return false
+			}
+			const left = pl.hand.filter((v) => !paying.includes(v) && resourcesOf(g, v, u).length > 0)
+			ask(g, { who: p, kind: 'searchPick', options: left, text: `${C(g, u).n} costs ${price}: choose a card to pay with${paying.length ? ` (${paying.length} chosen)` : ''}.`, card: u })
+			return false
+		}
+		case 'solve': {
+			const x = g.insts[src]
+			const v = g.insts[g.areas[area].villain]
+			const need = v ? Math.max(0, stat(g, v.uid, 'hp') - v.dmg) : 0
+			if (!x || !v || !need || x.ctr < need || banned(g, 'defeat', v.uid)) return next()
+			if (j.pick === undefined) {
+				ask(g, { who: p, kind: 'choose', options: [`Remove ${need} evidence counters: defeat ${face(v).n}'s stage`, 'Keep the evidence'], text: `${srcName}: the case is solved.`, card: v.uid })
+				return false
+			}
+			if (j.pick === 0) {
+				bump(g, src, -need)
+				v.dmg += need
+				log(g, `${srcName}: the evidence defeats ${face(v).n}.`, p)
+			}
+			return next()
+		}
+		case 'frame': {
+			const opts = framed(g, p, s.on)
+			if (!opts.length) return next()
+			if (j.pick === undefined || !opts.includes(j.pick)) {
+				ask(g, { who: p, kind: 'target', options: opts, why: 'frame', text: `${srcName}: choose a minion to discard.`, card: src })
+				return false
+			}
+			bump(g, mine(g, p, s.on)!.uid, -evidenceFor(g, j.pick))
+			log(g, `${nameOf(g, j.pick)} is discarded.`, p)
+			discard(g, j.pick)
+			return next()
+		}
+		case 'attachScheme': {
+			const x = g.insts[src]
+			const opts = x && x.zone === 'play' && x.host === undefined ? openSchemes(g, area) : []
+			if (!opts.length) return next()
+			if (j.pick === undefined && opts.length > 1) {
+				ask(g, { who: p, kind: 'target', options: opts, why: 'scheme', text: `${srcName}: choose a side scheme.`, card: src })
+				return false
+			}
+			x.host = opts.includes(j.pick!) ? j.pick! : opts[0]
+			tell(g, 'attachedTo', src, { host: x.host })
+			return next()
+		}
 		case 'exhaustHeroCost': {
 			heroOf(g, p).ex = true
 			return next()
@@ -5845,7 +5961,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'noFlip':
 			// (the turn going on isn't the next one)
-			g.players[p].stuck = g.phase === 'player' && g.active === p && !g.players[p].done ? 2 : 1
+			g.players[p].stuck = !s.phase && g.phase === 'player' && g.active === p && !g.players[p].done ? 2 : 1
 			return next()
 		case 'aimAt':
 			ctx.that = s.uid
@@ -6863,6 +6979,7 @@ function tolls(g: Game, p: number, on: Extract<Rule, { k: 'toll' }>['on'], uid: 
 }
 const basicTolls = (g: Game, p: number, uid: number, mode: 'attack' | 'thwart') => (mode === 'attack' && !I(g, uid).stun ? [...tolls(g, p, 'attack', uid), ...tolls(g, p, 'basicAttack', uid)] : [])
 const canToll = (g: Game, p: number, ts: { src: number; cost: Cost }[]) => !ts.length || canPay(g, p, ts[0].src, ts.map((t) => t.cost))
+const flipTolls = (g: Game, p: number) => [...(g.players[p].form === 'alter' ? tolls(g, p, 'toHero', g.players[p].ident) : []), ...tolls(g, p, 'flip', g.players[p].ident)]
 /** charge them before whatever is on the stack goes on */
 function payTolls(g: Game, p: number, ts: { src: number; cost: Cost }[]) {
 	for (const t of ts) g.jobs.push({ k: 'steps', cost: true, steps: charge([t.cost]), ctx: { area: g.players[p].area, player: p, src: t.src }, i: 0 })
@@ -7034,7 +7151,7 @@ export function apply(g0: Game, it: Intent): Game {
 			if (pl.flippedThisRound) throw new Error('you already changed form this round')
 			if (it.to !== undefined && !otherForms(g, p).includes(it.to)) throw new Error('not one of your other forms')
 			if (cannotFlip(g, p, it.to)) throw new Error(`you can't change form (${cannotFlip(g, p, it.to)})`)
-			const extra = pl.form === 'alter' ? tolls(g, p, 'toHero', pl.ident) : []
+			const extra = flipTolls(g, p)
 			if (!canToll(g, p, extra)) throw new Error("you can't pay the additional cost")
 			flip(g, p, false, it.to)
 			payTolls(g, p, extra)
@@ -7292,7 +7409,7 @@ export function actionsFor(g: Game, p: number, uid: number): { label: string; in
 			out.push({ label: `Thwart (${stat(g, uid, 'thw')})`, intent: { t: 'basic', player: p, power: 'thwart' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : cannotBasic(g, uid, 'thwart') ? `can't (${cannotBasic(g, uid, 'thwart')})` : undefined })
 		} else out.push({ label: `Recover (${stat(g, uid, 'rec')})`, intent: { t: 'basic', player: p, power: 'recover' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : banned(g, 'recover', uid) ? "can't" : undefined })
 		const forms = otherForms(g, p)
-		for (const to of forms) out.push({ label: `Flip to ${formName(g, p, to).replace(/^.+ \((Giant|Tiny)\)$/, '$1')}`, intent: { t: 'flip', player: p, ...(forms.length > 1 ? { to } : {}) }, why: !my ? 'not your turn' : pl.flippedThisRound ? 'already flipped this round' : cannotFlip(g, p, to) ? `can't (${cannotFlip(g, p, to)})` : pl.form === 'alter' && !canToll(g, p, tolls(g, p, 'toHero', uid)) ? "can't pay the additional cost" : undefined })
+		for (const to of forms) out.push({ label: `Flip to ${formName(g, p, to).replace(/^.+ \((Giant|Tiny)\)$/, '$1')}`, intent: { t: 'flip', player: p, ...(forms.length > 1 ? { to } : {}) }, why: !my ? 'not your turn' : pl.flippedThisRound ? 'already flipped this round' : cannotFlip(g, p, to) ? `can't (${cannotFlip(g, p, to)})` : !canToll(g, p, flipTolls(g, p)) ? "can't pay the additional cost" : undefined })
 	}
 	if (x.zone === 'play' && x.ctrl === p && face(x).t === 'ally') {
 		out.push({ label: `Attack (${stat(g, uid, 'atk')})${face(x).ac ? ` · takes ${face(x).ac}` : ''}`, intent: { t: 'ally', player: p, uid, power: 'attack' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : cannotBasic(g, uid, 'attack') ? `can't (${cannotBasic(g, uid, 'attack')})` : !canToll(g, p, basicTolls(g, p, uid, 'attack')) ? "can't pay the additional cost" : undefined })

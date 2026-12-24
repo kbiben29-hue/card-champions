@@ -5474,3 +5474,130 @@ test('Luke Cage: a basic attack on Sidewinder misses once he has slipped away', 
 	assert.equal(x.insts[m].zone, 'dealt')
 	assert.equal(x.insts[m].dmg, 0)
 })
+
+const jessica = (form: 'hero' | 'alter' = 'alter') => {
+	let g = ready(game('rhino', ['jessica_jones']))
+	if (form === 'hero') g = settle(apply(g, { t: 'flip', player: 0 }))
+	for (const u of g.areas[0].encDeck) g.insts[u].code = '01186'
+	const file = Object.values(g.insts).find((x) => x.code === '61002' && x.zone === 'play')!.uid
+	return { g, file, me: g.players[0].ident }
+}
+const pick = (g: Game, word: RegExp) => answer(g, (g.queue[0] as { options: string[] }).options.findIndex((o) => word.test(o)))
+
+test('Jessica Jones: enough evidence defeats the villain stage', () => {
+	const { g, file } = jessica()
+	const v = g.areas[0].villain
+	const left = stat(g, v, 'hp')
+	g.insts[file].ctr = left
+	let x = resolveSteps(g, parse(card('61002')).abilities[0].steps.slice(1), { area: 0, player: 0, src: file })
+	x = settle(pick(x, /Remove/))
+	assert.equal(x.areas[0].vStage, 1)
+	assert.equal(x.insts[file].ctr, 0)
+})
+
+test('Jessica Jones: Big Mistake spends evidence for 2 more damage, only when there is some', () => {
+	for (const ctr of [1, 0]) {
+		const { g, file } = jessica('hero')
+		g.insts[file].ctr = ctr
+		const c = put(g, '61004', 'hand')
+		const res = put(g, '01088', 'hand')
+		let x = play(g, c, [res])
+		if (ctr) x = pick(x, /overkill/)
+		x = settle(x)
+		assert.equal(x.insts[x.areas[0].villain].dmg, ctr ? 5 : 3)
+		assert.equal(x.insts[file].ctr, 0)
+	}
+})
+
+test('Jessica Jones: the camcorder pays evidence to discard a minion', () => {
+	const { g, file } = jessica()
+	const cam = put(g, '61009', 'play')
+	assert.ok(whyNot(g, cam, /./))
+	const m = put(g, '62029', 'engaged', -1)
+	const need = stat(g, m, 'hp') - 2
+	g.insts[file].ctr = need
+	let x = useIt(g, cam)
+	x = settle(answer(x, m))
+	assert.equal(x.insts[m].zone, 'encDiscard')
+	assert.equal(x.insts[file].ctr, 0)
+})
+
+test('Jessica Jones: Calling in Favors plays an ally from the deck for 2 less', () => {
+	const { g, file } = jessica()
+	const s = put(g, '61008', 'play')
+	g.insts[file].ctr = 2
+	const ally = put(g, '61003', 'hand')
+	g.players[0].hand = g.players[0].hand.filter((u) => u !== ally)
+	g.insts[ally].zone = 'deck'
+	g.players[0].deck.push(ally)
+	g.players[0].hand = []
+	const res = put(g, '01088', 'hand')
+	let x = useIt(g, s)
+	if (x.queue[0]?.kind === 'searchPick' && (x.queue[0] as { options: number[] }).options.includes(ally)) x = answer(x, ally)
+	x = settle(answer(x, res))
+	assert.equal(x.insts[ally].zone, 'play')
+	assert.equal(x.insts[res].zone, 'discard')
+	assert.equal(x.insts[file].ctr, 0)
+})
+
+test('Jessica Jones: Stakeout sits on a side scheme and takes 2 more threat', () => {
+	const { g, file } = jessica('hero')
+	const side = put(g, '01107', 'side', -1)
+	g.insts[side].thr = stat(g, g.players[0].ident, 'thw') + 2
+	const s = put(g, '61014', 'play')
+	const x = settle(useIt(g, s))
+	assert.equal(x.insts[s].host, side)
+	const y = settle(apply(x, { t: 'basic', player: 0, power: 'thwart', target: side }))
+	assert.equal(y.insts[side].zone === 'side', false)
+	assert.equal(y.insts[file].ctr, 3) // and 1 for using a basic power
+})
+
+test('Jessica Jones: Work-Life Balance charges a card to change form', () => {
+	const { g } = jessica()
+	const w = put(g, '61030', 'play')
+	const n = g.players[0].hand.length
+	const x = settle(apply(g, { t: 'flip', player: 0 }))
+	assert.equal(x.players[0].hand.length, n - 1)
+})
+
+test('Jessica Jones: Purple Man borrows the best numbers, Indomitable Will winds up a Suggestion', () => {
+	const { g, me } = jessica('hero')
+	const m = put(g, '61031', 'engaged', -1)
+	assert.equal(stat(g, m, 'atk'), Math.max(stat(g, me, 'atk'), stat(g, g.areas[0].villain, 'atk')))
+	assert.equal(stat(g, m, 'sch'), Math.max(stat(g, me, 'thw'), stat(g, g.areas[0].villain, 'sch')))
+	const o = put(g, '61033a', 'play')
+	g.insts[o].ctr = 3
+	const x = settle(resolveSteps(g, parse(card('61032')).abilities[0].steps, { area: 0, player: 0, src: m }))
+	assert.equal(x.insts[o].ctr, 5)
+	const side = put(x, '61032', 'side', -1)
+	const enc = x.areas[0].encDeck[0]
+	x.insts[enc].code = '61033b'
+	x.areas[0].encDeck.shift()
+	x.areas[0].encDiscard.push(enc)
+	x.insts[enc].zone = 'encDiscard'
+	const y = settle(resolveSteps(x, [{ k: 'thatCard', then: 'reveal' }], { area: 0, player: 0, src: side, that: enc }))
+	assert.ok(side)
+	assert.equal(y.insts[enc].zone, 'play')
+	assert.equal(y.insts[enc].ctr, 5)
+})
+
+test('Jessica Jones: Suggestion lets you play the printed icon or feeds the scheme', () => {
+	const { g } = jessica()
+	const o = put(g, '61033a', 'play')
+	g.insts[o].ctr = 3
+	g.players[0].hand = []
+	const thr = g.insts[g.areas[0].main].thr
+	const x = settle(useIt(g, o))
+	assert.equal(x.insts[g.areas[0].main].thr, thr + 2)
+	assert.equal(x.insts[o].ctr, 2)
+})
+
+test('Jessica Jones: Snooping Around reveals a discarded minion', () => {
+	const { g, file } = jessica()
+	const top = g.areas[0].encDeck[0]
+	g.insts[top].code = '62029'
+	g.insts[g.areas[0].main].thr = 4
+	const x = settle(resolveSteps(g, parse(card('61006')).abilities[0].steps, { area: 0, player: 0, src: g.players[0].ident }))
+	assert.equal(x.insts[top].zone, 'engaged')
+	assert.equal(x.insts[file].ctr, 2)
+})
