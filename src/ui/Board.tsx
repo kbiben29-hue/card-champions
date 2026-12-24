@@ -488,8 +488,15 @@ export function Board({
 
 	// Doctor Strange: the top card of the Invocation deck lies faceup; tap it to use it (Storm: her Weather deck)
 	const spellTop = topSpell(g, me)
-	const spell = pl.special && spellTop !== undefined && (
-		<Pile label={pl.special.name} n={pl.special.deck.length} code={g.insts[spellTop].code} onTap={() => tapCard(spellTop)} />
+	// Elektra: her Ninja deck stays facedown, with the boost cards waiting for her next basic power beside it
+	const heldBoosts = Object.values(g.insts).filter((x) => x.waiting && x.host === pl.ident).length
+	const spell = pl.special?.hidden ? (
+		<>
+			<Pile label={`${pl.special.name} (${pl.special.deck.length})`} n={pl.special.deck.length} back mine />
+			{heldBoosts > 0 && <Pile label="Boost cards" n={heldBoosts} back />}
+		</>
+	) : (
+		pl.special && spellTop !== undefined && <Pile label={pl.special.name} n={pl.special.deck.length} code={g.insts[spellTop].code} onTap={() => tapCard(spellTop)} />
 	)
 	const tile = (x: Inst, opts: { size?: 'v' | 'm' | 's' | 'land' | 'land-s'; mine?: boolean; showHp?: boolean; label?: boolean } = {}) => (
 		<Tile key={x.uid} g={g} x={x} size={opts.size ?? 'm'} label={opts.label} glow={glow.has(x.uid)} selected={sel === x.uid} marked={marked.includes(x.uid)} {...dragProps(x.uid, !!opts.mine)} />

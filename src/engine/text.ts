@@ -305,6 +305,13 @@ export type Step =
 	| { k: 'weather' }
 	/** Daredevil's Sense deck: choose one and play it for free / put any number into play / move any number in play */
 	| { k: 'sense'; do: 'play' | 'lay' | 'move'; may?: true }
+	/** Elektra: cards of her Ninja deck go into the encounter deck (per: one for each card of that name you control), or she is given a facedown boost card (self: this card) */
+	| { k: 'ninja'; do: 'shuffle' | 'hold' | 'holdSelf'; per?: string }
+	/** Elektra's Daredevil: a card from the encounter discard pile goes on top of the encounter deck */
+	| { k: 'encTop' }
+	/** Stealth Mastery: the attack going on, yours or the enemy's, deals n more damage */
+	| { k: 'swing'; n: number }
+	| { k: 'selfTop' }
 	/** "Play the top card of the … deck as if it were in your hand": asIfInHand() in engine.ts offers the card itself */
 	| { k: 'playTop' }
 	/** "Reduce the cost of the next ally you play this phase by 2" (any: whoever plays it) */
@@ -1052,6 +1059,11 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const w = whoOf(m[2], names)
 		if (w) return [{ k: 'clearStatus', who: w, s: !m[1] || /or/i.test(m[1]) ? undefined : (m[1].toLowerCase().startsWith('conf') ? 'conf' : (m[1].toLowerCase() as 'stun')) }]
 	}
+	if (/^shuffle the top card of the ninja deck into the encounter deck$/i.test(s)) return [{ k: 'ninja', do: 'shuffle' }]
+	if ((m = s.match(/^for each (.+?) you control, shuffle the top card of the ninja deck into the encounter deck$/i))) return [{ k: 'ninja', do: 'shuffle', per: m[1] }]
+	if (/^give this card to elektra as a facedown boost card$/i.test(s)) return [{ k: 'ninja', do: 'holdSelf' }]
+	if (/^give elektra (?:1|a) facedown boost card$/i.test(s)) return [{ k: 'ninja', do: 'hold' }]
+	if (/^place a card from the encounter discard pile on top of the encounter deck$/i.test(s)) return [{ k: 'encTop' }]
 	// facedown boost cards wait for that enemy's next activation
 	if ((m = s.match(/^give (.+?) (\d+|a|an|one) facedown boost cards?$/i))) {
 		const t = m[1].toLowerCase()
@@ -1657,7 +1669,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 		// "Deal 7 damage to an enemy. If this attack defeats that enemy, …": the attack knows
 		if (last?.k === 'dmg' && (m2 = p.match(/^if this attack defeats that enemy, ([\s\S]+)$/i))) {
 			const st = sentence(m2[1], names, villainNames)
-			if (st?.length && st.every((x) => ['status', 'heal', 'counter', 'ready', 'draw'].includes(x.k)) && !JSON.stringify(st).includes('"that"')) {
+			if (st?.length && st.every((x) => ['status', 'heal', 'counter', 'ready', 'draw', 'ninja'].includes(x.k)) && !JSON.stringify(st).includes('"that"')) {
 				out.push({ k: 'powerEnd', if: 'killed', steps: st })
 				continue
 			}
@@ -2715,6 +2727,12 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	/** whole effects of single cards, as steps (the printed words stay in Ability.text) */
 	const known1 = (b: string) =>
 		b
+			// Elektra: "up to" is always taken in full
+			.replace(/^Deal up to (5) damage to an enemy\./, 'Deal $1 damage to an enemy.')
+			.replace(/^Remove up to (4) threat from a scheme\./, 'Remove $1 threat from a scheme.')
+			.replace(/^Ready Elektra and give her 1 facedown boost card\./, () => `${D({ k: 'ready', who: 'hero' })}. ${D({ k: 'ninja', do: 'hold' })}.`)
+			.replace(/choose to either increase or reduce the damage that attack deals by 3\./, () => `${D({ k: 'choose', options: [{ label: 'That attack deals 3 more damage', steps: [{ k: 'swing', n: 3 }] }, { label: 'That attack deals 3 less damage', steps: [{ k: 'swing', n: -3 }] }] })}.`)
+			.replace(/Put Stealth Mastery on top of your deck\./, () => `${D({ k: 'selfTop' })}.`)
 			// Jubilee: the more kinds of resource paid, the more enemies
 			.replace(/Choose X enemies, where X is the number of different resource types .*?used to pay for this event\. Stun and confuse each chosen enemy\./, () => `${D({ k: 'pickMany', who: 'enemy', max: 'types' })}. ${D({ k: 'status', s: 'stun', who: 'picks' })}. ${D({ k: 'status', s: 'conf', who: 'picks' })}.`)
 			.replace(/For each different resource type .*?used to pay for this card, choose an enemy and deal (\d+) damage to it\./, (_w, n) => `${D({ k: 'perType', steps: [{ k: 'dmg', n: Number(n), to: 'enemy' }] })}.`)
@@ -2844,6 +2862,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	for (const l of strip(raw)
 		.split('\n')
 		.map((l) => l.trim())
+		// Stealth Mastery: one trigger for your attacks, another for attacks on you
+		.flatMap((l) => (/^(<b>)?Forced Interrupt(<\/b>)?: When you attack or are attacked, /i.test(l) ? ['When you attack', 'When an enemy attacks you'].map((w) => l.replace(/When you attack or are attacked/i, w)) : [l]))
 		.filter(Boolean)) {
 		// bullet options belong to the line that says "Choose:"
 		if ((/^(•|-\s?[A-Z])/.test(l) || /^\[(physical|energy|mental|wild)\]\s*[-–—]/i.test(l)) && lines.length) lines[lines.length - 1] += '\n' + l
@@ -3078,6 +3098,10 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			if (/^hero form only/i.test(line)) out.formOnly = 'hero'
 			if (!rest) continue
 			line = rest
+		}
+		if (/^prerequisite \(hero form\)\.?$/i.test(line)) {
+			out.formOnly = 'hero'
+			continue
 		}
 		if (/^hero form only/i.test(line)) {
 			out.formOnly = 'hero'

@@ -5288,3 +5288,90 @@ test('Angel: Aerial Agility blanks the boost cards, or gives Archangel tough and
 		else assert.deepEqual([a.insts[me].dmg, a.insts[v].dmg], [0, 2]) // retaliate 1, and 1 from his Archangel response
 	}
 })
+
+// ───────── Elektra ─────────
+/** Elektra in hero form, with these cards on top of the encounter deck */
+function ninja(top: string[] = [], hand: string[] = [], play: string[] = []) {
+	const f = fight('elektra', hand, play)
+	for (const code of [...top].reverse()) {
+		const u = put(f.g, code, 'play')
+		Object.assign(f.g.insts[u], { zone: 'encDeck', owner: -1, ctrl: -1 })
+		f.g.areas[0].encDeck.unshift(u)
+	}
+	return f
+}
+const waitingOn = (g: Game) => Object.values(g.insts).filter((x) => x.waiting).length
+
+test('Elektra: a Ninja deck, and a boost card for each basic power', () => {
+	const { g, v } = ninja(['01188'])
+	const sp = g.players[0].special!
+	// (changing to hero form on the way here may already have sent one to the encounter deck)
+	assert.ok(sp.deck.length >= 5)
+	assert.ok(sp.deck.every((u) => g.insts[u].owner === -1))
+	const atk = stat(g, g.players[0].ident, 'atk')
+	const top = g.areas[0].encDeck[0]
+	const hit = settle(apply(g, { t: 'basic', player: 0, power: 'attack', target: v }))
+	assert.equal(hit.insts[v].dmg - g.insts[v].dmg, atk + (g.insts[top].code === '01188' ? (CARDS.find((c) => c.c === '01188')!.boost ?? 0) : 0) + 1)
+	assert.equal(hit.insts[top].zone, 'encDiscard')
+})
+
+test('Elektra: Ninja cards work when she uses a basic power, and otherwise wait facedown', () => {
+	const { g, v } = ninja()
+	const sp = g.players[0].special!
+	const u = sp.deck.find((x) => g.insts[x].code === '63003')!
+	sp.deck = sp.deck.filter((x) => x !== u)
+	Object.assign(g.insts[u], { zone: 'encDeck' })
+	g.areas[0].encDeck.unshift(u)
+	const n = sp.deck.length
+	const atk = stat(g, g.players[0].ident, 'atk')
+	const hit = settle(apply(g, { t: 'basic', player: 0, power: 'attack', target: v }))
+	assert.equal(hit.insts[v].dmg - g.insts[v].dmg, atk + 3)
+	assert.equal(hit.players[0].special!.deck.length, n + 1)
+
+	const held = settle(resolveSteps(g, [{ k: 'ninja', do: 'hold' }], { area: 0, player: 0, src: g.players[0].ident }))
+	assert.equal(waitingOn(held), 1)
+	// a saved game keeps the waiting card
+	assert.equal(waitingOn(JSON.parse(JSON.stringify(held))), 1)
+})
+
+test('Elektra: Ninja Training, Sai Strike and Stealth Mastery', () => {
+	const { g } = ninja()
+	const before = g.areas[0].encDeck.length
+	const had = g.players[0].special!.deck.length
+	const shuffled = settle(resolveSteps(g, [{ k: 'ninja', do: 'shuffle' }], { area: 0, player: 0, src: g.players[0].ident }))
+	assert.equal(shuffled.areas[0].encDeck.length, before + 1)
+	assert.equal(shuffled.players[0].special!.deck.length, had - 1)
+	for (const attacking of [true, false]) {
+		const f = ninja([], [], ['63014'])
+		const u = f.ids[0]
+		let x = attacking ? apply(f.g, { t: 'basic', player: 0, power: 'attack', target: f.v }) : strike(f.g)
+		let asked = false
+		for (let n = 0; x.queue.length && n < 40; n++) {
+			const q = x.queue[0]
+			const less = q.kind === 'choose' ? (q as unknown as { options: string[] }).options.findIndex((o) => /3 less/.test(o)) : -1
+			if (less >= 0) asked = true
+			x = less >= 0 ? apply(x, { t: 'answer', player: 0, value: less }) : apply(x, { t: 'answer', player: q.who, value: q.kind === 'defend' || q.kind === 'window' ? null : (autoIntent(x) as { value: number }).value })
+		}
+		assert.ok(asked, attacking ? 'asked when you attack' : 'asked when attacked')
+		assert.equal(x.players[0].deck[0], u)
+	}
+})
+
+test("Elektra: a Ninja card as the villain's boost adds to her DEF if she defends, and otherwise waits for her", () => {
+	for (const defend of [true, false]) {
+		const { g, me } = ninja()
+		const sp = g.players[0].special!
+		const u = sp.deck.find((x) => g.insts[x].code === '63003')!
+		sp.deck = sp.deck.filter((x) => x !== u)
+		Object.assign(g.insts[u], { zone: 'encDeck' })
+		g.areas[0].encDeck.unshift(u)
+		const n = sp.deck.length
+		let x = strike(g)
+		for (let k = 0; x.queue.length && k < 20; k++) {
+			const q = x.queue[0]
+			x = apply(x, { t: 'answer', player: q.who, value: q.kind === 'defend' ? (defend ? me : null) : q.kind === 'window' ? null : (autoIntent(x) as { value: number }).value })
+		}
+		assert.equal(x.players[0].special!.deck.length, defend ? n + 1 : n)
+		assert.equal(waitingOn(x), defend ? 0 : 1)
+	}
+})

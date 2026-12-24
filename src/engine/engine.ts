@@ -229,7 +229,7 @@ export function countOf(g: Game, area: number, p: number, what: string, src = -1
 }
 
 /** The player whose Invocation deck is meant: this one, or whoever has one at this table. */
-const mage = (g: Game, area: number, p: number) => [g.players[p], ...g.areas[area].players.map((q) => g.players[q])].find((q) => q?.special && !q.special.open && !q.special.bottom)
+const mage = (g: Game, area: number, p: number) => [g.players[p], ...g.areas[area].players.map((q) => g.players[q])].find((q) => q?.special && !q.special.open && !q.special.bottom && !q.special.hidden)
 export const topSpell = (g: Game, p: number) => g.players[p]?.special?.deck[0]
 
 function make(g: Game, code: string, owner: number, area: number, zone: Zone): number {
@@ -966,6 +966,57 @@ export function discard(g: Game, uid: number, sure = false) {
 	if (gone) announce(g, gone)
 }
 
+// ───────── Elektra: her Ninja deck and the facedown boost cards she is given ─────────
+const NINJA = 'elektra_ninja_deck'
+const ninjaPlayer = (g: Game) => g.players.findIndex((q) => q.special?.set === NINJA)
+function holdBoost(g: Game, p: number, uid: number) {
+	const i = I(g, uid)
+	for (const a of g.areas) {
+		a.encDeck = a.encDeck.filter((u) => u !== uid)
+		a.encDiscard = a.encDiscard.filter((u) => u !== uid)
+	}
+	Object.assign(i, { zone: 'removed', host: g.players[p].ident, waiting: true, area: g.players[p].area })
+	log(g, `${g.players[p].name} is given a facedown boost card.`, p)
+}
+/** A Ninja boost card while she uses a basic power: what it does, and back into the Ninja deck. Returns what it adds to the power. */
+function ninjaBoost(g: Game, p: number, uid: number): number {
+	const sp = g.players[p].special!
+	const name = C(g, uid).n
+	let more = 0
+	if (name === 'Ninja Stars') draw(g, p, 2)
+	else if (name === 'Ninja Strike') more = 3
+	else if (name === 'Ninja Vanish') setStatus(g, g.players[p].ident, 'tough')
+	for (const a of g.areas) {
+		a.encDeck = a.encDeck.filter((u) => u !== uid)
+		a.encDiscard = a.encDiscard.filter((u) => u !== uid)
+	}
+	Object.assign(I(g, uid), { zone: 'spDeck', host: undefined, waiting: undefined })
+	sp.deck = shuffle(g, [...sp.deck, uid])
+	log(g, `${name}${more ? ': +3 to this power' : ''}. It goes back into the Ninja deck.`, p)
+	return more
+}
+/** Villainous on your hero: a boost card for this basic power, plus those waiting. Killer Instinct is always used, except on her own Ninja cards. */
+function heroBoost(g: Game, p: number): number {
+	const h = heroOf(g, p)
+	if (g.players[p].form !== 'hero' || !kw(g, h.uid, 'villainous')) return 0
+	const area = g.players[p].area
+	const cards = Object.values(g.insts).filter((i) => i.waiting && i.host === h.uid).map((i) => i.uid)
+	const fresh = drawEncounter(g, area)
+	if (fresh !== null) cards.push(fresh)
+	let total = 0
+	for (const u of cards) {
+		Object.assign(I(g, u), { waiting: undefined, host: undefined })
+		if (C(g, u).st === NINJA) total += ninjaBoost(g, p, u)
+		else {
+			const n = boostOf(g, u) + icons(g, area, 'amp') + 1
+			log(g, `Boost card: ${nameOf(g, u)}. Killer Instinct: +${n}.`, p)
+			total += n
+			moveTo(g, u, 'encDiscard')
+		}
+	}
+	return total
+}
+
 function drawEncounter(g: Game, area: number): number | null {
 	const ar = g.areas[area]
 	if (!ar.encDeck.length) {
@@ -1022,7 +1073,7 @@ export interface Setup {
 }
 
 /** heroes who begin the game with a deck of their own */
-const SPECIAL_DECKS: Record<string, { set: string; name: string; open?: true; bottom?: true }> = { daredevil: { set: 'daredevil_sense_deck', name: 'Sense', bottom: true }, doctor_strange: { set: 'doctor_strange_invocation_deck', name: 'Invocation' }, storm: { set: 'storm_weather_deck', name: 'Weather', open: true } }
+const SPECIAL_DECKS: Record<string, { set: string; name: string; open?: true; bottom?: true; hidden?: true }> = { elektra: { set: 'elektra_ninja_deck', name: 'Ninja', hidden: true }, daredevil: { set: 'daredevil_sense_deck', name: 'Sense', bottom: true }, doctor_strange: { set: 'doctor_strange_invocation_deck', name: 'Invocation' }, storm: { set: 'storm_weather_deck', name: 'Weather', open: true } }
 
 export function newGame(s: Setup): Game {
 	const g: Game = {
@@ -1092,7 +1143,7 @@ export function newGame(s: Setup): Game {
 		}
 		shuffle(g, p.deck)
 		const sp = SPECIAL_DECKS[h.set]
-		if (sp) p.special = { ...sp, deck: shuffle(g, setCards(sp.set).flatMap((c) => Array.from({ length: c.q }, () => make(g, c.c, pi, area, 'spDeck')))), discard: [] }
+		if (sp) p.special = { ...sp, deck: shuffle(g, setCards(sp.set).flatMap((c) => Array.from({ length: c.q }, () => make(g, c.c, sp.hidden ? -1 : pi, area, 'spDeck')))), discard: [] }
 		for (const c of setCards(h.nemesis)) for (let k = 0; k < c.q; k++) p.nemesis.push(make(g, c.c, -1, area, 'setAside'))
 	})
 	// encounter decks
@@ -1686,6 +1737,15 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			moveTo(g, b, 'encDiscard')
 			return false
 		}
+		const owner = C(g, b).st === NINJA ? ninjaPlayer(g) : -1
+		if (owner >= 0) {
+			// while she defends she is using a basic power; otherwise the card goes to her
+			j.boosts = j.boosts.filter((x) => x !== b)
+			if (off === 'both') moveTo(g, b, 'encDiscard')
+			else if (j.defender === g.players[owner].ident) j.heroDef = (j.heroDef ?? 0) + ninjaBoost(g, owner, b)
+			else holdBoost(g, owner, b)
+			return false
+		}
 		j.turn = (j.turn ?? 0) + 1
 		const bc = C(g, b)
 		let boost = off ? 0 : boostOf(g, b) + (j.perBoost ?? 0) + icons(g, j.area, 'amp') // amplify: each boost card gets 1 more
@@ -1738,6 +1798,11 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			if (d) {
 				const di = I(g, d)
 				if (di.zone === 'identity') {
+					const more = heroBoost(g, di.owner) + (j.heroDef ?? 0)
+					if (more) {
+						di.bonus = { ...(di.bonus ?? {}), def: (di.bonus?.def ?? 0) + more }
+						j.undo = [...(j.undo ?? []), { uid: d, stat: 'def', n: more }]
+					}
 					j.exact = dmg === stat(g, d, 'def')
 					dmg = Math.max(0, dmg - stat(g, d, 'def'))
 					log(g, `${heroName(g, j.target)} defends (DEF ${stat(g, d, 'def')}).`, j.target)
@@ -2928,6 +2993,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 		}
 		if (!j.steps && a && j.mode === 'attack' && j.facing === undefined && g.insts[j.pick!] && IN_PLAY.includes(a.zone) && aboutToHit(g, j, j.pick!, stat(g, j.uid, 'atk') + j.plus)) return false
 		j.step = 2
+		if (j.basic && a?.zone === 'identity') j.plus += heroBoost(g, p)
 		// Snow Clone: "takes -1 consequential damage after it attacks an enemy with Frostbite attached"
 		const eased = j.basic && j.mode === 'attack' && a && j.pick !== undefined && j.cons !== 'none' ? (C(g, j.uid).x ?? '').match(/takes -(\d+) consequential damage.* after it attacks an enemy with (.+?) attached/i) : null
 		if (eased && j.cons !== 'none' && holding(g, j.pick!, eased[2].toLowerCase())) j.cons -= Number(eased[1])
@@ -4843,6 +4909,51 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			putIntoPlay(g, u, p)
 			if (old) moveTo(g, old.uid, 'spDeck')
 			log(g, `The weather is now ${nameOf(g, u)}.`, p)
+			return next()
+		}
+		case 'ninja': {
+			const q = ninjaPlayer(g)
+			const sp = q >= 0 ? g.players[q].special! : undefined
+			ctx.did = false
+			if (!sp) return next()
+			const ar = g.areas[g.players[q].area]
+			if (s.do === 'holdSelf') holdBoost(g, q, src)
+			else if (s.do === 'hold') {
+				const u = drawEncounter(g, g.players[q].area)
+				if (u !== null) holdBoost(g, q, u)
+			} else {
+				const n = s.per ? Object.values(g.insts).filter((x) => x.zone === 'play' && x.ctrl === q && face(x).n === s.per).length : 1
+				for (let k = 0; k < n && sp.deck.length; k++) {
+					const u = sp.deck.shift()!
+					ar.encDeck.splice(Math.floor(rand(g) * (ar.encDeck.length + 1)), 0, u)
+					Object.assign(I(g, u), { zone: 'encDeck', area: g.players[q].area })
+					ctx.did = true
+					log(g, `A Ninja card is shuffled into the encounter deck.`, q)
+				}
+			}
+			return next()
+		}
+		case 'encTop': {
+			const ar = g.areas[area]
+			if (!ar.encDiscard.length) return next()
+			if (j.pick === undefined || !ar.encDiscard.includes(j.pick)) {
+				ask(g, { who: p, kind: 'searchPick', options: [...ar.encDiscard], skip: true, text: `${srcName}: put a card on top of the encounter deck.`, card: src })
+				return false
+			}
+			const u = j.pick
+			ar.encDiscard = ar.encDiscard.filter((x) => x !== u)
+			ar.encDeck.unshift(u)
+			I(g, u).zone = 'encDeck'
+			log(g, `${srcName}: ${nameOf(g, u)} goes on top of the encounter deck.`, p)
+			return next()
+		}
+		case 'swing': {
+			const aj = current(g)
+			if (aj) aj.plus = (aj.plus ?? 0) + s.n
+			return next()
+		}
+		case 'selfTop': {
+			if (g.insts[src]) moveTo(g, src, 'deck')
 			return next()
 		}
 		case 'sense': {
