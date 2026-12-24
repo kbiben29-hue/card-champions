@@ -5172,3 +5172,71 @@ test('Jubilee: Blinding Flash and Grande Finale count the resource types paid; S
 	assert.equal(card(d.insts[found].code).tr?.includes('Item'), true)
 	assert.ok(['play', 'attached'].includes(d.insts[found].zone) || Object.values(d.insts).some((x) => ['play', 'attached'].includes(x.zone) && (card(x.code).tr ?? '').includes('Item')), d.log.slice(-6).map((l) => l.t).join(' | '))
 })
+
+test('X-23: Laura shuffles back, Claw Mastery, the split heal, Sisterly Bond and Self-Isolation', () => {
+	const f = fight('x23', ['43007'])
+	const { g, me } = f
+	// her own copy, out of the deck
+	const badger = [...g.players[0].deck, ...g.players[0].hand].find((u) => g.insts[u].code === '43003')!
+	g.players[0].deck = g.players[0].deck.filter((u) => u !== badger)
+	g.players[0].hand = g.players[0].hand.filter((u) => u !== badger)
+	Object.assign(g.insts[badger], { zone: 'play', ctrl: 0, area: 0 })
+	const run = (game: Game, code: string, src = me) => resolveSteps(game, parse(card(code)).abilities[0].steps, { area: 0, player: 0, src })
+	for (const c of ['43005', '43006', '43007', '43008', '43028', '43029', '43033']) assert.equal(JSON.stringify(parse(card(c)).abilities).includes('manual'), false, c)
+	assert.equal(parse(card('43001b')).abilities.some((a) => a.cost.some((c) => c.k === 'other')), false)
+	const claw = run(g, '43005')
+	assert.deepEqual([claw.insts[me].roundBonus?.atk, kw(claw, me, 'overkill')], [2, 1])
+	// 4 damage healed, split by choosing the cards
+	g.insts[me].dmg = 5
+	g.insts[badger].dmg = 1
+	let h = run(g, '43006')
+	let n = 0
+	while (h.queue[0]?.kind === 'target' && n++ < 6) h = answer(h, h.queue[0].options!.includes(badger) ? badger : me)
+	assert.deepEqual([h.insts[me].dmg, h.insts[badger].dmg], [2, 0])
+	// Sisterly Bond: X-23's ATK (1) on top of Honey Badger's
+	g.insts[badger].dmg = 0
+	let a = apply(g, { t: 'ally', player: 0, uid: badger, power: 'attack', target: f.v })
+	let k = 0
+	while (a.queue[0] && k++ < 6) a = a.queue[0].kind === 'window' ? answer(a, 0) : answer(a, a.queue[0].options!.includes(f.v) ? f.v : (a.queue[0].options![0] as number))
+	assert.equal(a.insts[f.v].dmg, 2, a.log.slice(-8).map((l) => l.t).join(' | '))
+	// Self-Isolation keeps her until Laura recovers
+	const iso = put(g, '43028', 'play')
+	const s = resolveSteps(g, parse(card('43028')).abilities.find((q) => q.timing === 'whenRevealed')!.steps, { area: 0, player: 0, src: iso })
+	assert.deepEqual([s.insts[badger].zone, s.insts[badger].host], ['removed', iso])
+	assert.equal(parse(card('43028')).abilities.some((q) => q.timing === 'response'), true)
+	s.players[0].form = 'alter'
+	s.insts[s.players[0].ident].dmg = 3
+	let r = apply(s, { t: 'basic', player: 0, power: 'recover' })
+	let m = 0
+	while (r.queue[0] && m++ < 4) r = answer(r, 0)
+	assert.deepEqual([r.insts[iso].zone, r.insts[badger].zone], ['discard', 'discard'], r.log.slice(-6).map((l) => l.t).join(' | '))
+})
+
+test('X-23: Lady Deathstrike, her Cybermods and Hack \'n\' Slash', () => {
+	const f = fight('x23', ['01088'])
+	const { g, me } = f
+	const hack = resolveSteps(g, parse(card('43033')).abilities[0].steps, { area: 0, player: 0, src: me })
+	assert.equal(hack.insts[me].dmg, 2)
+	const lady = put(g, '43029', 'engaged', -1)
+	const mods = put(g, '43031', 'attached', -1)
+	g.insts[mods].host = lady
+	g.insts[lady].dmg = 99
+	g.insts[lady].hit = { src: me, player: 0, how: 'attack', basic: true, excess: 0, exact: false }
+	let d = resolveSteps(g, [{ k: 'heal', n: 1, who: 'hero' }], { area: 0, player: 0, src: me })
+	let n = 0
+	while (d.queue[0]?.kind === 'target' && n++ < 8) d = answer(d, me)
+	assert.deepEqual([d.insts[lady].zone, d.insts[mods].zone], ['encDeck', 'encDiscard'], d.log.slice(-6).map((l) => l.t).join(' | '))
+})
+
+test('X-23: Cybermods without Lady Deathstrike digs for a minion and attaches to it', () => {
+	const f = fight('x23')
+	const ar = f.g.areas[0]
+	const minion = put(f.g, '01101', 'engaged', -1)
+	f.g.insts[minion].zone = 'encDeck'
+	ar.encDeck.unshift(minion)
+	const mods = put(f.g, '43031', 'engaged', -1)
+	f.g.insts[mods].zone = 'encDeck'
+	f.g.jobs.push({ k: 'reveal', area: 0, player: 0, uid: mods, step: 0, fromDeck: true })
+	const a = resolveSteps(f.g, [], { area: 0, player: 0, src: f.me })
+	assert.deepEqual([a.insts[minion].zone, a.insts[mods].zone, a.insts[mods].host], ['engaged', 'attached', minion], a.log.slice(-6).map((l) => l.t).join(' | '))
+})

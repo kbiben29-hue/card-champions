@@ -19,6 +19,7 @@ const HANDLED: Record<string, string> = {
 	'26031': 'same',
 	'40081a': 'checkState(): the villain deck of Morlock Siege',
 	'40081b': 'same',
+	'43031': 'discard() shuffles the minion back; the attachment case digs for a minion when Lady Deathstrike is away',
 	'41025': 'flipPsi(): Psi-Katana stays as it is while Body Swapped is in front of you',
 }
 

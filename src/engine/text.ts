@@ -88,7 +88,9 @@ export type Step =
 	/** you can't change form until your next turn ends */
 	| { k: 'noFlip' }
 	/** divide this much damage / threat removal among enemies / schemes as you choose (uids: chosen so far) */
-	| { k: 'split'; of: 'dmg' | 'thwart'; n: number; uids?: number[] }
+	| { k: 'split'; of: 'dmg' | 'thwart' | 'heal'; n: number; uids?: number[] }
+	/** your hero's attacks have this keyword until the end of the round, while that card is in play (Claw Mastery) */
+	| { k: 'roundKw'; kw: 'overkill'; while: string }
 	/** "that enemy" / "that scheme" is this card from now on */
 	| { k: 'aimAt'; uid: number }
 	| { k: 'returnHand' }
@@ -2707,6 +2709,15 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/move 1 threat from a scheme to your suit form upgrade\./, () => `${D({ k: 'thwart', n: 1, from: 'scheme' })}. ${D({ k: 'ifDid', steps: [{ k: 'threat', n: 1, on: 'suit' }] })}.`)
 			.replace(/If there is no threat on your suit form upgrade, this card gains surge\. Otherwise, choose to either take 1 damage for each .+? In either case, discard this card\./, () => `${D({ k: 'ifSuit', no: [{ k: 'surge' }], yes: [{ k: 'choose', options: [{ label: 'Take 1 damage for each threat on your suit form upgrade', steps: [{ k: 'dmg', n: { mul: 1, count: 'threat on your suit form upgrade' }, to: 'hero' }] }, { label: 'Remove each threat from your suit form upgrade', steps: [{ k: 'allBut', n: 0, on: 'suit' }] }] }] })}. ${D({ k: 'discardSelf' })}.`)
 			.replace(/If ([A-Z][\w ]+) is not in play, find (?:him|her|it) and put (?:him|her|it) into play engaged with the ([A-Z][\w ]+) player\./, (_w, x: string, y: string) => `${D({ k: 'ifInPlay', name: x.toLowerCase(), not: true, steps: [{ k: 'asPlayer', name: y.toLowerCase(), steps: [{ k: 'encSearch', what: x, then: 'engage', discard: true }] }] })}.`)
+			// X-23 and Honey Badger
+			.replace(/Shuffle either the (Honey Badger) ally or the (Sisterly Bond) event from your discard pile into your deck/, (w, x: string, y: string) => `⟪cost ${JSON.stringify({ k: 'do', text: w, steps: [{ k: 'search', what: `${x} or ${y}`.toLowerCase(), zone: 'discard', then: 'shuffle' }] })}⟫`)
+			.replace(/Until the end of the round, X-23 gets \+(\d+) ATK \(and her attacks gain overkill while Honey Badger is in play\)\./, (_w, n) => `${D({ k: 'bonus', stat: 'atk', n: Number(n), who: 'hero', round: true })}. ${D({ k: 'roundKw', kw: 'overkill', while: 'honey badger' })}.`)
+			.replace(/Heal a total of (\d+) damage from your identity and Honey Badger\./, (_w, n) => `${D({ k: 'split', of: 'heal', n: Number(n) })}.`)
+			.replace(/add X-23's matching power to Honey Badger's power for this use\./, () => `${D({ k: 'powerPlus', n: { expr: 'matching power' } })}.`)
+			.replace(/search your deck and discard pile for (Honey Badger) and add her to your hand\./, (_w, x: string) => `${D({ k: 'search', what: x.toLowerCase(), zone: 'deckDiscard', then: 'hand' })}.`)
+			.replace(/Search your hand, deck, discard pile, and play area for (Honey Badger) and place her facedown under this obligation\.\s*If you cannot, discard this card and deal yourself 1 facedown encounter card\./, (_w, x: string) => `${D({ k: 'stashNamed', name: x.toLowerCase() })}. ${D({ k: 'otherwise', steps: [{ k: 'discardSelf' }, { k: 'dealEncounter', each: false }] })}.`)
+			.replace(/The player who defeated this minion discards the top card of the encounter deck and takes 1 indirect damage for each boost icon \(\[boost\]\) on that card\./, () => `${D({ k: 'encMill', n: 1 })}. ${D({ k: 'spread', n: { expr: 'milled:boost' } })}.`)
+			.replace(/Discard 1 random card from your hand and take damage equal to the number of printed resources on it\./, () => `${D({ k: 'discardRandom', n: 1 })}. ${D({ k: 'dmg', n: { expr: 'milled:resource' }, to: 'hero' })}.`)
 			// Cable
 			.replace(/Each other player may change to the form you are in\./, () => `${D({ k: 'followForm' })}.`)
 			.replace(/Look at the top X cards of the encounter deck, where X is the number of side schemes in the victory display\. You may discard 1 of those cards\. Put the rest back in any order\./, () => `${D({ k: 'encPick', n: 'won', may: true, order: true })}.`)
@@ -2820,7 +2831,13 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	}
 	if (c.t === 'obligation' && !lines.some((l) => /^(when revealed|forced|action|hero action|alter-ego action)/i.test(l))) {
 		// choices were joined to the "Give to the … player" line before them
-		const body = lines.map((l) => (/^give to /i.test(l) ? l.split('\n').slice(1).join('\n') : l)).filter(Boolean).join('\n')
+		let body = lines.map((l) => (/^give to /i.test(l) ? l.split('\n').slice(1).join('\n') : l)).filter(Boolean).join('\n')
+		// Self-Isolation: it stays until you recover; what lies under it goes to the discard pile with it
+		const out_ = body.match(/\n?Response: (After you make a basic recovery), (discard this obligation and Honey Badger\.)/)
+		if (out_) {
+			body = body.replace(out_[0], '')
+			out.abilities.push({ timing: 'response', trigger: out_[1], cost: [], steps: [{ k: 'discardSelf' }], text: out_[2] })
+		}
 		out.abilities.push({ timing: 'whenRevealed', cost: [], steps: effect(known1(body), names, villainNames), text: body })
 		// "The next event you play costs 3 additional resources. Discard this obligation after you play an event.": it stays until then
 		const next = body.match(/the next event you play costs (\d+) additional resources\. (discard this obligation after you play an event)/i)

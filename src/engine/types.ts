@@ -63,6 +63,8 @@ export interface Inst {
 	bonus?: { /** ATK only while it attacks this player */ vs?: { p: number; n: number }[]; atk?: number; thw?: number; def?: number; sch?: number; shield?: number; /** these characters get +n ATK for basic attacks against it */ prey?: { by: string[]; n: number }[] }
 	/** stat bonuses until the end of the round */
 	roundBonus?: Partial<Record<'atk' | 'thw' | 'def' | 'sch', number>>
+	/** keywords until the end of the round, while the named card is in play */
+	roundKw?: { kw: string; while: string }[]
 	/** abilities already used this round / phase (index) */
 	used?: number[]
 	/** for the main scheme: which side shows */

@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**66 of 209 jobs done. 2548 of 4188 cards (61%) need nothing more.**
+**67 of 209 jobs done. 2558 of 4188 cards (61%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (47/71)
+## 2. Heroes (48/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -92,7 +92,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-cable** ~~Cable (Nathan Summers)~~
 - [x] **H-psylocke** ~~Psylocke (Betsy Braddock)~~
 - [x] **H-jubilee** ~~Jubilee (Jubilation Lee)~~
-- [ ] **H-x23** X-23 (Laura Kinney) · 13
+- [x] **H-x23** ~~X-23 (Laura Kinney)~~
 - [x] **H-shadowcat** ~~Shadowcat (Kitty Pryde)~~
 - [ ] **H-angel** Angel (Warren Worthington III) · 9
 - [ ] **H-elektra** Elektra (Elektra Natchios) · 19
@@ -231,7 +231,7 @@ By the box they came in.
 - [ ] **M-spiderham** Spider-Ham · 2
 - [ ] **M-spdr** SP//dr · 5
 - [ ] **M-mut_gen** Mutant Genesis · 47
-- [ ] **M-wolv** Wolverine · 3
+- [ ] **M-wolv** Wolverine · 1
 - [ ] **M-storm** Storm · 3
 - [ ] **M-gambit** Gambit · 4
 - [ ] **M-rogue** Rogue · 4

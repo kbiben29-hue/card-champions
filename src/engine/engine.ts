@@ -248,6 +248,7 @@ export const allies = (g: Game, p: number) => playArea(g, p).filter((i) => face(
 export const kw = (g: Game, uid: number, k: string): number => {
 	const v = P(g, uid).keywords[k]
 	let n = v === undefined ? 0 : v === true ? 1 : v < 0 ? -v * perHero(g, I(g, uid).area) : v
+	if (I(g, uid).roundKw?.some((q) => q.kw === k && Object.values(g.insts).some((y) => y.zone === 'play' && face(y).n.toLowerCase() === q.while))) n = Math.max(n, 1)
 	for (const a of attachments(g, uid)) {
 		if (textOf(a).grants.some((q) => q.kw?.some((w) => w[0].replace('basic:', '') === k))) continue
 		const t = (face(a).x ?? '').toLowerCase()
@@ -895,7 +896,7 @@ function moveTo(g: Game, uid: number, zone: Zone, opts: { owner?: number; host?:
 		i.dmg = i.thr = i.ctr = i.stun = i.conf = i.tough = 0
 		i.acc = undefined
 		i.ex = false
-		i.bonus = i.roundBonus = undefined
+		i.bonus = i.roundBonus = i.roundKw = undefined
 		i.used = undefined
 		i.as = i.blank = i.hush = undefined
 		i.fall = i.doomed = i.hit = undefined
@@ -943,11 +944,18 @@ export function discard(g: Game, uid: number, sure = false) {
 	// Frostbite: "After attached enemy … leaves play, set this card aside."
 	if (sure && i.host !== undefined && /after attached enemy [^.]*leaves play, set this card aside/i.test(face(i).x ?? '')) return moveTo(g, uid, 'setAside')
 	const gone = IN_GAME.has(i.zone) ? witnesses(g, { on: 'leaves', area: i.area, player: i.ctrl >= 0 ? i.ctrl : undefined, card: uid }) : null
+	// Cybermods: "When attached minion would be discarded, shuffle it into the encounter deck instead."
+	const reshuffled = i.zone === 'engaged' && attachments(g, uid).some((a) => /when attached minion would be discarded, shuffle it into the encounter deck/i.test((face(a).x ?? '').replace(/<[^>]+>|:/g, '')))
 	for (const a of attachments(g, uid)) discard(g, a.uid, true)
 	// Marked for Death: "When this scheme is defeated, return Mockingbird to her owner's hand."
 	const back = /when this scheme is defeated, return .+? to (?:her|his|its|their) owner's hand/i.test(face(i).x ?? '') && i.thr <= 0
 	for (const x of stashed(g, uid)) moveTo(g, x.uid, back ? 'hand' : 'discard')
-	moveTo(g, uid, i.owner >= 0 ? 'discard' : 'encDiscard', { quiet: true })
+	if (reshuffled) {
+		const ar = g.areas[i.area]
+		moveTo(g, uid, 'encDeck', { quiet: true })
+		ar.encDeck = shuffle(g, ar.encDeck)
+		log(g, `${face(i).n} is shuffled into the encounter deck.`)
+	} else moveTo(g, uid, i.owner >= 0 ? 'discard' : 'encDiscard', { quiet: true })
 	if (gone) announce(g, gone)
 }
 
@@ -1394,7 +1402,7 @@ const keeps = (g: Game, x: Inst) => x.host !== undefined && g.insts[x.host]?.zon
 
 function endRound(g: Game) {
 	for (const x of Object.values(g.insts)) {
-		x.bonus = x.roundBonus = undefined
+		x.bonus = x.roundBonus = x.roundKw = undefined
 		x.hush = undefined
 	}
 	g.plays = undefined
@@ -1860,7 +1868,23 @@ function stepReveal(g: Game, j: Extract<Job, { k: 'reveal' }>): boolean {
 				}
 				// "Attach to the minion with … . If you cannot, this card gains surge."
 				const none = !!pr.attach && /^the minion with/i.test(pr.attach) && pr.rules.some((r) => r.k === 'surgeIfLoose') && !minions(g, j.area).length
-				const host = none ? null : attachHost(g, j.area, pr.attach)
+				// Cybermods without its minion: dig out any minion and attach to that one
+				const dig = /if you cannot, discard cards from the top of the encounter deck until a minion is discarded/i.test(c.x ?? '') && !named(g, j.area, (pr.attach ?? '').toLowerCase()).some((u) => I(g, u).zone === 'engaged')
+				let found: number | null = null
+				if (dig)
+					for (let n = g.areas[j.area].encDeck.length + g.areas[j.area].encDiscard.length; n > 0 && found === null; n--) {
+						const u = drawEncounter(g, j.area)
+						if (u === null) break
+						if (C(g, u).t === 'minion') found = u
+						else moveTo(g, u, 'encDiscard')
+					}
+				if (found !== null) {
+					moveTo(g, found, 'engaged')
+					I(g, found).ctrl = j.player
+					I(g, found).area = j.area
+					log(g, `${nameOf(g, found)} enters play engaged with ${g.players[j.player].name}.`, j.player)
+				}
+				const host = dig ? found : none ? null : attachHost(g, j.area, pr.attach)
 				if (host) {
 					i.zone = 'attached'
 					i.host = host
@@ -1869,6 +1893,7 @@ function stepReveal(g: Game, j: Extract<Job, { k: 'reveal' }>): boolean {
 					i.zone = 'encDiscard'
 					if (pr.rules.some((r) => r.k === 'surgeIfLoose')) j.surge = true
 				}
+				if (found !== null) entered(g, found)
 				break
 			}
 			case 'environment':
@@ -2338,8 +2363,9 @@ function defeated(g: Game, x: Inst) {
 	}
 	log(g, `${face(x).n} is defeated.`, player)
 	announce(g, after)
-	const ctx: Ctx = { area: x.area, player: x.zone === 'side' ? player : x.ctrl, src: uid }
 	const own = P(g, uid).abilities.filter((q) => q.timing === 'whenDefeated')
+	const theirs = own.some((q) => /^the player who defeated this minion discards the top card of the encounter deck/i.test(q.text))
+	const ctx: Ctx = { area: x.area, player: x.zone === 'side' ? player : theirs ? (hit?.player ?? x.ctrl) : x.ctrl, src: uid }
 	if (x.zone === 'engaged') for (const s of givenSteps(g, x)) pushSteps(g, s, { area: x.area, player: x.ctrl, src: uid })
 	if (kw(g, uid, 'victory')) {
 		for (const a of attachments(g, uid)) discard(g, a.uid, true)
@@ -2853,7 +2879,7 @@ function dares(g: Game, j: Extract<Job, { k: 'steps' }>, s: Extract<Step, { k: '
 }
 
 const divides = (g: Game, uid: number, mode: 'attack' | 'thwart') => (mode === 'attack' ? /basic attack power \(ATK\) can be divided among enemies/i : /basic thwart power \(THW\) can be divided among schemes/i).test(C(g, uid).x ?? '')
-const splitTargets = (g: Game, of: 'dmg' | 'thwart', ctx: Ctx) => (of === 'dmg' ? targetsFor(g, 'enemy', ctx, ctx.how === 'attack') : ctx.basic ? thwartTargets(g, ctx.player) : targetsFor(g, 'scheme', ctx)).filter((u) => of === 'dmg' || I(g, u).thr > 0)
+const splitTargets = (g: Game, of: 'dmg' | 'thwart' | 'heal', ctx: Ctx) => (of === 'heal' ? [g.players[ctx.player].ident, ...allies(g, ctx.player).filter((a) => face(a).n === 'Honey Badger').map((a) => a.uid)].filter((u) => I(g, u).dmg > 0) : of === 'dmg' ? targetsFor(g, 'enemy', ctx, ctx.how === 'attack') : ctx.basic ? thwartTargets(g, ctx.player) : targetsFor(g, 'scheme', ctx)).filter((u) => of !== 'thwart' || I(g, u).thr > 0)
 
 /** "When … attacks" → the attack → retaliate → "After … attacks" → consequential damage. */
 function stepPower(g: Game, j: PowerJob): boolean {
@@ -4299,7 +4325,9 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'powerPlus': {
 			const aj = current(g)
-			const n = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
+			// Sisterly Bond: your hero's ATK for an attack, THW for a thwart
+			const match = typeof s.n === 'object' && 'expr' in s.n && s.n.expr === 'matching power'
+			const n = match ? (aj?.k === 'power' ? stat(g, g.players[p].ident, aj.mode === 'attack' ? 'atk' : 'thw') : 0) : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
 			if (aj?.k === 'power' && s.every) aj.every = (aj.every ?? 0) + n
 			else if (aj?.k === 'power') aj.plus += n
 			else if (aj?.defender !== undefined) {
@@ -4937,6 +4965,11 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			j.i++
 			if (foe !== undefined && prey !== undefined) g.jobs.push({ ...activation(g, area, foe, prey, 'attack'), by: src, ...(kill ? { ends: [{ if: 'killed' as const, steps: [{ k: 'surge' as const }], ctx }] } : {}) })
 			return false
+		}
+		case 'roundKw': {
+			const x = I(g, g.players[p].ident)
+			x.roundKw = [...(x.roundKw ?? []), { kw: s.kw, while: s.while }]
+			return next()
 		}
 		case 'surgeIfKill':
 			if (!ctx.attacked?.length) markSurge(g, src)
@@ -5642,15 +5675,16 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			ctx.that = s.uid
 			return next()
 		case 'split': {
-			const what = s.of === 'dmg' ? 'damage' : 'threat'
+			const what = s.of === 'thwart' ? 'threat' : 'damage'
+			// a scheme can't lose more threat than it has, nobody heals more than their damage
+			const most = (u: number) => (s.of === 'dmg' ? Infinity : s.of === 'heal' ? I(g, u).dmg : I(g, u).thr)
 			const opts = splitTargets(g, s.of, ctx)
 			let uids = s.uids ?? []
-			// a scheme can't lose more threat than it has
-			const room = opts.filter((u) => s.of === 'dmg' || uids.filter((x) => x === u).length < I(g, u).thr)
+			const room = opts.filter((u) => uids.filter((x) => x === u).length < most(u))
 			if (j.pick !== undefined && room.includes(j.pick)) uids = [...uids, j.pick]
-			else if (room.length === 1) uids = [...uids, ...Array.from({ length: s.of === 'dmg' ? s.n - uids.length : Math.min(s.n - uids.length, I(g, room[0]).thr - uids.filter((x) => x === room[0]).length) }, () => room[0])]
+			else if (room.length === 1) uids = [...uids, ...Array.from({ length: Math.min(s.n - uids.length, most(room[0]) - uids.filter((x) => x === room[0]).length) }, () => room[0])]
 			else if (room.length) {
-				ask(g, { who: p, kind: 'target', options: room, text: `${srcName}: choose where to ${s.of === 'dmg' ? 'deal' : 'remove'} ${what} ${uids.length + 1} of ${s.n}.`, why: 'split', card: src })
+				ask(g, { who: p, kind: 'target', options: room, text: `${srcName}: choose where to ${s.of === 'dmg' ? 'deal' : s.of === 'heal' ? 'heal' : 'remove'} ${what} ${uids.length + 1} of ${s.n}.`, why: 'split', card: src })
 				return false
 			}
 			j.pick = undefined
@@ -5661,7 +5695,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			// all chosen: each target takes its share at once
 			const each = [...new Set(uids)].flatMap((u): Step[] => {
 				const n = uids.filter((x) => x === u).length
-				return [{ k: 'aimAt', uid: u }, s.of === 'dmg' ? { k: 'dmg', n, to: 'that' } : { k: 'thwart', n, from: 'that' }]
+				return [{ k: 'aimAt', uid: u }, s.of === 'dmg' ? { k: 'dmg', n, to: 'that' } : s.of === 'heal' ? { k: 'heal', n, who: 'that' } : { k: 'thwart', n, from: 'that' }]
 			})
 			j.steps = [...j.steps.slice(0, j.i), ...each, ...j.steps.slice(j.i + 1)]
 			return j.i >= j.steps.length
