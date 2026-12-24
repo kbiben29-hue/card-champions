@@ -2096,6 +2096,7 @@ export function removeThreat(g: Game, uid: number, n: number, ctx: Ctx, sure = f
 
 /** Deal damage, with tough statuses and "place it here instead" armour. Returns damage actually dealt. */
 export function damage(g: Game, uid: number, n: number, ctx: Ctx, sure = false): number {
+	if (g.insts[uid]?.zone === 'dealt') return 0 // Sidewinder slipped away before the hit landed
 	const i = g.insts[uid]
 	if (!i || n <= 0) return 0
 	if (i.bonus?.shield) {
@@ -2826,10 +2827,10 @@ function useOnEvent(g: Game, p: number, ev: Ev, uid: number, k: number) {
 		log(g, `${c.n}: ${ab.text.replace(/^[^:]*:\s*/, '')}`, p)
 		// "the player who defeated it draws 2 cards"
 		if (isCardMoment(ev.on) && ev.player !== undefined && /\bthat player\b/i.test(ab.text)) p = ev.player
-		if (ev.hit && /the player who defeated it/i.test(ab.text) && !g.players[ev.hit.player]?.out) p = ev.hit.player
+		if (ev.hit && /the player who defeated it|the attacking player/i.test(ab.text) && !g.players[ev.hit.player]?.out) p = ev.hit.player
 	}
 	// "that enemy" is the attacker, "ready that ally" the defender
-	const about = ev.attacker === undefined || /\b(?:that|the attacked) (ally|character|hero|identity)\b/i.test(ab.text.replace(/\bthat (ally|character|hero|identity) took\b/gi, '')) ? ev.card : ev.attacker
+	const about = ev.attacker === undefined || /\b(?:that|the attacked|the same) (ally|character|hero|identity)\b/i.test(ab.text.replace(/\bthat (ally|character|hero|identity) took\b/gi, '')) ? ev.card : ev.attacker
 	const m = momentOf(c, ab)
 	const foe = m?.power && ev.acts && ev.on !== 'playing' && ev.on !== 'playedEvent' ? (targetOf(g, x, m.power, ev) ?? ev.targets?.[0] ?? ev.card) : undefined
 	const enemy = !!m?.foe || ev.on === 'hurting' || ev.on === 'hurt'
@@ -3907,6 +3908,8 @@ function targetsFor(g: Game, who: Who, ctx: Ctx, attackTag = false): number[] {
 			return allies(g, p).map((a) => a.uid)
 		case 'anyFriendly':
 			return friends(g, ctx.area)
+		case 'tired':
+			return [g.players[p].ident, ...allies(g, p).map((a) => a.uid)].filter((u) => g.insts[u]?.ex)
 		case 'statused':
 			return [...friends(g, ctx.area), ...enemies(g, ctx.area)].filter((u) => statusSwaps(g, u).length)
 		default:
@@ -4818,7 +4821,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'pickMany': {
 			const all = targetsFor(g, s.who, ctx, attackTag)
-			const max = s.max === 'X' ? (ctx.paid?.n ?? 0) : s.max === 'types' ? new Set(g.paid ?? '').size : s.max
+			const max = s.max === 'X' ? (ctx.paid?.n ?? 0) : s.max === 'types' ? new Set(g.paid ?? '').size : s.max === 'tough' ? heroOf(g, p).tough : s.max
 			// (what paid for it isn't a choice)
 			ctx.picks = (ctx.picks ?? []).filter((u) => all.includes(u))
 			if (j.pick !== undefined && all.includes(j.pick) && !ctx.picks.includes(j.pick)) ctx.picks.push(j.pick)
@@ -4830,7 +4833,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 					ctx.picks = all
 					return next()
 				}
-				ask(g, { who: p, kind: 'target', options: left, text: `${srcName}: choose ${ctx.picks.length ? 'another' : 'an'} ${s.who === 'anyFriendly' ? 'friendly character' : s.who} (${ctx.picks.length + 1} of ${max}).`, card: src, why: 'pick' })
+				ask(g, { who: p, kind: 'target', options: left, text: `${srcName}: choose ${ctx.picks.length ? 'another' : 'an'} ${s.who === 'anyFriendly' || s.who === 'tired' ? 'friendly character' : s.who} (${ctx.picks.length + 1} of ${max}).`, card: src, why: 'pick' })
 				return false
 			}
 			return next()
@@ -4951,6 +4954,44 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const aj = current(g)
 			if (aj) aj.plus = (aj.plus ?? 0) + s.n
 			return next()
+		}
+		case 'returnSelf':
+			if (g.insts[src]?.zone === 'discard') {
+				moveTo(g, src, 'hand')
+				log(g, `${srcName} returns to ${g.players[p].name}'s hand.`, p)
+			}
+			return next()
+		case 'engageHost': {
+			const h = g.insts[g.insts[src]?.host ?? -1]
+			if (h?.zone === 'engaged' && h.ctrl !== p) {
+				h.ctrl = p
+				log(g, `${nameOf(g, h.uid)} engages ${g.players[p].name}.`, p)
+				tell(g, 'engages', h.uid)
+			}
+			return next()
+		}
+		case 'attacksAgain': {
+			const u = g.insts[ctx.that ?? -1]
+			j.i++
+			if (!u || !IN_PLAY.includes(u.zone)) return false
+			const ally = u.zone !== 'identity'
+			for (let k = 0; k < s.n; k++) g.jobs.push({ ...activation(g, area, src, ally ? u.ctrl : u.owner, 'attack'), ...(ally ? { defender: u.uid } : {}) })
+			return false
+		}
+		case 'dealMe': {
+			const x = g.insts[src]
+			if (x) {
+				for (const a of attachments(g, src)) discard(g, a.uid, true)
+				moveTo(g, src, 'encDiscard')
+				log(g, `${srcName} is dealt to ${g.players[p].name} as a facedown encounter card.`, p)
+				dealTo(g, p, src)
+			}
+			return next()
+		}
+		case 'ifBoostAbility': {
+			j.i++
+			if (ctx.that !== undefined && P(g, ctx.that).abilities.some((a) => a.timing === 'boost')) pushSteps(g, s.steps, ctx)
+			return false
 		}
 		case 'selfTop': {
 			if (g.insts[src]) moveTo(g, src, 'deck')
@@ -5616,13 +5657,13 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				last = u
 				out.push(u)
 				k++
-				const kindred = s.until?.toLowerCase().match(/^(\S+) minion$/)?.[1]
+				const kindred = s.until?.toLowerCase().match(/^(.+) minion$/)?.[1]
 				if (s.until && ((kindred && C(g, u).t === 'minion' && traitWords(C(g, u)).includes(plainTrait(kindred))) || C(g, u).t === s.until.toLowerCase().replace(' ', '_') || (C(g, u).tr ?? '').toLowerCase().includes(s.until.toLowerCase().replace(/ card$/, '')) || (/ set$/.test(s.until) && `${setInfo(C(g, u).st ?? '')?.name} set`.toLowerCase() === s.until))) {
 					found = true
 					break
 				}
 			}
-			if (s.until && / set$|^\S+ minion$/i.test(s.until) && !found) last = undefined
+			if (s.until && / set$| minion$/i.test(s.until) && !found) last = undefined
 			// "that enemy" is still the one before the cards were discarded
 			if (ctx.foe === undefined && ctx.that !== undefined && IN_PLAY.includes(g.insts[ctx.that]?.zone)) ctx.foe = ctx.that
 			ctx.that = last

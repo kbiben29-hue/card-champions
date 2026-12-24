@@ -377,6 +377,7 @@ export function readGrant(sentence: string, c: CardData, known: (name: string) =
 	let w: RegExpMatchArray | null
 	if ((w = s.match(/^attacks against (attached \w+) (?:deal (\d+) additional damage)?(?: and )?(?:gain (overkill|piercing)|lose (piercing))?$/i)) && (w[2] || w[3] || w[4]))
 		return [{ who: 'attached', kw: [...(w[2] ? [['against:plus', Number(w[2])]] : []), ...(w[3] ? [[`against:${w[3]}`, 1]] : []), ...(w[4] ? [['against:blunt', 1]] : [])] as [string, number][], ...under }]
+	if (ident && (w = s.match(/^attacks against (.+?) lose piercing$/i)) && w[1] === c.n) return [{ who: 'self', kw: [['against:blunt', 1]], ...under }]
 	if ((w = s.match(/^each of your (\S+) attacks gains? (piercing|overkill|ranged)$/i))) return [{ who: 'hero', kw: [[`${plainTrait(w[1])}:${w[2]}`, 1]], ...under }]
 	if ((w = s.match(/^(.+?)['’]s attacks lose (piercing|overkill|ranged) and (gain .+)$/i))) {
 		const q = readGrant(`${w[1]}'s attacks ${w[3]}`, c, known, traits)
@@ -393,7 +394,7 @@ export function readGrant(sentence: string, c: CardData, known: (name: string) =
 		if (!per) return null
 		s = w[1]
 	}
-	s = s.replace(/ also gains /i, ' gains ')
+	s = s.replace(/ also gains /i, ' gains ').replace(/ gets (?=retaliate \d)/i, ' gains ')
 	const m = s.match(/^(.+?)(?:('s|’s)? (basic )?attacks?)? (gains?) (.+)$/i)
 	if (!m) return null
 	const [, head, poss, basic, , list] = m

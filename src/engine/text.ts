@@ -41,6 +41,7 @@ export type Who =
 	| 'anyFriendly' // any player's identity or ally
 	| 'anyone' // any character, friend or foe
 	| 'statused' // a character with a status card
+	| 'tired' // your exhausted characters
 
 export type Step =
 	/** sure: unpreventable */
@@ -201,7 +202,7 @@ export type Step =
 	| { k: 'gainTrait'; trait: string; round?: true }
 	| { k: 'ifTrait'; trait: string; yes: Step[]; no: Step[] }
 	| { k: 'ifFinal'; yes: Step[]; no: Step[] }
-	| { k: 'pickMany'; who: Who; max: number | 'X' | 'types' /* different resource types paid */ }
+	| { k: 'pickMany'; who: Who; max: number | 'X' | 'types' /* different resource types paid */ | 'tough' /* tough status cards on your hero */ }
 	| { k: 'perType'; steps: Step[] } // once for each different resource type paid
 	| { k: 'returnNamed'; name: string }
 	/** discard this card of yours from your hand or from play */
@@ -312,6 +313,12 @@ export type Step =
 	/** Stealth Mastery: the attack going on, yours or the enemy's, deals n more damage */
 	| { k: 'swing'; n: number }
 	| { k: 'selfTop' }
+	// Luke Cage and his nemesis set
+	| { k: 'returnSelf' } // this event goes back to your hand
+	| { k: 'engageHost' } // the minion this is attached to engages you
+	| { k: 'attacksAgain'; n: number } // this enemy attacks "that character" again
+	| { k: 'dealMe' } // this card becomes your facedown encounter card
+	| { k: 'ifBoostAbility'; steps: Step[] } // "that card" has a Boost ability
 	/** "Play the top card of the … deck as if it were in your hand": asIfInHand() in engine.ts offers the card itself */
 	| { k: 'playTop' }
 	/** "Reduce the cost of the next ally you play this phase by 2" (any: whoever plays it) */
@@ -659,6 +666,20 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^discard each (\w+)(?: and (\w+))? event from your hand$/i))) return [{ k: 'dropHand', traits: [m[1], m[2]].filter(Boolean).map((x) => x.toLowerCase()) }]
 	if ((m = s.match(/^find (.+?) and reveal (?:him|her|it)$/i)) && NAMES.minions.has(m[1].toLowerCase())) return [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'reveal' }]
 	if ((m = s.match(/^(?:the player who defeated this scheme|the defeating player) finds (.+?) and deals (?:him|her|it) to themself as a facedown encounter card$/i))) return [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'deal' }]
+	if ((m = s.match(/^deal this card to the (.+?) player as a facedown encounter card$/i)) && NAMES.identities.has(m[1].toLowerCase())) return [{ k: 'asPlayer', name: m[1].toLowerCase(), steps: [{ k: 'dealMe' }] }]
+	if ((m = s.match(/^deal (.+?) to the attacking player as a facedown encounter card$/i)) && names.some((n) => n.toLowerCase() === m![1].toLowerCase())) return [{ k: 'dealMe' }]
+	if ((m = s.match(/^if the discarded card has a ["“]boost["”] ability, (.+)$/i))) {
+		const st = sentence(m[1], names, villainNames)
+		return st && [{ k: 'ifBoostAbility', steps: st }]
+	}
+	if ((m = s.match(/^the defeating player discards cards from the top of the encounter deck until an? (.+? minion) is discarded and reveals that minion$/i))) return [{ k: 'encMill', n: 99, until: m[1].replace(/\[|\]/g, '') }, { k: 'thatCard', then: 'reveal' }]
+	if ((m = s.match(/^take (\d+) unpreventable damage$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'hero', sure: true }]
+	if (/^engage attached minion$/i.test(s)) return [{ k: 'engageHost' }]
+	if ((m = s.match(/^(?:he|she|it) attacks the same character (\d+) additional times$/i))) return [{ k: 'attacksAgain', n: Number(m[1]) }]
+	const own = (w: string) => /^your hero$/i.test(w) || NAMES.identities.has(w.toLowerCase())
+	if ((m = s.match(/^for each tough status card on (.+?), choose a character you control and ready it$/i)) && own(m[1])) return [{ k: 'pickMany', who: 'tired', max: 'tough' }, { k: 'ready', who: 'picks' }]
+	if ((m = s.match(/^you may discard a tough status card from (.+?) to return this event to your hand$/i)) && own(m[1]))
+		return [{ k: 'ifStatus', s: 'tough', who: 'hero', steps: [{ k: 'choose', options: [{ label: 'Discard a tough status card to return this event to your hand', steps: [{ k: 'clearStatus', who: 'hero', s: 'tough' }, { k: 'returnSelf' }] }, { label: 'No', steps: [] }] }] }]
 	if ((m = s.match(/^deal (.+?) to the (.+?) player as a facedown encounter card$/i)) && NAMES.identities.has(m[2].toLowerCase())) return [{ k: 'asPlayer', name: m[2].toLowerCase(), steps: [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'deal' }] }]
 	if ((m = s.match(/^search the encounter deck(, | and )discard pile(, and set-aside area)? for a copy of the (.+?) treachery and shuffle it into your deck$/i))) return [{ k: 'encToDeck', name: m[3].toLowerCase(), ...(m[2] ? { aside: true as const } : {}) }]
 	if ((m = s.match(/^the defeating player (discard|draw)s (.+?)(?: of their (deck))?$/i)) && (m[3] || m[1].toLowerCase() === 'draw')) return sentence(`${m[1]} ${m[2]}${m[3] ? ' of your deck' : ''}`, names, villainNames)

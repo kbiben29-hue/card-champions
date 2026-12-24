@@ -5375,3 +5375,102 @@ test("Elektra: a Ninja card as the villain's boost adds to her DEF if she defend
 		assert.equal(waitingOn(x), defend ? 0 : 1)
 	}
 })
+
+// ───────── Luke Cage ─────────
+const luke = () => {
+	const g = ready(game('rhino', ['luke_cage']))
+	const x = settle(apply(g, { t: 'flip', player: 0 }))
+	for (const u of x.areas[0].encDeck) x.insts[u].code = '01186'
+	return x
+}
+const lukeSteps = (g: Game, code: string, src: number, that?: number) => resolveSteps(g, parse(card(code)).abilities[0].steps, { area: 0, player: 0, src, that })
+
+test('Luke Cage: attacks against him lose piercing, Metal Bracer gives retaliate 1', () => {
+	const g = luke()
+	const me = g.players[0].ident
+	assert.equal(kw(g, me, 'against:blunt'), 1)
+	put(g, '62010', 'play')
+	assert.equal(kw(g, me, 'retaliate'), 1)
+})
+
+test("Luke Cage: Harlem's Hero gives a tough card, then readies a character for each", () => {
+	const g = luke()
+	const me = g.players[0].ident
+	g.insts[me].ex = true
+	const c = put(g, '62003', 'hand')
+	const x = settle(lukeSteps(g, '62003', c))
+	assert.equal(x.insts[me].tough, 1)
+	assert.equal(x.insts[me].ex, false)
+})
+
+test('Luke Cage: Knuckle Sandwich comes back to hand for a tough status card', () => {
+	const g = luke()
+	const me = g.players[0].ident
+	g.insts[me].tough = 1
+	const c = put(g, '62004', 'hand')
+	g.players[0].hand = [c]
+	g.insts[c].zone = 'discard'
+	g.players[0].hand = []
+	g.players[0].discard.push(c)
+	let x = lukeSteps(g, '62004', c)
+	for (let n = 0; x.queue.length && n < 10; n++) x = apply(x, { t: 'answer', player: 0, value: x.queue[0].kind === 'choose' ? 0 : (autoIntent(x) as { value: number }).value })
+	assert.equal(x.insts[c].zone, 'hand')
+	assert.equal(x.insts[me].tough, 0)
+	assert.equal(x.insts[me].dmg, 1) // his Forced Response
+})
+
+test("Luke Cage: Cruisin' for a Bruisin' pulls the minion over to you", () => {
+	const g = ready(game('rhino', ['luke_cage', 'spider_man']))
+	const m = put(g, '62029', 'engaged', -1)
+	g.insts[m].ctrl = 1
+	const c = put(g, '62009', 'attached', 0, m)
+	assert.equal(settle(lukeSteps(g, '62009', c)).insts[m].ctrl, 0)
+})
+
+test('Luke Cage: Cottonmouth attacks the same character twice more', () => {
+	const g = luke()
+	const m = put(g, '62029', 'engaged', -1)
+	const x = settle(resolveSteps(g, [{ k: 'enemyAttacks', who: 'named:cottonmouth' }], { area: 0, player: 0, src: m }))
+	assert.equal(x.log.filter((l) => /^Cottonmouth attacks /.test(l.t)).length, 3)
+})
+
+test('Luke Cage: Internal Injury deals 3 damage through tough when the player phase ends', () => {
+	const g = luke()
+	const me = g.players[0].ident
+	const o = put(g, '62028', 'env', -1)
+	g.insts[o].ctrl = 0
+	g.insts[me].tough = 1
+	const x = apply(g, { t: 'endTurn', player: 0 })
+	assert.ok(x.log.some((l) => /^Internal Injury: /.test(l.t)))
+	assert.ok(x.insts[me].dmg >= 3)
+})
+
+test('Luke Cage: Venomous Whispers reveals the next Serpent Society minion', () => {
+	const g = luke()
+	const s = put(g, '62030', 'side', -1)
+	const [a, b] = g.areas[0].encDeck
+	g.insts[b].code = '62033'
+	const x = settle(lukeSteps(g, '62030', s))
+	assert.equal(x.insts[a].zone, 'encDiscard')
+	assert.equal(x.insts[b].zone, 'engaged')
+})
+
+test('Luke Cage: Sidewinder slips away when the discarded card has a Boost ability', () => {
+	for (const boost of [true, false]) {
+		const g = luke()
+		const m = put(g, '62033', 'engaged', -1)
+		g.insts[g.areas[0].encDeck[0]].code = boost ? '62029' : '01186'
+		const x = settle(resolveSteps(g, [{ k: 'dmg', n: 2, to: 'picks' }], { area: 0, player: 0, src: g.players[0].ident, picks: [m], how: 'attack' }))
+		assert.equal(x.insts[m].zone, boost ? 'dealt' : 'engaged')
+		assert.equal(x.insts[m].dmg, boost ? 0 : 2)
+	}
+})
+
+test('Luke Cage: a basic attack on Sidewinder misses once he has slipped away', () => {
+	const g = luke()
+	const m = put(g, '62033', 'engaged', -1)
+	g.insts[g.areas[0].encDeck[0]].code = '62029'
+	const x = settle(apply(g, { t: 'basic', player: 0, power: 'attack', target: m }))
+	assert.equal(x.insts[m].zone, 'dealt')
+	assert.equal(x.insts[m].dmg, 0)
+})
