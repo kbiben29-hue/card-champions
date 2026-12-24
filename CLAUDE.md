@@ -170,6 +170,7 @@ npm run data -- /path/to/marvelsdb-json-data   # rebuild src/data/cards.json + m
   `giveCounters`, `surgeIfFew`, `ifCounters.hero`. Choice labels with ⟪do⟫ marks get their printed words back at the end of `parse()`.
   **Iceman**: `asideOn` = attach a set-aside copy of your own card (Frostbite; `asideCopy()` makes the copies when first needed, so old saves have them), `backPer`, `drawIf` = draw 1, and if it has a trait …; who `one:frostbite` = an enemy with that card attached (`with:` = each).
   `spread` = indirect damage divided one by one among the characters you control (nobody gets more than would defeat them); in an enemy attack (`dealsIndirect()`, or gains `indirect`) after DEF and before `hurting`. So far only for "'s attacks deal indirect damage" and Playing with Fire: plain "take N indirect damage" still all goes to your identity.
+  **Colossus**: rule `toughs` has `n` (2 for him, none = any number); `clearStatus` with `all` + tough strips every card, sets `ctx.paid` / `did`, and with `anyFriendly` takes it from each friendly character without asking.
   Whole effects of a single card go in `known1()` in text.ts, after `Ability.text` is kept: rewriting `raw` would put the ⟪do …⟫ marks on screen.
   Obligations with only an Alter-Ego Action stay in front of you: their plain orders ("Search …", "Flip …") are a When Revealed, the rest is constant text.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).

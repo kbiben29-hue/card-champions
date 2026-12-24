@@ -150,8 +150,8 @@ export type Rule =
 	| { k: 'freeScheme' }
 	/** says something the game does anyway */
 	| { k: 'fine' }
-	/** any number of tough status cards */
-	| { k: 'toughs' }
+	/** any number of tough status cards, or at most n */
+	| { k: 'toughs'; n?: number }
 	/** "You take the first turn during the player phase" (Field Commander) */
 	| { k: 'firstTurn' }
 	/** this hero's own upgrades stay on minions at the end of the round */
@@ -670,6 +670,8 @@ export function readConstant(sentence: string, c: CardData, known: (name: string
 	}
 	if (/^events attached to this card may be played as if they were in your hand\.?$/i.test(s)) return { ...out, rules: [{ k: 'fine' }] } // asIfInHand() in engine.ts
 	if (/ can have any number of tough status cards\.?$/i.test(s)) return { ...out, rules: [{ k: 'toughs' }] } // setStatus() in engine.ts
+	const extra = s.match(/ can have (\d+) additional tough status cards?\.?$/i)
+	if (extra) return { ...out, rules: [{ k: 'toughs', n: 1 + Number(extra[1]) }] }
 	if (/^(?:mass|suit) form\.?$/i.test(s)) return { ...out, rules: [{ k: 'fine' }] } // massOf() in engine.ts
 	const sick = s.match(/^while (.+?) is (engaged with you|attached to your identity), you are (confused|stunned)\.?$/i)
 	if (sick && (known(low(sick[1])) || low(sick[1]) === 'this card')) return { ...out, rules: [{ k: 'afflict', s: /^c/i.test(sick[3]) ? 'conf' : 'stun', ...(/^e/i.test(sick[2]) ? { if: [{ k: 'engaged' as const }] } : {}) }] }

@@ -4942,3 +4942,51 @@ test('Iceman: Cryokinetic Perception after Freeze! readies him for an Ice card; 
 	f.g.insts[top].code = '01088'
 	assert.equal(drive(hit(f.g, f.v), ['Cryokinetic']).insts[f.me].ex, true)
 })
+
+// ───────── Colossus ─────────
+
+test('Colossus: two tough status cards; Bulletproof Protector and Steel Fist spend them', () => {
+	const f = fight('colossus', ['32009', '32008'])
+	const [guard, fist] = f.ids
+	const tough = (n: number) => Array.from({ length: n }, () => ({ k: 'status' as const, s: 'tough' as const, who: 'hero' as const }))
+	f.g.players[0].pool = 'wwwwwwwwww'
+	const three = resolveSteps(f.g, tough(3), { area: 0, player: 0, src: f.me })
+	assert.equal(three.insts[f.me].tough, 2)
+	f.g.insts[f.me].tough = 1
+	f.g.insts[f.v].tough = 0
+	let g = playIt(f.g, guard)
+	assert.equal(g.queue[0].kind, 'choose')
+	g = settle(apply(g, { t: 'answer', player: 0, value: 0 }))
+	assert.equal(g.insts[f.me].tough, 2)
+	g = drive(playIt(g, fist), [], [f.v], [0])
+	assert.deepEqual([g.insts[f.v].dmg, g.insts[f.me].tough, g.insts[f.v].stun, g.insts[f.v].conf], [5, 1, 1, 1])
+})
+
+test("Colossus: Piotr's Studio digs for a Colossus card; Homesick and Rampaging Juggernaut strip tough", () => {
+	const f = fight('colossus')
+	const pl = f.g.players[0]
+	const own = pl.deck.find((u) => card(f.g.insts[u].code).st === 'colossus')!
+	const other = pl.deck.find((u) => !card(f.g.insts[u].code).st?.startsWith('colossus'))!
+	pl.deck = [other, own, ...pl.deck.filter((u) => u !== own && u !== other)]
+	const run = (g: Game, code: string, src: number) => resolveSteps(g, parse(card(code)).abilities[0].steps, { area: 0, player: 0, src })
+	const dug = run(f.g, '32003', f.me)
+	assert.ok(dug.players[0].hand.includes(own) && dug.players[0].discard.includes(other))
+	// the side scheme: 2 threat for each tough status card taken away
+	f.g.insts[f.me].tough = 2
+	const s = put(f.g, '32027', 'side', -1)
+	f.g.insts[s].thr = 2
+	const r = run(f.g, '32027', s)
+	assert.deepEqual([r.insts[f.me].tough, r.insts[s].thr], [0, 6])
+	// Homesick: surges only if there was nothing to discard
+	for (const [n, surges] of [[2, false], [0, true]] as const) {
+		f.g.insts[f.me].tough = n
+		const deck = f.g.areas[0].encDeck.length
+		let x = reveal(f.g, '32025').g
+		for (let k = 0; k < 10 && x.queue[0]?.kind === 'choose'; k++) {
+			const at = x.queue[0].options.findIndex((o) => /Discard this card|^No$/.test(String(o)))
+			x = apply(x, { t: 'answer', player: 0, value: at })
+		}
+		assert.equal(x.insts[f.me].tough, 0)
+		assert.equal(deck - x.areas[0].encDeck.length, surges ? 2 : 0) // the surge card (Advance) and its boost card
+	}
+})

@@ -807,6 +807,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		return [{ k: 'choose', options: ([['Stun a character', 'stun'], ['Confuse a character', 'conf'], ['Give a character a tough status card', 'tough']] as const).map(([label, st]) => ({ label, steps: [{ k: 'status', s: st, who: 'anyone' }] })) }]
 	if ((m = s.match(/^if this attack defeats an enemy, you may take (\d+) damage to repeat this ability$/i))) return [{ k: 'powerEnd', if: 'killed', steps: [{ k: 'again', hurt: Number(m[1]) }] }]
 	if ((m = s.match(/^until the end of the phase, while (.+?) or (.+?) is making a basic attack against that enemy, they get \+(\d+) ATK for that attack$/i))) return [{ k: 'prey', by: [m[1], m[2]].map((x) => x.toLowerCase()), n: Number(m[3]) }]
+	if ((m = s.match(/^place (\d+) threat here for each (?:tough status card discarded this way|thing paid)$/i))) return [{ k: 'threat', n: { mul: Number(m[1]), count: 'thing paid' }, on: 'thisCard' }]
 	if ((m = s.match(/^discard each stunned and confused status card from (.+)$/i)) && whoOf(m[1], names)) return (['stun', 'conf'] as const).map((k) => ({ k: 'clearStatus', who: whoOf(m![1], names)!, s: k, all: true }))
 	if ((m = s.match(/^for this activation, the villain gets \+(\d+) SCH and \+\1 ATK for each (upgrade you control)$/i))) return [{ k: 'attackPlus', n: { mul: Number(m[1]), count: m[2] }, stat: 'atk' }]
 	if ((m = s.match(/^search your collection for 1 (\w+) upgrade from any aspect and attach it facedown here$/i))) return [{ k: 'collect', trait: m[1].toLowerCase() }]
@@ -1295,6 +1296,13 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		return w ? [{ k: 'status', s: m[1].toLowerCase() === 'stun' ? 'stun' : 'conf', who: w }] : null
 	}
 	if ((m = s.match(/^you are (stunned|confused)$/i))) return [{ k: 'status', s: m[1].toLowerCase() === 'stunned' ? 'stun' : 'conf', who: 'hero' }]
+	if ((m = s.match(/^give your hero (\d+) tough status cards$/i))) return Array.from({ length: Number(m[1]) }, (): Step => ({ k: 'status', s: 'tough', who: 'hero' }))
+	// Colossus: spending tough status cards
+	if (/^you may discard a tough status card from your hero to stun and confuse that enemy$/i.test(s))
+		return [{ k: 'ifStatus', s: 'tough', who: 'hero', steps: [{ k: 'choose', options: [{ label: 'Discard a tough status card to stun and confuse that enemy', steps: [{ k: 'clearStatus', who: 'hero', s: 'tough' }, { k: 'status', s: 'stun', who: 'that' }, { k: 'status', s: 'conf', who: 'that' }] }, { label: 'No', steps: [] }] }] }]
+	if (/^discard this card and each tough status card from your identity$/i.test(s)) return [{ k: 'discardSelf' }, { k: 'clearStatus', who: 'hero', s: 'tough', all: true }]
+	if (/^if you discarded no tough status cards this way, this card gains surge$/i.test(s)) return [{ k: 'surgeIfNot' }]
+	if (/^discard each tough status card from each friendly character$/i.test(s)) return [{ k: 'clearStatus', who: 'anyFriendly', s: 'tough', all: true }]
 	if ((m = s.match(/^give (.+?) a tough status card$/i))) {
 		const t = m[1].toLowerCase()
 		const w = villainNames.some((v) => v.toLowerCase() === t) || t === 'the villain' || t === 'him' || t === 'her' ? 'villain' : whoOf(m[1], names)
@@ -1335,7 +1343,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^choose (?:a|an|1|one) (.+?) (?:card )?in your discard pile(?:,| and)\s*(add it to your hand|put it on top of your deck|shuffle it into your deck|put it into play)$/i)))
 		return [{ k: 'search', what: m[1], zone: 'discard', then: /hand/i.test(m[2]) ? 'hand' : /top/i.test(m[2]) ? 'top' : /shuffle/i.test(m[2]) ? 'shuffle' : 'play' }]
 	if ((m = s.match(/^put (?:a|an|1) (.+?) from your discard pile into play$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'play' }]
-	if ((m = s.match(/^discard cards from (?:the )?top of your deck until you discard (?:a|an) (.+?)(?:,? (?:then|and) (add (?:that card|it|that \w+) to your hand|put (?:that card|it|that \w+) into play))?$/i)))
+	if ((m = s.match(/^discard cards from (?:(?:the )?top of )?your deck until you discard (?:a|an) (.+?)(?:,? (?:then|and) (add (?:that card|it|that \w+) to your hand|put (?:that card|it|that \w+) into play))?$/i)))
 		return [{ k: 'deckUntil', what: m[1], then: !m[2] ? undefined : /hand/i.test(m[2]) ? 'hand' : 'play' }]
 	if ((m = s.match(/^discard cards from the top of the encounter deck until (?:you discard )?an? (.+?)(?: is discarded)?$/i))) return [{ k: 'encMill', n: 99, until: m[1] }]
 	if ((m = s.match(/^at the end of (?:the|this) (phase|round|turn|your turn),? (.+)$/i))) {
@@ -1627,6 +1635,11 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 		}
 		if (last?.k === 'asPlayer' && (m2 = p.match(/^if (.+?) is already stunned or confused, this card gains surge\.?$/i)) && m2[1].toLowerCase() === last.name) {
 			last.steps.unshift(...(['stun', 'conf'] as const).map((x): Step => ({ k: 'ifStatus', s: x, who: 'hero', steps: [{ k: 'surge' }] })))
+			continue
+		}
+		// "Discard cards from your deck until you discard a Colossus card. Add that card to your hand."
+		if (last?.k === 'deckUntil' && !last.then && /^(?:add|return) that card to your hand\.?$/i.test(p)) {
+			last.then = 'hand'
 			continue
 		}
 		const st = sentence(p, names, villainNames)

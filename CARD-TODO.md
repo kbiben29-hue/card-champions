@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**62 of 209 jobs done. 2522 of 4188 cards (60%) need nothing more.**
+**63 of 209 jobs done. 2529 of 4188 cards (60%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (43/71)
+## 2. Heroes (44/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -88,7 +88,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-valk** ~~Valkyrie (Brunnhilde)~~
 - [x] **H-warm** ~~War Machine (James Rhodes)~~
 - [x] **H-iceman** ~~Iceman (Bobby Drake)~~
-- [ ] **H-colossus** Colossus (Piotr Rasputin) · 9
+- [x] **H-colossus** ~~Colossus (Piotr Rasputin)~~
 - [ ] **H-cable** Cable (Nathan Summers) · 11
 - [ ] **H-psylocke** Psylocke (Betsy Braddock) · 18
 - [ ] **H-jubilee** Jubilee (Jubilation Lee) · 4
@@ -146,7 +146,7 @@ The cards any hero can put in a deck.
 - [ ] **A-basic-d-h** Basic D-H · 31
 - [ ] **A-basic-i-p** Basic I-P · 27
 - [ ] **A-basic-q-s** Basic Q-S · 20
-- [ ] **A-basic-t-z** Basic T-Z · 13
+- [ ] **A-basic-t-z** Basic T-Z · 12
 - [ ] **A-pool-a-z** 'Pool A-Z · 23
 
 ## 4. Villains (2/59)
@@ -236,7 +236,7 @@ By the box they came in.
 - [ ] **M-gambit** Gambit · 4
 - [ ] **M-rogue** Rogue · 4
 - [ ] **M-mojo** Mojo Mania · 35
-- [ ] **M-next_evol** NeXt Evolution · 34
+- [ ] **M-next_evol** NeXt Evolution · 33
 - [ ] **M-deadpool** Deadpool · 6
 - [ ] **M-aoa** Age of Apocalypse · 84
 - [ ] **M-iceman** Iceman · 3

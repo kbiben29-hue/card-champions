@@ -2071,7 +2071,8 @@ function setStatus(g: Game, uid: number, s: 'stun' | 'conf' | 'tough') {
 	const i = g.insts[uid]
 	if (!i) return
 	if (s !== 'tough' && (kw(g, uid, 'stalwart') || stopped(g, s, uid, s === 'stun' ? "can't be stunned" : "can't be confused"))) return
-	const max = s === 'tough' ? (textOf(i).rules.some((r) => r.k === 'toughs') ? Infinity : 1) : kw(g, uid, 'steady') ? 2 : 1
+	const more = textOf(i).rules.find((r) => r.k === 'toughs')
+	const max = s === 'tough' ? (more?.k === 'toughs' ? (more.n ?? Infinity) : 1) : kw(g, uid, 'steady') ? 2 : 1
 	const k = s
 	// "When … would be stunned or confused, discard this card instead"
 	if (s !== 'tough' && i[k] < max && emit(g, statusEv(g, 'statusing', uid))) return
@@ -4503,18 +4504,29 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return next()
 		}
 		case 'clearStatus': {
-			const t = refs(s.who)
+			// "each tough status card from each friendly character": everybody, no choice
+			const t = s.all && s.who === 'anyFriendly' ? friends(g, ctx.area) : refs(s.who)
 			if (!t) return false
+			let toughs = 0
 			for (const u of t) {
 				const x = g.insts[u]
 				if (!x) continue
-				if (s.all && s.s && s.s !== 'tough') {
+				if (s.all && s.s === 'tough') {
+					for (; x.tough > 0; toughs++) dropTough(g, u)
+					continue
+				}
+				if (s.all && s.s) {
 					x[s.s] = 0
 					continue
 				}
 				const which = s.s ?? (x.stun ? 'stun' : x.conf ? 'conf' : 'tough')
 				if (which === 'tough') dropTough(g, u)
 				else if (x[which] > 0) x[which]--
+			}
+			// "… for each tough status card discarded this way" / "If you discarded no tough status cards this way …"
+			if (s.all && s.s === 'tough') {
+				ctx.paid = { n: toughs, cards: [] }
+				ctx.did = toughs > 0
 			}
 			return next()
 		}
