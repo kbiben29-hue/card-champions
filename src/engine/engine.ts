@@ -4715,7 +4715,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'pickMany': {
 			const all = targetsFor(g, s.who, ctx, attackTag)
-			const max = s.max === 'X' ? (ctx.paid?.n ?? 0) : s.max
+			const max = s.max === 'X' ? (ctx.paid?.n ?? 0) : s.max === 'types' ? new Set(g.paid ?? '').size : s.max
 			// (what paid for it isn't a choice)
 			ctx.picks = (ctx.picks ?? []).filter((u) => all.includes(u))
 			if (j.pick !== undefined && all.includes(j.pick) && !ctx.picks.includes(j.pick)) ctx.picks.push(j.pick)
@@ -4731,6 +4731,11 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				return false
 			}
 			return next()
+		}
+		case 'perType': {
+			j.i++
+			pushSteps(g, Array.from({ length: new Set(g.paid ?? '').size }, () => s.steps).flat(), ctx)
+			return false
 		}
 		case 'returnNamed': {
 			const u = Object.values(g.insts).find((x) => x.ctrl === p && x.zone === 'play' && face(x).n.toLowerCase() === s.name.toLowerCase())

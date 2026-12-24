@@ -5132,3 +5132,43 @@ test('Psylocke: Psionic Redirect confuses the attacker and Chimera grows with [m
 	while (b.queue[0] && !b.log.some((l) => /Chimera attacks/.test(l.t)) && n++ < 30) b = answer(b, null)
 	assert.ok(b.log.some((l) => l.t.includes(`Chimera gets +2 ATK`)), b.log.slice(-6).map((l) => l.t).join(' | '))
 })
+
+test('Jubilee: Blinding Flash and Grande Finale count the resource types paid; Shopping Spree fetches an Item', () => {
+	const { g, v, me } = fight('jubilee')
+	const minion = put(g, '01101', 'engaged', -1)
+	const steps = (code: string) => parse(card(code)).abilities.flatMap((a) => a.steps)
+	assert.equal(JSON.stringify(['47003', '47006', '47009'].flatMap(steps)).includes('manual'), false)
+	const run = (code: string, paid: string) => {
+		g.paid = paid
+		let a = resolveSteps(g, steps(code), { area: 0, player: 0, src: put(g, code, 'play') })
+		let n = 0
+		while (a.queue[0]?.kind === 'target' && n++ < 8) a = answer(a, a.queue[0].options!.includes(v) ? v : (a.queue[0].options![0] as number))
+		return a
+	}
+	const one = run('47006', 'ee')
+	assert.deepEqual([one.insts[v].stun, one.insts[v].conf, one.insts[minion].stun], [1, 1, 0])
+	const two = run('47006', 'ew')
+	assert.deepEqual([v, minion].map((u) => [two.insts[u].stun, two.insts[u].conf]), [[1, 1], [1, 1]])
+	// one hit, then one more for each of the two types
+	assert.equal(run('47009', 'emm').insts[v].dmg, 6)
+	// played for real, with a mental and an energy card: the choices follow what was paid
+	const real = fight('jubilee', ['47006', '01089', '01088'])
+	const foe = put(real.g, '01101', 'engaged', -1)
+	let r = apply(real.g, { t: 'play', player: 0, uid: real.ids[0], pay: [] })
+	let k = 0
+	while (r.queue[0] && k++ < 10) r = answer(r, r.queue[0].options!.includes(real.ids[1]) ? real.ids[1] : r.queue[0].options!.includes(real.ids[2]) ? real.ids[2] : (r.queue[0].options![0] as number))
+	assert.deepEqual([r.insts[real.v].stun, r.insts[foe].conf], [1, 1], r.log.slice(-8).map((l) => l.t).join(' | '))
+	const item = parse(card('47003')).abilities.find((a) => a.timing === 'whenDefeated')!.steps
+	assert.deepEqual(item, [{ k: 'search', what: 'Item card', zone: 'deckDiscard', then: 'play' }])
+	// emptied: the player who did it digs the item out
+	const spree = put(g, '47003', 'side')
+	g.insts[spree].doomed = true
+	g.insts[spree].hit = { src: g.players[0].ident, player: 0, how: 'thwart', basic: false, excess: 0, exact: false }
+	const found = g.players[0].deck.find((u) => / Item\b|^Item\b/.test(card(g.insts[u].code).tr ?? ''))!
+	assert.ok(found)
+	let d = resolveSteps(g, [{ k: 'heal', n: 1, who: 'hero' }], { area: 0, player: 0, src: me })
+	let n = 0
+	while (d.queue[0] && n++ < 6) d = answer(d, d.queue[0].options![0] as number)
+	assert.equal(card(d.insts[found].code).tr?.includes('Item'), true)
+	assert.ok(['play', 'attached'].includes(d.insts[found].zone) || Object.values(d.insts).some((x) => ['play', 'attached'].includes(x.zone) && (card(x.code).tr ?? '').includes('Item')), d.log.slice(-6).map((l) => l.t).join(' | '))
+})

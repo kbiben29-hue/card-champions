@@ -194,7 +194,8 @@ export type Step =
 	| { k: 'gainTrait'; trait: string; round?: true }
 	| { k: 'ifTrait'; trait: string; yes: Step[]; no: Step[] }
 	| { k: 'ifFinal'; yes: Step[]; no: Step[] }
-	| { k: 'pickMany'; who: Who; max: number | 'X' }
+	| { k: 'pickMany'; who: Who; max: number | 'X' | 'types' /* different resource types paid */ }
+	| { k: 'perType'; steps: Step[] } // once for each different resource type paid
 	| { k: 'returnNamed'; name: string }
 	/** discard this card of yours from your hand or from play */
 	| { k: 'dropNamed'; name: string }
@@ -1352,6 +1353,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		return [{ k: 'search', what: m[1].replace(/^(a|an|1|one)\s+/i, ''), zone: /discard pile/i.test(s) ? 'deckDiscard' : 'deck', then: /play/i.test(m[2]) ? 'play' : 'hand' }]
 	if ((m = s.match(/^search the top (\d+) cards of your deck for (.+?)(?:,| and)\s*(add (?:it|that card) to your hand|put (?:it|that card) into play)(?:\.? shuffle .*|,? then (?:shuffle|discard) .*)?$/i)))
 		return [{ k: 'search', what: m[2].replace(/^(a|an|1|one)\s+/i, ''), zone: 'deck', top: Number(m[1]), then: /play/i.test(m[3]) ? 'play' : 'hand' }]
+	if ((m = s.match(/^(?:the player who defeated this scheme|the defeating player) searches their deck( and discard pile)? for (?:an? )?(.+?) and (puts it into play|adds it to their hand)$/i))) return [{ k: 'search', what: m[2], zone: m[1] ? 'deckDiscard' : 'deck', then: /play/i.test(m[3]) ? 'play' : 'hand' }]
 	if ((m = s.match(/^(?:add|return) (?:a|an|1|one) (.+?) from your discard pile to your hand$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'hand' }]
 	if ((m = s.match(/^choose (?:a|an|1|one) (.+?) (?:card )?in your discard pile(?:,| and)\s*(add it to your hand|put it on top of your deck|shuffle it into your deck|put it into play)$/i)))
 		return [{ k: 'search', what: m[1], zone: 'discard', then: /hand/i.test(m[2]) ? 'hand' : /top/i.test(m[2]) ? 'top' : /shuffle/i.test(m[2]) ? 'shuffle' : 'play' }]
@@ -2691,6 +2693,9 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	/** whole effects of single cards, as steps (the printed words stay in Ability.text) */
 	const known1 = (b: string) =>
 		b
+			// Jubilee: the more kinds of resource paid, the more enemies
+			.replace(/Choose X enemies, where X is the number of different resource types .*?used to pay for this event\. Stun and confuse each chosen enemy\./, () => `${D({ k: 'pickMany', who: 'enemy', max: 'types' })}. ${D({ k: 'status', s: 'stun', who: 'picks' })}. ${D({ k: 'status', s: 'conf', who: 'picks' })}.`)
+			.replace(/For each different resource type .*?used to pay for this card, choose an enemy and deal (\d+) damage to it\./, (_w, n) => `${D({ k: 'perType', steps: [{ k: 'dmg', n: Number(n), to: 'enemy' }] })}.`)
 			// Nick Fury: threat on his suit form upgrade
 			.replace(/If this attack defeats an enemy, choose:\n• Place threat on your suit form upgrade equal to that enemy's printed SCH\.\n• Change to Stealth suit form\./, () => `${D({ k: 'powerEnd', if: 'killed', steps: [{ k: 'choose', options: [{ label: "Place threat on your suit form upgrade equal to that enemy's printed SCH", steps: [{ k: 'threat', n: { expr: 'fallen' }, on: 'suit' }] }, { label: 'Change to Stealth suit form', steps: [{ k: 'mass', to: 'stealth' }] }] }] })}.`)
 			.replace(/If you are in Stealth suit form, you may place that threat on your suit form upgrade\. Otherwise, you may change to Stealth suit form\./, () => `${D({ k: 'ifTrait', trait: 'stealth suit form', yes: [{ k: 'ifDid', steps: [{ k: 'choose', options: [{ label: 'Place that threat on your suit form upgrade', steps: [{ k: 'threat', n: { expr: 'lifted' }, on: 'suit' }] }, { label: 'No', steps: [] }] }] }], no: [{ k: 'choose', options: [{ label: 'Change to Stealth suit form', steps: [{ k: 'mass', to: 'stealth' }] }, { label: 'No', steps: [] }] }] })}.`)
