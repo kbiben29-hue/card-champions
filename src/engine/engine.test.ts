@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { card, CARDS, heroes, scenarios } from '../data/data'
-import { pileCards, actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, removeThreat, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
+import { card, CARDS, heroes, scenarios, setCards } from '../data/data'
+import { countOf, pileCards, actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, removeThreat, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -6097,4 +6097,47 @@ test('Hercules: Protect Humanity turns the attack on an ally, and Hercules can s
 	const left = settle(answer(a, null))
 	assert.equal(left.insts[ob].ctr, 3)
 	assert.ok(left.log.some((l) => /to Amadeus Cho/.test(l.t)))
+})
+
+test('Hercules: Gift cards count for Son of Zeus, Olympus, the Gauntlets and Appeal to Athena', () => {
+	const { g, me } = fight('hercules')
+	const gifts = () => countOf(g, 0, 0, 'gift card you control')
+	const up = put(g, '59013', 'play')
+	g.insts[up].ex = true
+	g.insts[me].ex = true
+	const zeus = (x: Game) => settle(run(x, '59010', me))
+	let a = zeus(g)
+	assert.equal(a.insts[me].ex, false)
+	assert.equal(a.insts[up].ex, true)
+	const made = setCards('hercules_gift_deck').slice(0, 3).map((c) => put(g, c.c, 'play'))
+	assert.equal(gifts(), made.length)
+	const hand = g.players[0].hand.length
+	a = zeus(g)
+	assert.equal(a.insts[up].ex, false)
+	assert.equal(a.insts[me].tough, 1)
+	assert.equal(a.players[0].hand.length, hand + 1)
+	assert.equal(settle(run(g, '59012', me)).players[0].pool, 'www')
+	put(g, '59035', 'play')
+	assert.equal(gifts(), 0)
+	assert.equal(settle(run(g, '59012', me)).players[0].pool, '')
+})
+
+test('Hercules: Appeal to Athena can be paid off, God of War sends every minion', () => {
+	const { g } = fight('hercules')
+	g.players[0].form = 'alter'
+	g.insts[g.players[0].ident].code = g.players[0].alter
+	const ob = put(g, '59035', 'play')
+	const off = actionsFor(g, 0, ob).find((a) => a.intent.t === 'ability' && !a.why)!
+	let a = apply(g, off.intent)
+	if (a.queue[0]?.kind === 'choose') a = apply(a, { t: 'answer', player: 0, value: 0 })
+	a = settle(a)
+	assert.equal(a.insts[a.players[0].ident].ex, true)
+	assert.ok(a.insts[ob].zone !== 'play')
+	// he is in alter-ego form: the minion attacks all the same, so nothing is dug out
+	const m = put(g, '01101', 'engaged')
+	const before = a.players[0].ident
+	const hp = g.insts[before].dmg
+	const hit = settle(resolveSteps(g, parse(card('59040')).abilities[0].steps, { area: 0, player: 0, src: ob }))
+	assert.ok(hit.insts[before].dmg > hp)
+	assert.equal(Object.values(hit.insts).filter((x) => x.zone === 'engaged').length, 1, `${m}`)
 })

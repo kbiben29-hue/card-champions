@@ -215,7 +215,7 @@ export type Step =
 	| { k: 'lookTop'; n: number; rest?: 'bottom' }
 	| { k: 'manualLook'; n: number }
 	/** me: they all attack you, in any form; acts: each activates against the player it is engaged with */
-	| { k: 'traitAttack'; trait: string; mine: boolean; me?: true; acts?: true }
+	| { k: 'traitAttack'; trait: string; mine: boolean; me?: true; acts?: true; /** attacks even a player in alter-ego form */ attack?: true }
 	| { k: 'choosePlayer'; ready?: true }
 	| { k: 'win' }
 	| { k: 'setAside'; what: string[] }
@@ -272,7 +272,7 @@ export type Step =
 	| { k: 'special'; on: string; label?: string; mine: boolean; one: boolean }
 	| { k: 'redirectAttack'; to?: string }
 	/** Hercules: his gift deck and labor deck (hercules() in engine.ts) */
-	| { k: 'hercules'; do: 'gift' | 'labor' | 'hydra' | 'pathos' | 'cho' | 'guard' | 'attach'; on?: number }
+	| { k: 'hercules'; do: 'gift' | 'labor' | 'hydra' | 'pathos' | 'cho' | 'guard' | 'attach' | 'zeus' | 'gauntlet'; on?: number }
 	/** this card takes the damage instead (only what is over `over`), and is discarded at `max` */
 	| { k: 'absorb'; n: Num; max?: number; over?: number }
 	/** lose a counter for each damage and prevent that much (all: one counter prevents everything) */
@@ -2820,6 +2820,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/Find an encounter side scheme that is not in play and reveal it, .*attach this card to it\. Place 6 additional threat (?:on it|here)\./, () => `${D({ k: 'hercules', do: 'pathos' })}.`)
 			.replace(/Find Amadeus Cho and put him into play\./, () => `${D({ k: 'hercules', do: 'cho' })}.`)
 			.replace(/choose 1 of your allies\. The villain attacks that ally instead\. After that attack resolves, if Hercules defended, remove 1 labor counter from here\./, () => `${D({ k: 'hercules', do: 'guard' })}.`)
+			.replace(/^Ready Hercules\. If you control at least:[\s\S]*draw 1 card\./, () => `${D({ k: 'ready', who: 'hero' })}. ${D({ k: 'hercules', do: 'zeus' })}.`)
+			.replace(/Hercules gains retaliate 1 for that attack for each (?:\[\[)?Gift(?:\]\])? card you control\./, () => `${D({ k: 'hercules', do: 'gauntlet' })}.`)
+			.replace(/generate a \[wild\] resource for each (?:\[\[)?Gift(?:\]\])? card you control\./, () => `${D({ k: 'resource', r: 'w', n: { mul: 1, count: 'gift card you control' } })}.`)
+			.replace(/Exhaust Hercules or spend/, 'Exhaust your identity or spend')
+			.replace(/(Each minion attacks the player it is engaged with)[^.]*\.\s*If no minion activates this way, .+$/, () => `${D({ k: 'traitAttack', trait: '', mine: false, acts: true, attack: true })}. ${D({ k: 'otherwise', steps: [{ k: 'encMill', n: 99, until: 'minion' }, { k: 'thatCard', then: 'reveal' }] })}.`)
 			// Iron Fist: chi counters on his identity
 			.replace(/remove all but (\d+) chi counters from here and heal 1 damage for each chi counter removed this way\./, (_w, n) => `${D({ k: 'trimCounters', keep: Number(n) })}.`)
 			.replace(/Search your deck and discard pile for a (?:\[\[)?Technique(?:\]\])? card\. Put that card into play\./, () => `${D({ k: 'search', what: 'technique card', zone: 'deckDiscard', then: 'play' })}.`)
@@ -3006,7 +3011,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			// Lost Visor
 			.replace(/→ add [^.]+? to your hand and remove ([^.]+?) from the game\./, (_w, x: string) => `→ ${D({ k: 'unstash' })}. Remove ${x} from the game.`)
 	// "Surge.<b>When Revealed</b>: …" — a new ability starts at a bold timing word, even on the same line
-	const raw = (c.x ?? '')
+	// God of War: the card data lost its "When Revealed" label
+	const raw = ((c.c === '59040' ? '<b>When Revealed</b>: ' : '') + (c.x ?? ''))
 		.replace(/^([^<\n—]{2,40}?)\s*—\s*(<b>Special<\/b>)\s*:/gm, '<i>$1</i> — $2:')
 		.replace(/Alter_Ego/g, 'Alter-Ego')
 		// "<b>Hero Action</b> Deal yourself…": the colon is missing

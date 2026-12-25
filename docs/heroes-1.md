@@ -39,3 +39,4 @@ Moved from CLAUDE.md.
 
   **Hercules** (`hercules` step, not `Player.special`): gift and labor cards are only made when they come out (random = shuffled deck; old saves need nothing). `LABORS` attachments go to the victory display in `defeated()`
   (moment `toVictory`). Protect Humanity sets `onAlly` / `labor` on the activate job: others may defend, else the ally takes it. A labor with nothing to attach to goes to `removed` = back in the deck.
+  Gift counts are always `countOf(…, 'gift card you control')` (Appeal to Athena makes it 0). Son of Zeus (`zeus`) takes every row reached; God of War's `traitAttack` has `attack` (no scheming in alter-ego).

@@ -177,6 +177,8 @@ export function countOf(g: Game, area: number, p: number, what: string, src = -1
 		return u === undefined ? 0 : (C(g, u).cost ?? 0)
 	}
 	const w = what.toLowerCase().replace(/^(a|an) /, '').replace(/\s*\(including [^)]*\)/, '')
+	// Appeal to Athena: you are considered to control no Gift cards
+	if (/^gift cards? you control$/.test(w) && Object.values(g.insts).some((x) => x.code === '59035' && x.zone === 'play' && x.ctrl === p)) return 0
 	// "for each card exhausted / counter removed / resource spent this way" (paidBody() in text.ts)
 	if (/^things? paid$/.test(w)) return paid?.n ?? 0
 	if (paid && /^different aspect discarded this way\b/.test(w)) return new Set(paid.cards.map((u) => C(g, u).f).filter((f) => ['aggression', 'justice', 'leadership', 'protection'].includes(f))).size
@@ -4839,6 +4841,28 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				Object.assign(I(g, u), { area, ctrl: p })
 				g.jobs.push({ k: 'reveal', area, player: p, uid: u, step: 0, fromDeck: false })
 			}
+			const gifts = () => countOf(g, area, p, 'gift card you control')
+			if (s.do === 'gauntlet') {
+				const aj = attackJob(g)
+				const n = gifts()
+				if (aj && n) aj.heroRetaliate = { player: p, n: (aj.heroRetaliate?.n ?? 0) + n }
+				return next()
+			}
+			if (s.do === 'zeus') {
+				// "if you control at least 1 / 2 / 3": every row you reach
+				const n = gifts()
+				const tired = n ? table(g, area).filter((x) => x.ctrl === p && x.ex && face(x).t === 'upgrade' && face(x).f === 'hero').map((x) => x.uid) : []
+				if (tired.length > 1 && j.pick === undefined) {
+					ask(g, { who: p, kind: 'target', options: tired, text: `${srcName}: ready which upgrade?`, card: src, why: 'pick' })
+					return false
+				}
+				const u = j.pick ?? tired[0]
+				j.pick = undefined
+				if (u !== undefined) readyCard(g, u, ctx)
+				j.i++
+				pushSteps(g, [...(n >= 2 ? [{ k: 'status', s: 'tough', who: 'hero' } as Step] : []), ...(n >= 3 ? [{ k: 'draw', n: 1, each: false } as Step] : [])], ctx)
+				return false
+			}
 			if (s.do === 'gift') {
 				const u = top('hercules_gift_deck')
 				j.i++
@@ -6023,7 +6047,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				const able = list.filter((x) => !banned(g, 'activate', x.uid) && !g.players[x.ctrl]?.out)
 				ctx.did = able.length > 0
 				j.i++
-				for (const x of able.reverse()) g.jobs.push(s.me ? { ...activation(g, area, x.uid, p, 'attack'), by: src } : { ...activation(g, area, x.uid, x.ctrl, 'attack'), auto: true })
+				for (const x of able.reverse()) g.jobs.push(s.me ? { ...activation(g, area, x.uid, p, 'attack'), by: src } : { ...activation(g, area, x.uid, x.ctrl, 'attack'), ...(s.attack ? {} : { auto: true }) })
 				return false
 			}
 			ctx.did = list.length > 0
