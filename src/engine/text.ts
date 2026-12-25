@@ -81,7 +81,7 @@ export type Step =
 	| { k: 'choose'; options: { label: string; steps: Step[] }[] }
 	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'bottom' | 'shuffle' | 'under'; top?: number; may?: boolean; /** up to this many, one after the other */ upTo?: number }
 	| { k: 'deckUntil'; what: string; then?: 'hand' | 'play' }
-	| { k: 'branch'; mode: 'res' | 'form' | 'ask' | 'name'; rows: { cond: string; steps: Step[] }[] }
+	| { k: 'branch'; mode: 'res' | 'aspect' | 'form' | 'ask' | 'name'; rows: { cond: string; steps: Step[] }[] }
 	| { k: 'later'; when: 'phase' | 'round' | 'turn'; steps: Step[] }
 	| { k: 'ifPvp'; steps: Step[] }
 	/** change form; to: 'giant' / 'tiny' / 'other' (hero form), 'hero' / 'alter', or that side's card code */
@@ -1094,7 +1094,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^(?:that|the chosen) (?:enemy|minion|villain) attacks you$/i.test(s)) return [{ k: 'enemyAttacks', who: 'that' }]
 	if (/^put (?:that|the chosen) (?:ally|card|upgrade|support) into play(?: under your control)?$/i.test(s)) return [{ k: 'putThat' }]
 	if (/^place this card in the [\w -]+ discard pile$/i.test(s)) return [{ k: 'discardSelf' }]
-	if ((m = s.match(/^discard (?:a|an|1|one) (stun|confused?|tough|stun or confuse)?\s*status cards? from (your hero|your identity|.+)$/i))) {
+	if ((m = s.match(/^(?:discard|remove) (?:a|an|1|one) (stun|confused?|tough|stun or confuse)?\s*status cards? from (your hero|your identity|.+)$/i))) {
 		const w = whoOf(m[2], names)
 		if (w) return [{ k: 'clearStatus', who: w, s: !m[1] || /or/i.test(m[1]) ? undefined : (m[1].toLowerCase().startsWith('conf') ? 'conf' : (m[1].toLowerCase() as 'stun')) }]
 	}
@@ -1227,7 +1227,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		return [{ k: 'status', s: 'tough', who: /villain/i.test(m[1]) ? 'villain' : /that/i.test(m[1]) ? 'that' : 'thisCard' }]
 	if ((m = s.match(/^deal (\d+) damage to that (hero|character|enemy|minion|ally)$/i))) return [{ k: 'dmg', n: Number(m[1]), to: 'that' }]
 	// only a question while you are in hero form
-	if (/^you may flip to (?:your )?alter-ego form$/i.test(s)) return [{ k: 'branch', mode: 'form', rows: [{ cond: 'hero form', steps: [{ k: 'choose', options: [{ label: 'Flip to alter-ego', steps: [{ k: 'flip', to: 'alter' }] }, { label: 'No', steps: [] }] }] }] }]
+	if (/^you may flip to (?:your )?alter-ego(?: form)?$/i.test(s)) return [{ k: 'branch', mode: 'form', rows: [{ cond: 'hero form', steps: [{ k: 'choose', options: [{ label: 'Flip to alter-ego', steps: [{ k: 'flip', to: 'alter' }] }, { label: 'No', steps: [] }] }] }] }]
 	if (/^(?:that attack does not get a boost card|do not give it a boost card for this activation)$/i.test(s)) return [{ k: 'extraBoost', n: -1 }]
 	if (/^give (?:this enemy|him|her|it) another boost card$/i.test(s)) return [{ k: 'extraBoost', n: 1 }]
 	if ((m = s.match(/^deal yourself (\d+|an?) (?:facedown )?encounter cards?$/i)))
@@ -1527,6 +1527,13 @@ function fallback(s: string, names: string[], villainNames: string[]): Step[] | 
 		const y = sentence(m[1], names, villainNames)
 		if (y) return [{ k: 'choose', options: [{ label: `Discard this card: ${m[1]}`, steps: [{ k: 'discardSelf' }, ...y] }, { label: 'No', steps: [] }] }]
 	}
+	// "Give a hero +1 THW, …": in a team game, you pick whose
+	if ((m = s.match(/^give a hero (\+\d+ (?:ATK|THW|DEF).*)$/i))) {
+		const y = again(`your hero gets ${m[1]}`)
+		if (y) return [{ k: 'choosePlayer' }, ...y]
+	}
+	// Universal Church of Truth
+	if (/^exhaust that player identity and stun it$/i.test(s)) return [{ k: 'exhaust', who: 'hero' }, { k: 'status', s: 'stun', who: 'hero' }]
 	if ((m = s.match(/^until the end of the (?:phase|round|turn),? (.+)$/i))) {
 		const t = again(m[1] + ' until the end of the phase')
 		if (t) return t
@@ -1635,7 +1642,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 				const c = l.match(/^(.+?)(?:\s+[-–—]\s+|,\s*)(.+)$/)
 				return c ? { cond: c[1].replace(/^if you are /i, ''), text: c[2] } : { cond: l, text: '' }
 			})
-		const mode = /resource/.test(head) ? 'res' : rows.every((r) => /(hero|alter-ego) form$/i.test(r.cond)) ? 'form' : rows.every((r) => NAMES.identities.has(r.cond.toLowerCase()) || names.slice(0, 2).includes(r.cond) || /^(angel|archangel)$/i.test(r.cond)) ? 'name' : 'ask'
+		const mode = /resource/.test(head) ? 'res' : rows.every((r) => /(hero|alter-ego) form$/i.test(r.cond)) ? 'form' : rows.every((r) => NAMES.identities.has(r.cond.toLowerCase()) || names.slice(0, 2).includes(r.cond) || /^(angel|archangel)$/i.test(r.cond)) ? 'name' : /that card is/.test(head) && rows.every((r) => /^(aggression|justice|leadership|protection)$/i.test(r.cond)) ? 'aspect' : 'ask'
 		const out = rows.map((r) => ({ cond: r.cond, steps: /^all of the above\.?$/i.test(r.text) ? [{ k: 'noop' } as Step] : effect(r.text, names, villainNames) }))
 		return [...before, { k: 'branch', mode, rows: out }]
 	}
@@ -2215,6 +2222,7 @@ function eachNum(what: string, mul: number): Num | null {
 	if (m) return { expr: `milled:${m[1]}`, mul }
 	const res = w.match(/^(?:printed )?\[(energy|mental|physical|wild)\] resources? discarded this way$/)
 	if (res) return { expr: `milled:${res[1]}`, mul }
+	if (/^different aspect cards? discarded this way$/.test(w)) return { expr: 'milled:aspects', mul }
 	const diff = w.match(/^different (resource|card) types? discarded this way$/)
 	if (diff) return { expr: diff[1] === 'card' ? 'milled:types' : 'milled:kinds', mul }
 	if (/^treachery discarded this way$/.test(w)) return { expr: 'milled:treachery', mul }
@@ -3035,7 +3043,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			if (/^forced action$/i.test(label)) ab.must = true
 			if (/^first player /i.test(label)) ab.first = true
 			if (when) ab.when = when
-			const lim = body.match(/\(limit once per (round|phase|card)(?: per player)?\.?\)/i)
+			const lim = body.match(/\(limit once per (round|phase|card)(?: per player)?\.?\)/i) ?? body.match(/(?<=^|\. )limit once per (round|phase)\.(?=\s|$)/i)
 			if (lim) {
 				ab.limit = lim[1].toLowerCase() as 'round'
 				body = body.replace(lim[0], '').trim().replace(/\.\s*\.$/, '.')

@@ -5702,3 +5702,41 @@ test('Iron Fist: Meditation finds a Technique and the Book replays one from the 
 	x.players[0].discard = [t]
 	assert.equal(settle(run(x, '64007', book)).insts[t].zone, 'play')
 })
+
+test('Adam Warlock: Battle Mage follows the discarded aspect, once a phase; Regeneration Cycle and the Church', () => {
+	let g = ready(game('rhino', ['warlock']))
+	const me = g.players[0].ident
+	const v = g.areas[0].villain
+	const run = (from: Game, code: string, src: number, k = 0) => resolveSteps(from, parse(card(code)).abilities[k].steps, { area: 0, player: 0, src })
+	const pl = () => g.players[0]
+	// a Leadership card discarded: +1 to each stat this round
+	const stats = () => (['thw', 'atk', 'def'] as const).map((k) => stat(g, me, k))
+	const was = stats()
+	g.insts[pl().hand[0]].code = '01072' // Get Ready (leadership)
+	assert.equal(card('01072').f, 'leadership')
+	g = run(g, '21031a', me)
+	g = apply(g, { t: 'answer', player: 0, value: pl().hand[0] })
+	assert.deepEqual(stats(), was.map((n) => n + 1))
+	assert.equal(g.queue.length, 0)
+	assert.equal(parse(card('21031a')).abilities[0].limit, 'phase')
+	// status removal
+	g.insts[me].stun = 1
+	g = run(g, '21031b', me)
+	assert.equal(g.insts[me].stun, 0)
+	// Regeneration Cycle: 1 threat for each aspect among the 5 discarded
+	const main = g.areas[0].main
+	const thr = g.insts[main].thr
+	pl().deck.slice(0, 5).forEach((u, k) => (g.insts[u].code = ['01072', '01072', '01050', '01088', '01088'][k]))
+	const aspects = new Set(['01072', '01050', '01088'].map((c) => card(c).f).filter((f) => f !== 'basic' && f !== 'hero')).size
+	g.insts[me].ex = true // exhausted: only the discard option is left
+	g = run(g, '21066', put(g, '21066', 'play'))
+	while (g.queue[0]) g = apply(g, { t: 'answer', player: 0, value: 0 })
+	assert.equal(g.insts[main].thr, thr + aspects)
+	assert.equal(aspects, 2)
+	// Universal Church of Truth: resetting your deck exhausts and stuns you
+	put(g, '21068', 'side', -1)
+	g.insts[me].ex = false
+	pl().discard.push(...pl().deck.splice(0))
+	g = settle(resolveSteps(g, [{ k: 'draw', n: 1, each: false }], { area: 0, player: 0, src: v }))
+	assert.deepEqual([g.insts[me].ex, g.insts[me].stun], [true, 1])
+})

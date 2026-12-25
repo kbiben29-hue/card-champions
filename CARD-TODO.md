@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**72 of 209 jobs done. 2611 of 4188 cards (62%) need nothing more.**
+**73 of 209 jobs done. 2616 of 4188 cards (62%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (53/71)
+## 2. Heroes (54/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -99,7 +99,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-luke_cage** ~~Luke Cage (Luke Cage)~~
 - [x] **H-jessica_jones** ~~Jessica Jones (Jessica Jones)~~
 - [x] **H-iron_fist** ~~Iron Fist (Danny Rand)~~
-- [ ] **H-warlock** Adam Warlock (Adam Warlock) · 6
+- [x] **H-warlock** ~~Adam Warlock (Adam Warlock)~~
 - [ ] **H-nova** Nova (Sam Alexander) · 7
 - [ ] **H-spider_woman** Spider-Woman (Jessica Drew) · 5
 - [ ] **H-black_panther_shuri** Black Panther (Shuri) · 11
@@ -222,7 +222,7 @@ By the box they came in.
 - [ ] **M-ron** Ronan Modular Set · 5
 - [ ] **M-trors** The Rise of Red Skull · 5
 - [ ] **M-toafk** The Once and Future Kang · 13
-- [ ] **M-gmw** The Galaxy's Most Wanted · 34
+- [ ] **M-gmw** The Galaxy's Most Wanted · 33
 - [ ] **M-mts** The Mad Titan's Shadow · 20
 - [ ] **M-hood** The Hood · 29
 - [ ] **M-sm** Sinister Motives · 54

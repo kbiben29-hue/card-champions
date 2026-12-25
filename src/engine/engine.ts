@@ -110,6 +110,7 @@ export function evalExpr(g: Game, area: number, p: number, src: number, that: nu
 		// different resource types / card types
 		if (k === 'kinds') return new Set(milled.flatMap((u) => [...printedRes(g, u)])).size
 		if (k === 'types') return new Set(milled.map((u) => C(g, u).t)).size
+		if (k === 'aspects') return new Set(milled.map((u) => C(g, u).f).filter((f) => ['aggression', 'justice', 'leadership', 'protection', 'pool'].includes(f!))).size
 		if (k === 'treachery') return milled.filter((u) => C(g, u).t === 'treachery').length
 		if (k === 'boost') return milled.reduce((a, u) => a + boostOf(g, u), 0)
 		if (k === 'area') return milled.reduce((a, u) => a + areaIcons(g, u), 0)
@@ -4649,6 +4650,9 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				const names: Record<string, string> = { physical: 'p', energy: 'e', mental: 'm', wild: 'w' }
 				if (res.includes('w')) rows = s.rows.map((_, k) => k)
 				else rows = s.rows.map((r, k) => (res.includes(names[r.cond] ?? '?') ? k : -1)).filter((k) => k >= 0)
+			} else if (s.mode === 'aspect') {
+				const u = ctx.milled?.[ctx.milled.length - 1]
+				rows = s.rows.map((r, k) => (u !== undefined && g.insts[u] && C(g, u).f === r.cond.toLowerCase() ? k : -1)).filter((k) => k >= 0)
 			} else if (s.mode === 'name') {
 				const nm = formCard(g, p).n.toLowerCase()
 				rows = s.rows.map((r, k) => (r.cond.toLowerCase() === nm ? k : -1)).filter((k) => k >= 0)
