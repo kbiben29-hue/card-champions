@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios } from '../data/data'
-import { actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, removeThreat, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
+import { pileCards, actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, removeThreat, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -6001,4 +6001,52 @@ test('Ironheart: Political Retribution surges only with neither Lucia nor Rule b
 	const steps = parse(card('29032'), 'Riri Williams').abilities[0].steps
 	assert.deepEqual(steps.map((s) => s.k), ['ifInPlay', 'ifInPlay', 'ifInPlay'])
 	assert.deepEqual(parse(card('29031')).abilities.find((a) => a.timing === 'boost')!.steps, [{ k: 'dealMe' }])
+})
+
+test('doing a card by hand: look through a deck, take a card, and it is shuffled when you are done', () => {
+	const { g } = fight()
+	const pl = g.players[0]
+	const ally = pl.deck.find((u) => card(g.insts[u].code).t === 'ally')!
+	assert.ok(ally)
+	const ask = (line: string) => {
+		const x = structuredClone(g)
+		x.queue.unshift({ who: 0, kind: 'manual', text: '', lines: [line] })
+		return x
+	}
+	const done = (x: Game) => apply(x, { t: 'answer', player: 0, value: 1 })
+	const take = (x: Game, uid: number, op: 'hand' | 'enter' | 'discard' | 'reveal' | 'deck') => apply(x, { t: 'tool', player: 0, uid, op })
+	// closed unless a card is being done by hand; discard piles are always open
+	assert.equal(pileCards(g, 0, 'deck'), null)
+	assert.equal(pileCards(g, 0, 'encDeck'), null)
+	assert.ok(pileCards(g, 0, 'discard') && pileCards(g, 0, 'encDiscard'))
+	assert.throws(() => take(g, ally, 'hand'))
+	// a search: every card, in an order that gives nothing away
+	const s = ask('Search your deck for an ally and add it to your hand. Shuffle your deck.')
+	assert.equal(pileCards(s, 0, 'deck')!.length, pl.deck.length)
+	const a = take(s, ally, 'hand')
+	assert.ok(a.players[0].hand.includes(ally))
+	const b = done(a)
+	assert.equal(b.players[0].deck.length, pl.deck.length - 1)
+	assert.notDeepEqual(b.players[0].deck, a.players[0].deck)
+	assert.equal(take(s, ally, 'enter').insts[ally].zone, 'play')
+	// "look at the top 3": only those, and no shuffle unless the card says so
+	const t = ask('Look at the top three cards of your deck. Add 1 to your hand and discard the others.')
+	const top = pl.deck.slice(0, 3)
+	assert.deepEqual(pileCards(t, 0, 'deck'), top)
+	assert.throws(() => take(t, pl.deck[3], 'hand'))
+	const u = take(take(t, top[0], 'hand'), top[1], 'discard')
+	assert.deepEqual(pileCards(u, 0, 'deck'), [top[2]])
+	assert.deepEqual(done(u).players[0].deck, pl.deck.slice(2))
+	// from the discard pile back into the deck
+	assert.ok(take(u, top[1], 'deck').players[0].deck.includes(top[1]))
+	// the encounter deck: a minion comes straight into play
+	const mob = g.areas[0].encDeck[4]
+	g.insts[mob].code = '01101'
+	const e = take(ask('Search the encounter deck for a minion and put it into play engaged with you. Shuffle the encounter deck.'), mob, 'enter')
+	assert.equal(e.insts[mob].zone, 'engaged')
+	assert.ok(!e.areas[0].encDeck.includes(mob))
+	const trick = g.areas[0].encDeck.find((k) => card(g.insts[k].code).t === 'treachery')!
+	const f = take(ask('Search the encounter deck for a treachery and reveal it.'), trick, 'reveal')
+	assert.equal(f.insts[trick].zone, 'dealt')
+	assert.notEqual(settle(done(f)).insts[trick].zone, 'dealt')
 })

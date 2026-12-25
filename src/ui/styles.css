@@ -5659,3 +5659,139 @@ div.textcard.f-bas {
 	border-color: var(--gold);
 	font-weight: 700;
 }
+
+/* ───────── looking through a deck or discard pile ───────── */
+.mp-piles {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin: 0 0 10px;
+}
+.mp-piles .pile {
+	color: #111;
+	text-align: center;
+}
+.pile-view {
+	position: fixed;
+	inset: 0;
+	z-index: 950;
+	display: flex;
+	flex-direction: column;
+	padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+	background: radial-gradient(circle at 1px 1px, rgba(255, 210, 63, 0.1) 1px, transparent 1.6px) 0 0 / 10px 10px, #0b1020;
+	font-family: 'Comic Neue', 'Comic Sans MS', sans-serif;
+}
+.pile-view header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex: none;
+}
+.pile-view h2 {
+	margin: 0;
+	font-family: 'Bangers', Impact, sans-serif;
+	font-weight: 400;
+	letter-spacing: 1px;
+	font-size: 30px;
+	color: #ffd23f;
+	text-shadow: 2px 2px 0 #000;
+}
+.pv-close {
+	width: 46px;
+	height: 46px;
+	padding: 0;
+	font-size: 28px;
+	line-height: 1;
+}
+.pv-hint {
+	flex: none;
+	margin: 4px 0 10px;
+	font-size: 16px;
+	color: #fff;
+}
+.pv-grid {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	touch-action: pan-y;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+	grid-auto-rows: max-content;
+	gap: 10px;
+	align-content: start;
+	padding-bottom: 12px;
+}
+.pv-grid button {
+	display: block;
+	width: 100%;
+	height: auto;
+	min-width: 0;
+	min-height: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	box-shadow: none;
+}
+.pv-grid button img,
+.pv-grid button .textcard {
+	display: block;
+	width: 100%;
+	height: auto;
+	aspect-ratio: 5 / 7;
+	object-fit: contain;
+	border-radius: 7px;
+	overflow: hidden;
+}
+.pv-big {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: inherit;
+	background: rgba(0, 0, 0, 0.82);
+}
+.pv-card {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 14px;
+	max-width: 100%;
+	max-height: 100%;
+}
+.pv-img img,
+.pv-img .textcard {
+	display: block;
+	width: min(330px, 80vw, 46vh);
+	height: auto;
+	aspect-ratio: 5 / 7;
+	border-radius: 12px;
+}
+.pv-img.land img,
+.pv-img.land .textcard {
+	width: min(460px, 90vw, 80vh);
+	aspect-ratio: 7 / 5;
+}
+.pv-acts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	justify-content: center;
+}
+@media (max-height: 480px) {
+	.pv-card {
+		flex-direction: row;
+	}
+	.pv-img img,
+	.pv-img .textcard {
+		width: min(330px, 58vh);
+	}
+	.pv-acts {
+		flex-direction: column;
+	}
+}
+.mp-piles .pile small {
+	color: #111;
+	font-weight: 700;
+}

@@ -1549,6 +1549,28 @@ function putIntoPlay(g: Game, u: number, p: number) {
 	entered(g, u)
 }
 
+/** An encounter card (already out of its pile) is put into play: no "When Revealed". A treachery is revealed instead. */
+function encIntoPlay(g: Game, u: number, p: number, host?: number) {
+	const x = I(g, u)
+	const area = x.area
+	const c = face(x)
+	if (c.t === 'minion') {
+		x.zone = 'engaged'
+		if (kw(g, u, 'toughness')) x.tough = 1
+	} else if (c.t === 'side_scheme') {
+		x.zone = 'side'
+		x.thr = (c.bt ?? 0) * (has(c, 'btF') ? 1 : perHero(g, area))
+	} else if (c.t === 'attachment') {
+		x.zone = 'attached'
+		x.host = host ?? attachHost(g, area, parse(c).attach) ?? g.areas[area].villain
+	} else if (c.t === 'environment') x.zone = 'env'
+	else {
+		x.zone = 'dealt'
+		g.jobs.push({ k: 'reveal', area, player: p, uid: u, step: 0, fromDeck: false })
+	}
+	if (IN_PLAY.includes(x.zone)) entered(g, u)
+}
+
 /** run the waiting "at the end of …" effects */
 function runLater(g: Game, fits: (w: 'phase' | 'round' | 'turn', ctx: Ctx) => boolean) {
 	g.cheapNext = g.cheapNext?.filter((c) => !fits(c.until, { area: c.area, player: c.by, src: -1 }))
@@ -5931,24 +5953,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				x.zone = 'dealt'
 				g.jobs.push({ k: 'reveal', area, player: p, uid: found, step: 0, fromDeck: false })
 			} else {
-				// put into play: no "When Revealed"
-				const c = face(x)
-				if (c.t === 'minion') {
-					x.zone = 'engaged'
-					if (kw(g, found, 'toughness')) x.tough = 1
-				} else if (c.t === 'side_scheme') {
-					x.zone = 'side'
-					x.thr = (c.bt ?? 0) * (has(c, 'btF') ? 1 : perHero(g, area))
-				} else if (c.t === 'attachment') {
-					x.zone = 'attached'
-					const h = s.host ? (fixedTargets(g, s.host, ctx) ?? [])[0] : undefined
-					x.host = h ?? attachHost(g, area, parse(c).attach) ?? ar.villain
-				} else if (c.t === 'environment') x.zone = 'env'
-				else {
-					x.zone = 'dealt'
-					g.jobs.push({ k: 'reveal', area, player: p, uid: found, step: 0, fromDeck: false })
-				}
-				if (IN_PLAY.includes(x.zone)) entered(g, found)
+				encIntoPlay(g, found, p, s.host ? (fixedTargets(g, s.host, ctx) ?? [])[0] : undefined)
 			}
 			return false
 		}
@@ -7471,6 +7476,7 @@ export function apply(g0: Game, it: Intent): Game {
 			if (!head || (head.who !== p && it.player !== -1)) throw new Error('not your decision')
 			if (head.kind === 'defend' && head.must && typeof it.value !== 'number') throw new Error('an ally must defend')
 			g.queue.shift()
+			if (head.kind === 'manual' && head.took) tidyDecks(g, p, head)
 			const job = g.jobs[g.jobs.length - 1]
 			if (head.kind === 'defend') {
 				const aj = [...g.jobs].reverse().find((x) => x.k === 'activate') as Extract<Job, { k: 'activate' }> | undefined
@@ -7711,11 +7717,58 @@ function attachable(g: Game, p: number, what: string): number[] {
 	return [g.players[p].ident]
 }
 
+/** Doing a card by hand: how many cards off the top it lets you look at (undefined = search the whole deck). */
+export function peekLimit(lines: string[], deck: 'deck' | 'encDeck'): number | undefined {
+	const t = lines.join(' ').replace(/<[^>]+>/g, '').toLowerCase()
+	const whose = deck === 'deck' ? "(?:your|their|his or her|that player's|each player's)" : 'the encounter'
+	if (new RegExp(`search ${whose} deck`).test(t)) return undefined
+	const m = t.match(new RegExp(`top (?:(\\w+) )?cards? of ${whose} deck`))
+	if (!m) return undefined
+	const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+	const n = m[1] === undefined ? 1 : words.includes(m[1]) ? words.indexOf(m[1]) : Number(m[1])
+	return Number.isFinite(n) ? n : undefined
+}
+/** Cards you may look through in this pile right now, or null: discard piles always, decks only while you do a card by hand. */
+export function pileCards(g: Game, p: number, pile: 'deck' | 'discard' | 'encDeck' | 'encDiscard'): number[] | null {
+	const pl = g.players[p]
+	const ar = g.areas[pl.area]
+	if (pile === 'discard') return [...pl.discard].reverse()
+	if (pile === 'encDiscard') return [...ar.encDiscard].reverse()
+	const q = g.queue[0]
+	if (q?.kind !== 'manual' || q.who !== p) return null
+	const all = pile === 'deck' ? pl.deck : ar.encDeck
+	const n = peekLimit(q.lines, pile)
+	if (n !== undefined) return all.slice(0, Math.max(0, n - (q.took?.[pile] ?? 0)))
+	// the whole deck: sorted, so its order stays secret
+	return [...all].sort((a, b) => C(g, a).t.localeCompare(C(g, b).t) || C(g, a).n.localeCompare(C(g, b).n) || a - b)
+}
+/** Done by hand: shuffle each deck you searched (after a look at the top few, only if the card says so). */
+function tidyDecks(g: Game, p: number, q: Extract<Prompt, { kind: 'manual' }>) {
+	const says = /shuffle/i.test(q.lines.join(' ') + (q.card !== undefined && g.insts[q.card] ? (C(g, q.card).x ?? '') : ''))
+	const pl = g.players[p]
+	const ar = g.areas[pl.area]
+	if (q.took?.deck && (says || peekLimit(q.lines, 'deck') === undefined)) {
+		pl.deck = shuffle(g, pl.deck)
+		log(g, `${pl.name} shuffles their deck.`, p)
+	}
+	if (q.took?.encDeck && (says || peekLimit(q.lines, 'encDeck') === undefined)) {
+		ar.encDeck = shuffle(g, ar.encDeck)
+		log(g, 'The encounter deck is shuffled.', p)
+	}
+}
+
 /** Table tools: fix anything by hand (like moving tokens on a real table). */
 function tool(g: Game, p: number, uid: number, op: string) {
 	const x = g.insts[uid]
 	if (!x) return
 	const n = nameOf(g, uid)
+	// a card straight out of a deck: only one you may look at while doing a card by hand
+	const from = x.zone === 'deck' || x.zone === 'encDeck' ? x.zone : undefined
+	const q = g.queue[0]
+	if (from) {
+		if (!['hand', 'discard', 'enter', 'reveal'].includes(op) || q?.kind !== 'manual' || !pileCards(g, p, from)?.includes(uid)) throw new Error("you can't take that card now")
+		q.took = { ...q.took, [from]: (q.took?.[from] ?? 0) + 1 }
+	}
 	switch (op) {
 		case 'dmg+':
 			x.dmg++
@@ -7755,8 +7808,24 @@ function tool(g: Game, p: number, uid: number, op: string) {
 			x.tough = x.tough ? 0 : 1
 			break
 		case 'discard':
-			if (x.zone === 'engaged') defeatMinion(g, uid)
+			if (from) moveTo(g, uid, x.owner >= 0 ? 'discard' : 'encDiscard')
+			else if (x.zone === 'engaged') defeatMinion(g, uid)
 			else discard(g, uid)
+			break
+		case 'enter':
+			if (!from && x.zone !== 'discard' && x.zone !== 'encDiscard') break
+			if (x.owner >= 0) {
+				if (['ally', 'upgrade', 'support', 'player_side_scheme'].includes(face(x).t)) putIntoPlay(g, uid, p)
+				break
+			}
+			moveTo(g, uid, 'dealt')
+			x.ctrl = p
+			encIntoPlay(g, uid, p)
+			break
+		case 'deck':
+			if (x.zone !== 'discard' || x.owner < 0) break
+			moveTo(g, uid, 'deck')
+			g.players[x.owner].deck = shuffle(g, g.players[x.owner].deck)
 			break
 		case 'defeat':
 			if (x.zone === 'engaged') defeatMinion(g, uid)
@@ -7765,6 +7834,10 @@ function tool(g: Game, p: number, uid: number, op: string) {
 			if (x.owner >= 0) moveTo(g, uid, 'hand')
 			break
 		case 'reveal':
+			if (from === 'encDeck' || x.zone === 'encDiscard') {
+				moveTo(g, uid, 'dealt')
+				x.ctrl = p
+			}
 			if (x.zone === 'dealt') g.jobs.push({ k: 'reveal', area: x.area, player: x.ctrl, uid, step: 0, fromDeck: false })
 			break
 	}

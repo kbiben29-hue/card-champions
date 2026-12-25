@@ -22,4 +22,5 @@ Moved from CLAUDE.md.
   themselves), attackDamage (Backflip-style prevention), treachery (cancel When Revealed).
   Whole effects of a single card go in `known1()` in text.ts, after `Ability.text` is kept: rewriting `raw` would put the ⟪do …⟫ marks on screen.
   Obligations with only an Alter-Ego Action stay in front of you: their plain orders ("Search …", "Flip …") are a When Revealed, the rest is constant text.
+  Looking through piles (`PileView`, Kris's request): `pileCards()` = discards any time, decks only under a `manual` prompt (`peekLimit()`: "top N cards"); taking one is a `tool` op, `Prompt.took` shuffles the deck on Done.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).

@@ -175,7 +175,7 @@ export type Prompt = { who: number; text: string; card?: number } & (
 	| /** skip: false = a cost that must be paid, true = "up to" (you may stop) */ { kind: 'target'; options: number[]; skip?: boolean; why: string }
 	| { kind: 'choose'; options: string[] }
 	| /** must: somebody has to defend */ { kind: 'defend'; attacker: number; options: number[]; must?: true }
-	| { kind: 'manual'; lines: string[] }
+	| /** took: cards you took out of each deck by hand (it is shuffled when you are done) */ { kind: 'manual'; lines: string[]; took?: { deck?: number; encDeck?: number } }
 	| { kind: 'discardDown'; n: number }
 	| { kind: 'window'; options: { uid: number; ab: number; label: string }[] }
 	| /** down: the cards stay facedown, each shown with this label */ { kind: 'searchPick'; options: number[]; skip?: boolean; down?: string[] }
@@ -446,4 +446,6 @@ export type ToolOp =
 	| 'discard'
 	| 'hand'
 	| 'defeat'
+	| /** put it into play, wherever it is */ 'enter'
+	| /** shuffle it into your deck */ 'deck'
 	| 'reveal'

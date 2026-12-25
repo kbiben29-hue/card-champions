@@ -32,6 +32,8 @@ import {
 	asIfInHand,
 	playProblem,
 	forcedLeft,
+	pileCards,
+	peekLimit,
 	sides,
 	stat,
 	thwartTargets,
@@ -91,6 +93,7 @@ export function Board({
 	const [ending, setEnding] = useState(false)
 	const [marked, setMarked] = useState<number[]>([])
 	const [hidePrompt, setHidePrompt] = useState(false)
+	const [openPile, setOpenPile] = useState<PileName | null>(null)
 	const [tips, setTipsState] = useState(tipsOn)
 	const [tip, setTip] = useState<Rule | null>(null)
 	const seenTips = useRef<Set<string>>(new Set())
@@ -508,7 +511,10 @@ export function Board({
 	const enc = ar.encDeck.length
 	// Falcon sees the top card during the player phase; tap it to read it
 	const encUp = encTopShown(g, area)
-	const encPile = (label: string) => (encUp !== undefined ? <Pile label={label} n={enc} code={g.insts[encUp].code} onTap={() => tapCard(encUp)} /> : <Pile label={label} n={enc} back />)
+	// discard piles open any time; decks only while you do a card by hand
+	const look = (k: PileName) => (pileCards(g, me, k)?.length && (canControl(me) || k === 'discard' || k === 'encDiscard') ? () => setOpenPile(k) : undefined)
+	const pileBox = openPile && pileCards(g, me, openPile) && <PileView key={openPile} g={g} me={me} pile={openPile} take={myPrompt?.kind === 'manual'} send={send} onClose={() => setOpenPile(null)} />
+	const encPile = (label: string) => (encUp !== undefined && !look('encDeck') ? <Pile label={label} n={enc} code={g.insts[encUp].code} onTap={() => tapCard(encUp)} /> : <Pile label={label} n={enc} back onTap={look('encDeck')} />)
 	const encTop = ar.encDiscard[ar.encDiscard.length - 1]
 	const others = ar.players.filter((p) => p !== me)
 	const boostCards = Object.values(g.insts).filter((x) => x.zone === 'boost' && x.area === area && x.host !== undefined)
@@ -558,7 +564,7 @@ export function Board({
 					{inZone(g, area, 'env').map((x) => tile(x, { size: 's' }))}
 					<div className="piles">
 						{encPile('Deck')}
-						<Pile label="Discard" n={ar.encDiscard.length} code={encTop !== undefined ? g.insts[encTop]?.code : undefined} />
+						<Pile label="Discard" n={ar.encDiscard.length} code={encTop !== undefined ? g.insts[encTop]?.code : undefined} onTap={look('encDiscard')} />
 					</div>
 				</div>
 			</section>
@@ -627,8 +633,8 @@ export function Board({
 			<section className="cpanel p-deck">
 				<Caption>Your deck</Caption>
 				<div className="piles mine">
-					<Pile label="Deck" n={pl.deck.length} back />
-					<Pile label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} />
+					<Pile label="Deck" n={pl.deck.length} back onTap={look('deck')} />
+					<Pile label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} onTap={look('discard')} />
 					{spell}
 				</div>
 			</section>
@@ -721,13 +727,32 @@ export function Board({
 		</div>
 	)
 
-	const prompt = myPrompt && !hidePrompt && <PromptBox g={g} p={myPrompt} me={me} marked={marked} send={send} onHide={() => setHidePrompt(true)} />
+	const prompt = myPrompt && !hidePrompt && <PromptBox g={g} p={myPrompt} me={me} marked={marked} send={send} onHide={() => setHidePrompt(true)} onPile={setOpenPile} />
 	const waiting = head && !myPrompt && <div className="tray waiting">Waiting for {g.players[head.who]?.name}…</div>
 	const aimBox = aim && (
 		<div className="tray aim">
 			<b>{aim.label}</b>
 			<button onClick={() => setAim(null)}>Cancel</button>
 		</div>
+	)
+	// the question you put aside to look at the table
+	const comeBack = (
+		<>
+			{myPrompt && hidePrompt && myPrompt.kind === 'manual' && (
+				<div className="manual-banner" role="status">
+					<b>Your move:</b> {myPrompt.card !== undefined && g.insts[myPrompt.card] ? nameOf(g, myPrompt.card) : 'card text'} — fix the table, then
+					<button className="primary" onClick={() => (send({ t: 'answer', player: me, value: 1 }), setHidePrompt(false))}>
+						Done
+					</button>
+					<button onClick={() => setHidePrompt(false)}>What was it?</button>
+				</div>
+			)}
+			{myPrompt && hidePrompt && myPrompt.kind !== 'manual' && (
+				<button className="show-prompt" onClick={() => setHidePrompt(false)}>
+					Show the question
+				</button>
+			)}
+		</>
 	)
 	const viewerBox = sel !== null && g.insts[sel] && (
 		<Viewer
@@ -759,6 +784,8 @@ export function Board({
 						<LogPanel g={g} />
 					</div>
 				</div>
+				{comeBack}
+				{pileBox}
 				{showRef && <Reference onClose={() => setShowRef(false)} tips={tips} setTips={(v) => (setTips(v), setTipsState(v))} />}
 				{err && <div className="toast">{err}</div>}
 				{tip && (
@@ -826,7 +853,7 @@ export function Board({
 			</section>
 			<section className="piles-row">
 				{encPile('Encounter')}
-				<Pile label="Discard" n={ar.encDiscard.length} code={encTop !== undefined ? g.insts[encTop]?.code : undefined} />
+				<Pile label="Discard" n={ar.encDiscard.length} code={encTop !== undefined ? g.insts[encTop]?.code : undefined} onTap={look('encDiscard')} />
 			</section>
 			<section className="along">
 				<span className="zone-label">Engaged with {formCard(g, me).n}</span>
@@ -901,8 +928,8 @@ export function Board({
 							{!playArea(g, me).length && !attachedElsewhere.length && !silkUnder(g, me).length && <span className="zone-label">in play — drag cards up here</span>}
 						</div>
 						<div className="piles small">
-							<Pile label="Deck" n={pl.deck.length} back mine />
-							<Pile label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} />
+							<Pile label="Deck" n={pl.deck.length} back mine onTap={look('deck')} />
+							<Pile label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} onTap={look('discard')} />
 							{spell}
 						</div>
 					</div>
@@ -981,20 +1008,8 @@ export function Board({
 				{waiting}
 				{aimBox}
 			</div>
-			{myPrompt && hidePrompt && myPrompt.kind === 'manual' && (
-				<div className="manual-banner" role="status">
-					<b>Your move:</b> {myPrompt.card !== undefined && g.insts[myPrompt.card] ? nameOf(g, myPrompt.card) : 'card text'} — fix the table, then
-					<button className="primary" onClick={() => (send({ t: 'answer', player: me, value: 1 }), setHidePrompt(false))}>
-						Done
-					</button>
-					<button onClick={() => setHidePrompt(false)}>What was it?</button>
-				</div>
-			)}
-			{myPrompt && hidePrompt && myPrompt.kind !== 'manual' && (
-				<button className="show-prompt" onClick={() => setHidePrompt(false)}>
-					Show the question
-				</button>
-			)}
+			{comeBack}
+			{pileBox}
 			{viewerBox}
 			{showLog && <LogPanel g={g} floating onClose={() => setShowLog(false)} />}
 			{showRef && <Reference onClose={() => setShowRef(false)} tips={tips} setTips={(v) => (setTips(v), setTipsState(v))} />}
@@ -1196,7 +1211,7 @@ function LogPanel({ g, floating, onClose }: { g: Game; floating?: boolean; onClo
 	)
 }
 
-function PromptBox({ g, p, me, marked, send, onHide }: { g: Game; p: Prompt; me: number; marked: number[]; send: Dispatch; onHide: () => void }) {
+function PromptBox({ g, p, me, marked, send, onHide, onPile }: { onPile: (k: PileName) => void; g: Game; p: Prompt; me: number; marked: number[]; send: Dispatch; onHide: () => void }) {
 	const nm = (u: number) => (g.insts[u] ? nameOf(g, u) : '?')
 	const body = (() => {
 		switch (p.kind) {
@@ -1298,7 +1313,7 @@ function PromptBox({ g, p, me, marked, send, onHide }: { g: Game; p: Prompt; me:
 		}
 	})()
 	const rule = ruleForPrompt(p.kind, p.text)
-	if (p.kind === 'manual') return <ManualPop g={g} p={p} me={me} send={send} onHide={onHide} />
+	if (p.kind === 'manual') return <ManualPop g={g} p={p} me={me} send={send} onHide={onHide} onPile={onPile} />
 	return (
 		<div className={`tray prompt k-${p.kind}`}>
 			<div className="tray-head">
@@ -1315,9 +1330,14 @@ function PromptBox({ g, p, me, marked, send, onHide }: { g: Game; p: Prompt; me:
 }
 
 /** "Your move!": the game can't do this card text by itself yet, so the player does it with the table tools. */
-function ManualPop({ g, p, me, send, onHide }: { g: Game; p: Extract<Prompt, { kind: 'manual' }>; me: number; send: Dispatch; onHide: () => void }) {
+function ManualPop({ g, p, me, send, onHide, onPile }: { onPile: (k: PileName) => void; g: Game; p: Extract<Prompt, { kind: 'manual' }>; me: number; send: Dispatch; onHide: () => void }) {
 	const c = p.card !== undefined && g.insts[p.card] ? g.insts[p.card] : undefined
 	const name = c ? nameOf(g, c.uid) : (p.text ?? '').split(':')[0]
+	// the card talks about a deck or discard pile: put those piles right here
+	const says = p.lines.join(' ')
+	const enc = /encounter (deck|discard|card)/i.test(says)
+	const own = /\b(deck|discard pile)s?\b/i.test(says.replace(/encounter (deck|discard pile)( (and|or) discard pile)?/gi, ''))
+	const piles = ([...(own ? ['deck', 'discard'] : []), ...(enc ? ['encDeck', 'encDiscard'] : [])] as PileName[]).filter((k) => pileCards(g, me, k)?.length)
 	return createPortal(
 		<div className="manual-pop-wrap" role="dialog" aria-modal="true" aria-label="Your move">
 			<div className="manual-pop">
@@ -1333,7 +1353,17 @@ function ManualPop({ g, p, me, send, onHide }: { g: Game; p: Extract<Prompt, { k
 								<li key={k}>{l.replace(/^★\s*/, '')}</li>
 							))}
 						</ol>
+						{piles.length > 0 && (
+							<div className="mp-piles">
+								{piles.map((k) => {
+									const l = pileCards(g, me, k)!
+									const up = k === 'discard' || k === 'encDiscard'
+									return <Pile key={k} label={PILE_NAME[k]} n={up ? l.length : k === 'deck' ? g.players[me].deck.length : g.areas[g.players[me].area].encDeck.length} back={!up} mine={k === 'deck'} code={up ? g.insts[l[0]].code : undefined} onTap={() => onPile(k)} />
+								})}
+							</div>
+						)}
 						<p className="mp-how">
+							{piles.length > 0 && <>Tap a pile above to look through it and take a card. </>}
 							<b>How:</b> tap <b>Use the table</b>, then tap any card to change its damage, threat, status or where it is. Come back and tap <b>Done</b>. If it doesn't apply right now, just tap <b>Done</b>.
 						</p>
 					</div>
@@ -1345,6 +1375,79 @@ function ManualPop({ g, p, me, send, onHide }: { g: Game; p: Extract<Prompt, { k
 					<button onClick={onHide}>Use the table</button>
 				</div>
 			</div>
+		</div>,
+		document.body,
+	)
+}
+
+type PileName = 'deck' | 'discard' | 'encDeck' | 'encDiscard'
+const PILE_NAME: Record<PileName, string> = { deck: 'Your deck', discard: 'Your discard', encDeck: 'Encounter deck', encDiscard: 'Encounter discard' }
+
+/** Look through a pile. Tap a card to see it big; while you do a card by hand you can also take it from here. */
+function PileView({ g, me, pile, take, send, onClose }: { g: Game; me: number; pile: PileName; take: boolean; send: Dispatch; onClose: () => void }) {
+	const [pick, setPick] = useState<number | null>(null)
+	const [did, setDid] = useState('')
+	const cards = pileCards(g, me, pile) ?? []
+	const q = g.queue[0]
+	const isDeck = pile === 'deck' || pile === 'encDeck'
+	const limit = isDeck && q?.kind === 'manual' ? peekLimit(q.lines, pile) : undefined
+	const x = pick !== null && cards.includes(pick) ? g.insts[pick] : undefined
+	const c = x && card(x.code)
+	const mine = !!x && x.owner >= 0
+	const go = (op: Extract<Intent, { t: 'tool' }>['op'], done: string) => {
+		if (!x) return
+		const err = send({ t: 'tool', player: me, uid: x.uid, op })
+		setDid(err ?? `${nameOf(g, x.uid)} ${done}`)
+		setPick(null)
+	}
+	const hint = !take ? 'Tap a card to see it bigger.' : limit !== undefined ? `The top ${limit === 1 ? 'card' : `${limit} cards`}, top card first. Tap one to take it.` : isDeck ? 'Tap a card to take it. The deck is shuffled when you are done.' : 'Tap a card to take it.'
+	return createPortal(
+		<div className="pile-view" role="dialog" aria-modal="true" aria-label={PILE_NAME[pile]}>
+			<header>
+				<h2>
+					{PILE_NAME[pile]} <small>({cards.length})</small>
+				</h2>
+				<button className="pv-close" onClick={onClose} aria-label="Close">
+					×
+				</button>
+			</header>
+			<p className="pv-hint" aria-live="polite">
+				{did ? <b>{did}. </b> : null}
+				{cards.length ? hint : 'No cards left to look at here.'}
+			</p>
+			<div className="pv-grid">
+				{cards.map((u) => (
+					<button key={u} className={isLandscape(g.insts[u].code) ? 'land' : ''} onClick={() => setPick(u)} aria-label={nameOf(g, u)}>
+						<CardImg code={g.insts[u].code} />
+					</button>
+				))}
+			</div>
+			{x && c && (
+				<div className="pv-big" onClick={() => setPick(null)}>
+					<div className="pv-card" onClick={(e) => e.stopPropagation()}>
+						<div className={`pv-img ${isLandscape(x.code) ? 'land' : ''}`}>
+							<CardImg code={x.code} />
+						</div>
+						<div className="pv-acts">
+							{take && mine && (
+								<button className="primary" onClick={() => go('hand', 'is in your hand')}>
+									To my hand
+								</button>
+							)}
+							{take && mine && ['ally', 'upgrade', 'support', 'player_side_scheme'].includes(c.t) && <button onClick={() => go('enter', 'is in play')}>Put into play</button>}
+							{take && mine && pile === 'discard' && <button onClick={() => go('deck', 'is shuffled into your deck')}>Shuffle into deck</button>}
+							{take && !mine && (
+								<button className="primary" onClick={() => go('reveal', 'will be revealed when you tap Done')}>
+									Reveal it
+								</button>
+							)}
+							{take && !mine && ['minion', 'side_scheme', 'attachment', 'environment'].includes(c.t) && <button onClick={() => go('enter', 'is in play')}>Put into play</button>}
+							{take && isDeck && <button onClick={() => go('discard', 'is discarded')}>Discard</button>}
+							<button onClick={() => setPick(null)}>Back</button>
+						</div>
+					</div>
+				</div>
+			)}
 		</div>,
 		document.body,
 	)

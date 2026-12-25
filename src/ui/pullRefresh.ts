@@ -49,7 +49,7 @@ export function installPullToRefresh() {
 		const se = document.scrollingElement
 		if (se && se.scrollTop > 0) return false
 		for (let el = target as HTMLElement | null; el && el !== document.body; el = el.parentElement) {
-			if (el.matches('input,textarea,select,[contenteditable="true"]')) return false
+			if (el.matches('input,textarea,select,[contenteditable="true"],.pile-view')) return false
 			const cs = getComputedStyle(el)
 			if (cs.touchAction === 'none') return false // cards and other draggables
 			if (el.scrollTop > 0 && /(auto|scroll)/.test(cs.overflowY)) return false
