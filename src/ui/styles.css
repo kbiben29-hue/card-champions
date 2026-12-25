@@ -5651,3 +5651,11 @@ div.textcard.f-bas {
 	border-radius: 8px;
 	padding: 3px;
 }
+.pick-cards .textcard.facedown {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	border-color: var(--gold);
+	font-weight: 700;
+}

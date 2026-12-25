@@ -5802,3 +5802,20 @@ test('Nova: helmet search, Unleash Nova Force, obligation and nemesis set work b
 	g = only28('28021', ob)
 	assert.equal(g.insts[ob].zone, 'removed')
 })
+
+test('Spider-Woman: peek at any deck, Glide gives Aerial, Inconspicuous splits, Hydra Regular has incite', () => {
+	let { g, me } = fight('spider_woman')
+	g.players[0].form = 'alter'
+	g = useAct(g, me, /top card of any deck/i)
+	const q = g.queue[0] as { kind: string; options: number[]; down?: string[] }
+	assert.deepEqual(q.down, ['Your deck', 'Encounter deck'])
+	const top = g.areas[0].encDeck[0]
+	g = answer(g, top)
+	assert.deepEqual((g.queue[0] as { options: number[] }).options, [top])
+	g = answer(g, top)
+	assert.equal(g.queue.length, 0)
+	assert.equal(g.areas[0].encDeck[0], top)
+	assert.deepEqual(parse(card('04039')).abilities[0].steps.at(-1), { k: 'gainTrait', trait: 'aerial', round: true })
+	assert.deepEqual(parse(card('04038')).abilities[0].steps, [{ k: 'thwart', n: 3, from: 'scheme', among: true }])
+	assert.equal(parse(card('04056')).keywords.incite, 1)
+})

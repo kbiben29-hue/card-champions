@@ -176,7 +176,7 @@ export type Prompt = { who: number; text: string; card?: number } & (
 	| { kind: 'manual'; lines: string[] }
 	| { kind: 'discardDown'; n: number }
 	| { kind: 'window'; options: { uid: number; ab: number; label: string }[] }
-	| { kind: 'searchPick'; options: number[]; skip?: boolean }
+	| /** down: the cards stay facedown, each shown with this label */ { kind: 'searchPick'; options: number[]; skip?: boolean; down?: string[] }
 	| /** over a limit: discard one of these (allies unless options says otherwise) */ { kind: 'allyLimit'; options?: number[] }
 )
 

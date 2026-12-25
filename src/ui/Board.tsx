@@ -1266,9 +1266,9 @@ function PromptBox({ g, p, me, marked, send, onHide }: { g: Game; p: Prompt; me:
 			case 'searchPick':
 				return (
 					<div className="pick-cards">
-						{p.options.map((u) => (
+						{p.options.map((u, k) => (
 							<button key={u} onClick={() => send({ t: 'answer', player: me, value: u })}>
-								<CardImg code={g.insts[u].code} />
+								{p.down ? <div className="textcard facedown">{p.down[k]}</div> : <CardImg code={g.insts[u].code} />}
 							</button>
 						))}
 						{p.skip && (

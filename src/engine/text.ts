@@ -242,6 +242,8 @@ export type Step =
 	| { k: 'readyKind'; trait: string; kind: string }
 	| { k: 'drawTopIf'; what: string }
 	| { k: 'lookEnc' }
+	/** look at the top card of any player or encounter deck, chosen by its facedown top card */
+	| { k: 'peek' }
 	| { k: 'drawUp' }
 	| { k: 'boostPlus'; n: Num }
 	| { k: 'ifControl'; what: string; steps: Step[] }
@@ -1006,6 +1008,8 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^draw up to your (?:printed )?hand size$/i.test(s)) return [{ k: 'drawUp' }]
 	if ((m = s.match(/^put (?:a|an) (.+?) from your discard pile on top of your deck$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'top' }]
 	if (/^look at the top card of the encounter deck$/i.test(s)) return [{ k: 'lookEnc' }]
+	if (/^(?:: )?look at the top card of any deck$/i.test(s)) return [{ k: 'peek' }]
+	if ((m = s.match(/^(?:you|he|she) gains? \[?\[?(aerial)\]?\]? until the end of the (phase|round)$/i))) return [{ k: 'gainTrait', trait: m[1], ...(m[2] === 'round' ? { round: true as const } : {}) }]
 	if ((m = s.match(/^for each boost icon on that card, (remove|deal) (\d+) additional (threat from|damage to) (?:the chosen|that) (scheme|enemy)$/i)))
 		return [m[1].toLowerCase() === 'remove' ? { k: 'thwart', n: { expr: 'milled:boost', mul: Number(m[2]) }, from: 'that' } : { k: 'dmg', n: { expr: 'milled:boost', mul: Number(m[2]) }, to: 'that' }]
 	if (/^cancel (?:that|this) attack$/i.test(s)) return [{ k: 'cancelAttack' }]
@@ -1239,7 +1243,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^deal yourself (\d+|an?) (?:facedown )?encounter cards?$/i)))
 		return Array.from({ length: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 }, () => ({ k: 'dealEncounter', each: false }) as Step)
 	if ((m = s.match(/^deal damage to an enemy equal to your (ATK|THW)$/i))) return [{ k: 'dmg', n: 'X', to: 'enemy' }]
-	if ((m = s.match(/^remove (\d+) threat from among schemes in play$/i))) return [{ k: 'thwart', n: Number(m[1]), from: 'scheme', among: true }]
+	if ((m = s.match(/^remove (?:a total of )?(\d+) threat from among schemes in play$/i))) return [{ k: 'thwart', n: Number(m[1]), from: 'scheme', among: true }]
 	if ((m = s.match(/^choose and discard (\d+|a) cards? from your hand$/i))) return [{ k: 'discardHand', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1, random: false, each: false }]
 	if (/^(?:put this card into play|any player can do this|\(limit once per round per player\.?\))$/i.test(s)) return [{ k: 'noop' }]
 	// ── Ultron's drones: the top card of a deck, facedown, as a 1/1/1 minion
@@ -3167,6 +3171,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			continue
 		}
 		line = line.replace(/(^|\. )(?:[A-Z][^.]*? )?enters play with (\d+) [\w-]+ counters on (?:it|him|her|this card)\.?/i, (_w, q, n) => ((out.starts = Number(n)), q)).trim()
+		line = line.replace(/^((?:Incite|Hinder) \d+\.) \(When this card is revealed[^)]*\)$/i, '$1') // a reminder printed without italics
 		if (!line) continue
 		// keyword line(s): "Guard. Toughness." "Retaliate 1." "Uses (3 web counters)."
 		const words = line.split(/\.\s*/).filter(Boolean)

@@ -64,7 +64,7 @@ const fires = (c: CardData, a: Ability) => {
 	return LIVE_TRIGGERS.some((r) => r.test(a.trigger ?? ''))
 }
 /** Text that needs no code: deck-building rules, set lists, and things the engine already follows. */
-const FINE = /^(max \d+ (copies )?per deck|uses \(|permanent|setup|restricted|contents|give (this )?to|expert mode|standard mode|unit cost|linked|hero form only|alter-ego form only|team-up|play under any|attach to|counts? toward|\(|when completed: advance|if this (stage|scheme) is completed|the players? (win|lose)|advance to|one |two |three |[\w ,.'&-]+ encounter (set|deck)s?)|deck-?building|you may include|include more than|each player is eliminated|^\W*$/i
+const FINE = /^(max \d+ (copies )?per deck|uses \(|permanent|setup|restricted|contents|give (this )?to|expert mode|standard mode|unit cost|linked|hero form only|alter-ego form only|team-up|play under any|attach to|counts? toward|\(|when completed: advance|if this (stage|scheme) is completed|the players? (win|lose)|advance to|one |two |three |[\w ,.'&-]+ encounter (set|deck)s?)|deck-?building|equal number of cards from those aspects|you may include|include more than|each player is eliminated|^\W*$/i
 
 // ───────── what is still wrong with a card ─────────
 interface Problem { card: CardData; text: string; rule?: string }

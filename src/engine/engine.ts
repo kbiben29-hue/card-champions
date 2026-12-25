@@ -5333,6 +5333,27 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (top !== undefined) log(g, `${srcName}: the top encounter card is ${nameOf(g, top)} (${boostOf(g, top)} boost).`, p)
 			return next()
 		}
+		case 'peek': {
+			const decks = [
+				...g.players.flatMap((pl, q) => (!pl.out && pl.deck.length ? [{ u: pl.deck[0], label: q === p ? 'Your deck' : `${pl.name}'s deck` }] : [])),
+				...g.areas.flatMap((ar, a) => (ar.encDeck.length ? [{ u: ar.encDeck[0], label: g.areas.length > 1 ? `Encounter deck ${a + 1}` : 'Encounter deck' }] : [])),
+			]
+			if (!decks.length) return next()
+			// first pick a deck (facedown), then see its top card until you tap it
+			if (!j.picks) {
+				if (j.pick === undefined) {
+					ask(g, { who: p, kind: 'searchPick', options: decks.map((d) => d.u), down: decks.map((d) => d.label), text: `${srcName}: look at the top card of which deck?`, card: src })
+					return false
+				}
+				j.picks = [j.pick]
+				j.pick = undefined
+			}
+			if (j.pick === undefined) {
+				ask(g, { who: p, kind: 'searchPick', options: j.picks, text: `${srcName}: the top card. Tap it to put it back.`, card: src })
+				return false
+			}
+			return next()
+		}
 		case 'cancelAttack': {
 			const aj = [...g.jobs].reverse().find((x) => x.k === 'activate') as Extract<Job, { k: 'activate' }> | undefined
 			if (aj) {
