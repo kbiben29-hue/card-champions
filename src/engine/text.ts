@@ -152,7 +152,7 @@ export type Step =
 	| { k: 'fdBoost'; who: Who | 'thisEnemy'; n: number; discardSelf?: boolean }
 	| { k: 'pick'; who: Who }
 	| { k: 'putThat' }
-	| { k: 'addMilled'; res?: 'energy' | 'mental' | 'physical' | 'wild' }
+	| { k: 'addMilled'; res?: 'energy' | 'mental' | 'physical' | 'wild'; only?: 'resource' }
 	| { k: 'clearStatus'; who: Who; s?: 'stun' | 'conf' | 'tough'; all?: true }
 	| { k: 'discardEnvTrait'; trait: string }
 	| { k: 'encMill'; n: Num; until?: string }
@@ -176,7 +176,7 @@ export type Step =
 	/** this enemy (not the villain) activates against you */
 	| { k: 'foeActivates'; name: string; /** "that enemy", villain or minion */ that?: true }
 	| { k: 'deckMill'; n: Num; each: boolean }
-	| { k: 'discardHand'; n: number | 'half'; random: boolean; each: boolean }
+	| { k: 'discardHand'; n: number | 'half'; random: boolean; each: boolean; /** every resource card, or one with the most printed icons */ only?: 'resource' | 'most' }
 	| { k: 'shield' }
 	| { k: 'otherwise'; steps: Step[] }
 	/** only if the step before did something ("…, then …") */
@@ -317,7 +317,7 @@ export type Step =
 	| { k: 'dropAttachments'; who: Who }
 	/** during an attack / thwart / defense: more damage, threat or DEF for this use only */
 	/** every: each time the attack deals damage, not just the first */
-	| { k: 'powerPlus'; /** n instead, for a basic attack */ basic?: number; n: Num; every?: true }
+	| { k: 'powerPlus'; /** n instead, for a basic attack */ basic?: number; n: Num; every?: true; max?: number }
 	| { k: 'powerCons'; n: Num | 'none' }
 	/** once the attack / thwart is over (if it removed all threat, dealt damage or defeated its target) */
 	| { k: 'enterSelf' }
@@ -448,7 +448,7 @@ export type Step =
 	/** a row for each kind of resource icon among the cards Magnetic Pull discarded */
 	| { k: 'byPull'; rows: { r: string; steps: Step[] }[] }
 	/** the top n cards of your discard pile are shuffled into your deck */
-	| { k: 'discardBack'; n: number }
+	| { k: 'discardBack'; n: number; only?: 'resource' }
 	/** Ticket to the Multiverse: a new hand from everything you have, and your identity-specific cards ready */
 	| { k: 'multiverse' }
 	/** your identity can't ready until your next turn ends */
@@ -1109,6 +1109,13 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/put it under here$/i.test(s) || /^discard each minion that shares a title with the top villain of the villain deck$/i.test(s)) return [{ k: 'noop' }] // Routed: the engine routes defeated villains
 	if (/^the villain activates against each player in player order$/i.test(s)) return [{ k: 'activate', mode: 'activate' }]
 	if (/^the top card of (?:this|the villain) deck is in play$/i.test(s)) return [{ k: 'noop' }]
+	// Bishop
+	if (/^add each resource card discarded this way to your hand$/i.test(s)) return [{ k: 'addMilled', only: 'resource' }]
+	if (/^discard an equal number of cards from the top of your deck$/i.test(s)) return [{ k: 'mill', n: { expr: 'the damage dealt' } }]
+	if (/^shuffle each resource card in your discard pile into your deck$/i.test(s)) return [{ k: 'discardBack', n: 99, only: 'resource' }]
+	if (/^discard this card and each resource card from your hand$/i.test(s)) return [{ k: 'discardHand', n: 99, random: false, each: false, only: 'resource' }]
+	if (/^discard a card in your hand with the most printed resource icons$/i.test(s)) return [{ k: 'discardHand', n: 1, random: false, each: false, only: 'most' }]
+	if ((m = s.match(/^heal (\d+) damage from [\w' -]+ for each (resource card in your hand)$/i))) return [{ k: 'heal', n: { mul: Number(m[1]), count: m[2].toLowerCase() }, to: 'hero' }]
 	if ((m = s.match(/^add each (?:card|one) (?:with a printed \[(energy|mental|physical|wild)\] resource )?discarded this way to your hand$/i))) return [{ k: 'addMilled', res: m[1]?.toLowerCase() as 'mental' }]
 	if ((m = s.match(/^discard each other (.+?) environment(?: in play)?$/i))) return [{ k: 'discardEnvTrait', trait: m[1] }]
 	if (/^discard your hand$/i.test(s)) return [{ k: 'discardHand', n: 99, random: true, each: false }]
@@ -1452,7 +1459,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^search the top (\d+) cards of your deck for (.+?)(?:,| and)\s*(add (?:it|that card) to your hand|put (?:it|that card) into play)(?:\.? shuffle .*|,? then (?:shuffle|discard) .*)?$/i)))
 		return [{ k: 'search', what: m[2].replace(/^(a|an|1|one)\s+/i, ''), zone: 'deck', top: Number(m[1]), then: /play/i.test(m[3]) ? 'play' : 'hand' }]
 	if ((m = s.match(/^(?:the player who defeated this scheme|the defeating player) searches their deck( and discard pile)? for (?:an? )?(.+?) and (puts it into play|adds it to their hand)$/i))) return [{ k: 'search', what: m[2], zone: m[1] ? 'deckDiscard' : 'deck', then: /play/i.test(m[3]) ? 'play' : 'hand' }]
-	if ((m = s.match(/^(?:add|return) (?:a|an|1|one) (.+?) from your discard pile to your hand$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'hand' }]
+	if ((m = s.match(/^(?:add|return) (?:a|an|1|one) (.+?) (?:from|in) your discard pile to your hand$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'hand' }]
 	if ((m = s.match(/^choose (?:a|an|1|one) (.+?) (?:card )?in your discard pile(?:,| and)\s*(add it to your hand|put it on top of your deck|shuffle it into your deck|put it into play)$/i)))
 		return [{ k: 'search', what: m[1], zone: 'discard', then: /hand/i.test(m[2]) ? 'hand' : /top/i.test(m[2]) ? 'top' : /shuffle/i.test(m[2]) ? 'shuffle' : 'play' }]
 	if ((m = s.match(/^put (?:a|an|1) (.+?) from your discard pile into play$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'play' }]
@@ -2935,6 +2942,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/For this attack, If Gambit's "Throw de Card" ability removed at least:[\s\S]+$/i, () => `${D({ k: 'byCharge', kws: ['ranged', 'piercing', 'overkill'] })}.`)
 			.replace(/look at the top (\d+) cards of the encounter deck\. Discard 1 of those cards(?: and put the rest back in the same order)?/, (_w, n) => D({ k: 'encPick', n: Number(n) }))
 			.replace(/for each charge counter on Gambit, you get \+1 DEF for that attack\./, () => `${D({ k: 'powerPlus', n: { mul: 1, count: 'counter on your identity' } })}.`)
+			// Bishop: Super-Charged
+			.replace(/you get \+(\d+) ATK for this attack for each charge counter here \(to a maximum of \+(\d+) ATK\)\./, (_w, k, max) => `${D({ k: 'powerPlus', n: { mul: Number(k), count: 'charge counter here' }, max: Number(max) })}.`)
 			.replace(/Each ASSASSIN minion attacks you\s*\. If there are no ASSASSIN minions in play, search .+$/, () => `${D({ k: 'traitAttack', trait: 'assassin', mine: false, me: true })}. ${D({ k: 'otherwise', steps: [{ k: 'encSearch', what: 'assassin minion', then: 'reveal', discard: true }] })}.`)
 			// Rogue: Touched, and what it gives her
 			.replace(/^(?:Set your Touched upgrade aside|(After .+?, )(?:find Touched and set it aside|set Touched aside))\.$/, (_w, q) => `${q ?? ''}${D({ k: 'ownAside', name: 'touched' })}.`)

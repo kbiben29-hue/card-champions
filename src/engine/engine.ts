@@ -214,7 +214,7 @@ export function countOf(g: Game, area: number, p: number, what: string, src = -1
 	if (cm) {
 		const t = cm[1].replace(/^the /, '')
 		const host = !t || /^(him|her|it|this card|here)$/.test(t) ? [src] : named(g, area, t)
-		return host.reduce((a, u) => a + (g.insts[u]?.ctr ?? 0), 0)
+		return host.reduce((a, u) => a + (g.insts[u] ? (IN_PLAY.includes(g.insts[u].zone) ? g.insts[u].ctr : (g.insts[u].ctrWas ?? g.insts[u].ctr)) : 0), 0)
 	}
 	if (/^boost icons? on (?:the discarded card|that card)$/.test(w)) return 0
 	if (/^different resource types? used to pay for that event$/.test(w)) return new Set(g.paid ?? '').size
@@ -3810,7 +3810,12 @@ function payNow(g: Game, p: number, uid: number, c: Cost, pay: number[] = []): b
 		bump(g, c.hero ? heroOf(g, p).uid : c.on ? mine(g, p, c.on)!.uid : uid, -c.n)
 		x.used = [...(x.used ?? []), -1]
 	} else if (c.k === 'res' && !c.max) payRes(g, p, c, resN(g, p, c, uid), pay)
-	else if (c.k === 'discardThis') discard(g, uid)
+	else if (c.k === 'discardThis') {
+		// "+2 ATK for each charge counter here": remember them past the discard
+		const had = x.ctr
+		discard(g, uid)
+		x.ctrWas = had
+	}
 	else return false
 	return true
 }
@@ -4685,7 +4690,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const aj = current(g)
 			// Sisterly Bond: your hero's ATK for an attack, THW for a thwart
 			const match = typeof s.n === 'object' && 'expr' in s.n && s.n.expr === 'matching power'
-			const n = match ? (aj?.k === 'power' ? stat(g, g.players[p].ident, aj.mode === 'attack' ? 'atk' : 'thw') : 0) : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
+			const n = Math.min(s.max ?? Infinity, match ? (aj?.k === 'power' ? stat(g, g.players[p].ident, aj.mode === 'attack' ? 'atk' : 'thw') : 0) : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid))
 			const extra = s.basic !== undefined && aj?.k === 'power' && aj.basic ? s.basic - n : 0
 			if (extra && aj?.k === 'power') aj.plus += extra
 			if (aj?.k === 'power' && s.every) aj.every = (aj.every ?? 0) + n
@@ -5094,6 +5099,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			for (const u of ctx.milled ?? []) {
 				if (!pl.discard.includes(u)) continue
 				if (want && !resourcesOf(g, u).includes(want)) continue
+				if (s.only && C(g, u).t !== s.only) continue
 				moveTo(g, u, 'hand')
 				log(g, `${srcName}: ${nameOf(g, u)} goes to ${pl.name}'s hand.`, p)
 			}
@@ -6147,6 +6153,31 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return next()
 		}
 		case 'discardHand': {
+			if (s.only) {
+				const pl = g.players[p]
+				let out = pl.hand.filter((u) => C(g, u).t === 'resource')
+				if (s.only === 'most') {
+					const top = Math.max(0, ...pl.hand.map((u) => printedRes(g, u).length))
+					const tied = pl.hand.filter((u) => printedRes(g, u).length === top)
+					if (j.pick === undefined || !tied.includes(j.pick)) {
+						if (tied.length > 1) {
+							ask(g, { who: p, kind: 'searchPick', options: tied, text: `${srcName}: choose a card with the most resources to discard.`, card: src })
+							return false
+						}
+						j.pick = tied[0]
+					}
+					out = j.pick === undefined ? [] : [j.pick]
+					j.pick = undefined
+					ctx.paid = { n: 0, cards: out }
+				}
+				for (const u of out) {
+					moveTo(g, u, 'discard')
+					log(g, `${pl.name} discards ${nameOf(g, u)}.`, p)
+				}
+				ctx.did = out.length > 0
+				ctx.milled = out
+				return next()
+			}
 			// "Choose and discard 1 card from your hand": you pick
 			if (!s.random && !s.each) {
 				const pl = g.players[p]
@@ -7322,7 +7353,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'discardBack': {
 			const pl = g.players[p]
-			const out = pl.discard.slice(-s.n)
+			const out = pl.discard.filter((u) => !s.only || C(g, u).t === s.only).slice(-s.n)
 			for (const u of out) moveTo(g, u, 'deck')
 			shuffle(g, pl.deck)
 			if (out.length) log(g, `${srcName}: ${out.map((u) => nameOf(g, u)).join(', ')} shuffled into ${pl.name}'s deck.`, p)

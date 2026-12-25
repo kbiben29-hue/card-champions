@@ -6141,3 +6141,59 @@ test('Hercules: Appeal to Athena can be paid off, God of War sends every minion'
 	assert.ok(hit.insts[before].dmg > hp)
 	assert.equal(Object.values(hit.insts).filter((x) => x.zone === 'engaged').length, 1, `${m}`)
 })
+
+test('Bishop: resource cards come back from the deck, the hand and the discard pile; Super-Charged', () => {
+	const { g, me } = fight('bishop')
+	const pl = g.players[0]
+	const isRes = (s: Game, u: number) => card(s.insts[u].code).t === 'resource'
+	const all = [...pl.hand, ...pl.deck, ...pl.discard]
+	const res = all.filter((u) => isRes(g, u))
+	const other = all.filter((u) => !isRes(g, u))
+	const at = (zone: 'hand' | 'deck' | 'discard', ids: number[]) => ids.map((u) => ((g.insts[u].zone = zone), u))
+	// Energy Absorption: 3 damage, 3 cards off the deck, the resource cards go to your hand
+	pl.hand = []
+	pl.discard = []
+	pl.deck = at('deck', [res[0], other[0], res[1], ...res.slice(2), ...other.slice(1)])
+	const uni = put(g, '45005', 'play')
+	let a = resolveSteps(g, [{ k: 'enemyAttacks', who: 'villain' }], { area: 0, player: 0, src: g.areas[0].villain })
+	for (let i = 0; i < 9 && a.queue[0]; i++) {
+		const q = a.queue[0]
+		a = apply(a, { t: 'answer', player: q.who, value: q.kind === 'window' ? 0 : q.kind === 'defend' ? null : 0 })
+	}
+	const took = pl.deck.length - a.players[0].deck.length
+	assert.ok(took > 0, a.log.slice(-8).map((l) => l.text).join(' / '))
+	assert.ok(a.players[0].hand.some((u) => isRes(a, u)))
+	// Bishop's Uniform answers Energy Absorption and heals some of it back
+	assert.equal(a.insts[uni].ex, true)
+	assert.ok(a.insts[me].dmg - g.insts[me].dmg < took)
+	// Temporal Trickery discards your richest card and threatens for it; Fear the Future takes the resource cards
+	pl.hand = at('hand', [res[0], other[0]])
+	pl.deck = at('deck', [res[1], ...other.slice(1)])
+	pl.discard = at('discard', res.slice(2))
+	const run = (code: string, src = me) => settle(resolveSteps(g, parse(card(code)).abilities[0].steps, { area: 0, player: 0, src }))
+	const main = g.areas[0].main
+	const t = run('45029')
+	assert.equal(t.players[0].hand.length, 1)
+	assert.ok(t.insts[main].thr > g.insts[main].thr)
+	const e = settle(resolveSteps(g, parse(card('45009')).abilities[0].steps.slice(0, 1), { area: 0, player: 0, src: me }))
+	assert.equal(e.players[0].discard.filter((u) => isRes(e, u)).length, 0)
+	const opt = parse(card('45025')).abilities[0].steps.at(-1)!
+	assert.ok(opt.k === 'choose')
+	const f = settle(resolveSteps(g, opt.options[1].steps, { area: 0, player: 0, src: me }))
+	assert.deepEqual(f.players[0].hand, [other[0]])
+	// Super-Charged: +2 ATK a counter, no more than +8
+	for (const [n, plus] of [[2, 4], [6, 8]]) {
+		const s = fight('bishop')
+		const up = put(s.g, '45006', 'play')
+		s.g.insts[up].ctr = n
+		const hit = (from: Game) => {
+			let h = apply(from, { t: 'basic', player: 0, power: 'attack', target: s.v })
+			for (let i = 0; i < 8 && h.queue[0]; i++) {
+				const q = h.queue[0]
+				h = apply(h, { t: 'answer', player: 0, value: q.kind === 'window' ? 0 : s.v })
+			}
+			return h.insts[s.v].dmg - from.insts[s.v].dmg
+		}
+		assert.equal(hit(s.g), 2 + plus)
+	}
+})

@@ -40,6 +40,8 @@ export interface Inst {
 	thr: number
 	/** all-purpose / "uses" counters */
 	ctr: number
+	/** the counters it had when it was discarded to pay for its own ability */
+	ctrWas?: number
 	ex: boolean
 	stun: number
 	conf: number
