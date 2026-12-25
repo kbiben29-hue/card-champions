@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**78 of 209 jobs done. 2657 of 4188 cards (63%) need nothing more.**
+**78 of 209 jobs done. 2662 of 4188 cards (64%) need nothing more.**
 
 For Claude, each time:
 
@@ -105,7 +105,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-black_panther_shuri** ~~Black Panther (Shuri)~~
 - [x] **H-silk** ~~Silk (Cindy Moon)~~
 - [x] **H-ironheart** ~~Ironheart (Riri Williams)~~
-- [ ] **H-hercules** Hercules (Hercules) · 16
+- [ ] **H-hercules** Hercules (Hercules) · 5
 - [ ] **H-bishop** Bishop (Lucas Bishop) · 7
 - [ ] **H-domino** Domino (Neena Thurman) · 9
 - [ ] **H-magik** Magik (Illyana Rasputin) · 9

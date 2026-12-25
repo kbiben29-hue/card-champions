@@ -271,6 +271,8 @@ export type Step =
 	| { k: 'dealThatUnlessSet'; set: string }
 	| { k: 'special'; on: string; label?: string; mine: boolean; one: boolean }
 	| { k: 'redirectAttack'; to?: string }
+	/** Hercules: his gift deck and labor deck (hercules() in engine.ts) */
+	| { k: 'hercules'; do: 'gift' | 'labor' | 'hydra' | 'pathos' | 'cho' | 'guard' | 'attach'; on?: number }
 	/** this card takes the damage instead (only what is over `over`), and is discarded at `max` */
 	| { k: 'absorb'; n: Num; max?: number; over?: number }
 	/** lose a counter for each damage and prevent that much (all: one counter prevents everything) */
@@ -1895,7 +1897,7 @@ function windowOf(trigger: string): Window | undefined {
 }
 
 /** what happens to a card: played, entering play, engaging, revealed, spent, dealt, discarded from a deck, counters, attached, readied… */
-export type CardMoment = 'encMilled' | 'enters' | 'played' | 'playingAny' | 'engages' | 'revealing' | 'revealed' | 'inHand' | 'spent' | 'dealing' | 'dealtTo' | 'milled' | 'countUp' | 'countOut' | 'accel' | 'attachedTo' | 'readying' | 'readied' | 'encReset' | 'deckReset' | 'abUsed' | 'surging' | 'counting'
+export type CardMoment = 'encMilled' | 'enters' | 'played' | 'playingAny' | 'engages' | 'revealing' | 'revealed' | 'inHand' | 'spent' | 'dealing' | 'dealtTo' | 'milled' | 'countUp' | 'countOut' | 'accel' | 'attachedTo' | 'readying' | 'readied' | 'encReset' | 'deckReset' | 'abUsed' | 'surging' | 'counting' | 'toVictory'
 /** A moment in the game that triggers an ability; the engine's emit() announces the same ones. */
 export interface Moment {
 	/** damage: only indirect damage counts */
@@ -2511,6 +2513,7 @@ function cardMoment(c: CardData, ab: Ability, t0: string): Moment | null {
 		const w = whatOf(s)
 		return w && { on, ...w, ...more }
 	}
+	if ((m = t.match(/^after (.+?) is added to the victory display$/))) return kind('toVictory', m[1])
 	if (/^when this minion would enter play$/.test(t)) return { on: 'enters', self: true }
 	if ((m = t.match(/^(?:after|when) (.+?) enters? play( under your control)?(?: in this play area)?$/))) return mine(m[1]) ? { on: 'enters', self: true } : kind('enters', m[1], m[2] ? you : {})
 	if ((m = t.match(/^after (you play|a player plays) (.+?)(?: from your hand)?$/))) return mine(m[2]) ? { on: 'played', self: true } : kind('played', m[2], m[1] === 'you play' ? you : {})
@@ -2566,7 +2569,7 @@ function cardMoment(c: CardData, ab: Ability, t0: string): Moment | null {
 	if (/^after you resolve an ability on your identity or an identity-specific card$/.test(t)) return { on: 'abUsed', kit: true, ...you }
 	return null
 }
-const CARD_MOMENTS = new Set(['encMilled', 'enters', 'played', 'playingAny', 'engages', 'revealing', 'revealed', 'inHand', 'spent', 'dealing', 'dealtTo', 'milled', 'countUp', 'countOut', 'accel', 'attachedTo', 'readying', 'readied', 'counting', 'encReset', 'deckReset', 'abUsed', 'surging'])
+const CARD_MOMENTS = new Set(['encMilled', 'enters', 'played', 'playingAny', 'engages', 'revealing', 'revealed', 'inHand', 'spent', 'dealing', 'dealtTo', 'milled', 'countUp', 'countOut', 'accel', 'attachedTo', 'readying', 'readied', 'counting', 'encReset', 'deckReset', 'abUsed', 'surging', 'toVictory'])
 export const isCardMoment = (on: string): on is CardMoment => CARD_MOMENTS.has(on)
 function cardBody(c: CardData, m: Moment, body: string): string {
 	const D = (...s: Step[]) => s.map((x) => `⟪do ${JSON.stringify(x)}⟫`).join('. ')
@@ -2810,6 +2813,13 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	/** whole effects of single cards, as steps (the printed words stay in Ability.text) */
 	const known1 = (b: string) =>
 		b
+			// Hercules: gifts and labors
+			.replace(/[Pp]ut the top card of the \[*gift\]* deck into play\./, () => `${D({ k: 'hercules', do: 'gift' })}.`)
+			.replace(/If there is no \[*labor\]* card in play, reveal the top card of the \[*labor\]* deck\./, () => `${D({ k: 'hercules', do: 'labor' })}.`)
+			.replace(/Find a non-\[*Elite\]* minion with at least 6 printed hit points\. Reveal it, heal all damage from it, and attach this card to it\./, () => `${D({ k: 'hercules', do: 'hydra' })}.`)
+			.replace(/Find an encounter side scheme that is not in play and reveal it, .*attach this card to it\. Place 6 additional threat (?:on it|here)\./, () => `${D({ k: 'hercules', do: 'pathos' })}.`)
+			.replace(/Find Amadeus Cho and put him into play\./, () => `${D({ k: 'hercules', do: 'cho' })}.`)
+			.replace(/choose 1 of your allies\. The villain attacks that ally instead\. After that attack resolves, if Hercules defended, remove 1 labor counter from here\./, () => `${D({ k: 'hercules', do: 'guard' })}.`)
 			// Iron Fist: chi counters on his identity
 			.replace(/remove all but (\d+) chi counters from here and heal 1 damage for each chi counter removed this way\./, (_w, n) => `${D({ k: 'trimCounters', keep: Number(n) })}.`)
 			.replace(/Search your deck and discard pile for a (?:\[\[)?Technique(?:\]\])? card\. Put that card into play\./, () => `${D({ k: 'search', what: 'technique card', zone: 'deckDiscard', then: 'play' })}.`)

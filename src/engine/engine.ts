@@ -935,6 +935,7 @@ function moveTo(g: Game, uid: number, zone: Zone, opts: { owner?: number; host?:
 		i.fall = i.doomed = i.hit = undefined
 		i.ctrl = i.owner
 	}
+	if (zone === 'victory') tell(g, 'toVictory', uid)
 	if (zone === 'discard' && pl) pl.discard.push(uid)
 	if (zone === 'hand' && pl) {
 		pl.hand.push(uid)
@@ -1262,6 +1263,8 @@ export interface Setup {
 	players: PlayerSetup[]
 	areas: AreaSetup[]
 }
+
+const LABORS = 'hercules_labor_deck'
 
 /** heroes who begin the game with a deck of their own */
 const SPECIAL_DECKS: Record<string, { set: string; name: string; open?: true; bottom?: true; hidden?: true }> = { elektra: { set: 'elektra_ninja_deck', name: 'Ninja', hidden: true }, daredevil: { set: 'daredevil_sense_deck', name: 'Sense', bottom: true }, doctor_strange: { set: 'doctor_strange_invocation_deck', name: 'Invocation' }, storm: { set: 'storm_weather_deck', name: 'Weather', open: true } }
@@ -1829,6 +1832,12 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			const x = g.insts[b.uid]
 			if (x?.bonus) x.bonus[b.stat] = (x.bonus[b.stat] ?? 0) - b.n
 		}
+		// Protect Humanity: Hercules stepped in for his ally
+		const labor = j.labor !== undefined ? g.insts[j.labor] : undefined
+		if (labor?.zone === 'play' && j.defender === g.players[j.target].ident) {
+			bump(g, labor.uid, -1)
+			if (!labor.ctr) moveTo(g, labor.uid, 'victory')
+		}
 		return true
 	}
 	const ename = nameOf(g, j.enemy)
@@ -1873,7 +1882,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		}
 		if (!j.said) {
 			j.said = true
-			if (j.mode === 'attack') log(g, `${ename} attacks ${heroName(g, j.target)}.`, j.target)
+			if (j.mode === 'attack') log(g, `${ename} attacks ${j.onAlly !== undefined ? nameOf(g, j.onAlly) : heroName(g, j.target)}.`, j.target)
 			else log(g, `${ename} schemes against ${pl.name}.`, j.target)
 			g.banner = `${ename} ${j.mode === 'attack' ? 'attacks' : 'schemes'}!`
 			if (j.by !== undefined && j.mode === 'attack') {
@@ -1896,7 +1905,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 			const opts: number[] = []
 			const h = heroOf(g, j.target)
 			if (j.defender !== undefined) return false // already decided ("it attacks Helpful Bystander instead")
-			const may = (u: number) => !banned(g, 'defend', u, undefined, j.enemy)
+			const may = (u: number) => u !== j.onAlly && !banned(g, 'defend', u, undefined, j.enemy)
 			if (pl.form === 'hero' && !h.ex && may(h.uid)) opts.push(h.uid)
 			for (const a of allies(g, j.target)) if (!a.ex && may(a.uid)) opts.push(a.uid)
 			// "must defend … with an ally they control, if able"
@@ -1920,6 +1929,8 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 	}
 	if (j.step === 2 && !(j as { told?: boolean }).told) {
 		;(j as { told?: boolean }).told = true
+		// nobody stepped in: the ally it was turned on takes it
+		if (j.defender === undefined && j.onAlly !== undefined && g.insts[j.onAlly]?.zone === 'play') j.defender = j.onAlly
 		if (j.mode === 'attack' && j.defender !== undefined && g.insts[j.defender] && [emit(g, { on: 'defending', area: j.area, player: j.target, card: j.defender, attacker: j.enemy }), I(g, j.defender).zone === 'identity' && emit(g, defense(j, 'using'))].some(Boolean)) return false
 	}
 	if (j.step === 2) {
@@ -2148,7 +2159,7 @@ function stepReveal(g: Game, j: Extract<Job, { k: 'reveal' }>): boolean {
 				i.thr = (c.bt ?? 0) * (has(c, 'btF') ? 1 : perHero(g, j.area))
 				break
 			case 'attachment': {
-				if (!pr.attach && pr.rules.some((r) => r.k === 'turn')) {
+				if (!pr.attach && (pr.rules.some((r) => r.k === 'turn') || c.st === LABORS)) {
 					i.zone = 'boost' // its When Revealed says which ally it goes on
 					break
 				}
@@ -2665,6 +2676,8 @@ function defeated(g: Game, x: Inst) {
 	const theirs = own.some((q) => /^the player who defeated this minion discards the top card of the encounter deck/i.test(q.text))
 	const ctx: Ctx = { area: x.area, player: x.zone === 'side' ? player : theirs ? (hit?.player ?? x.ctrl) : x.ctrl, src: uid }
 	if (x.zone === 'engaged') for (const s of givenSteps(g, x)) pushSteps(g, s, { area: x.area, player: x.ctrl, src: uid })
+	// a labor attached to it is completed
+	for (const a of attachments(g, uid)) if (face(a).st === LABORS) moveTo(g, a.uid, 'victory')
 	if (kw(g, uid, 'victory')) {
 		for (const a of attachments(g, uid)) discard(g, a.uid, true)
 		moveTo(g, uid, 'victory')
@@ -4811,6 +4824,103 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'novaForce':
 			g.players[p].novaForce = true
 			return next()
+		case 'hercules': {
+			const pl = g.players[p]
+			/** a card of one of his two decks that hasn't come out yet, at random (the same as a shuffled deck) */
+			const top = (set: string): number | undefined => {
+				const made = Object.values(g.insts).filter((x) => face(x).st === set)
+				const left = [...setCards(set).filter((c) => !made.some((x) => x.code === c.c)).map((c) => c.c), ...made.filter((x) => x.zone === 'removed').map((x) => x.uid)]
+				if (!left.length) return undefined
+				const it = left[Math.floor(rand(g) * left.length)]
+				return typeof it === 'number' ? it : make(g, it, set === LABORS ? -1 : p, area, 'setAside')
+			}
+			const reveal = (u: number) => {
+				moveTo(g, u, 'dealt')
+				Object.assign(I(g, u), { area, ctrl: p })
+				g.jobs.push({ k: 'reveal', area, player: p, uid: u, step: 0, fromDeck: false })
+			}
+			if (s.do === 'gift') {
+				const u = top('hercules_gift_deck')
+				j.i++
+				if (u !== undefined) {
+					log(g, `${pl.name} puts ${nameOf(g, u)} into play.`, p)
+					putIntoPlay(g, u, p)
+				}
+				return false
+			}
+			if (s.do === 'labor') {
+				j.i++
+				if (Object.values(g.insts).some((x) => face(x).st === LABORS && IN_PLAY.includes(x.zone))) return false
+				const u = top(LABORS)
+				if (u !== undefined) reveal(u)
+				return false
+			}
+			if (s.do === 'cho') {
+				const cho = Object.values(g.insts).find((x) => x.owner === p && face(x).n === 'Amadeus Cho' && face(x).t === 'ally')
+				if (cho && !IN_PLAY.includes(cho.zone)) {
+					const fromDeck = cho.zone === 'deck'
+					putIntoPlay(g, cho.uid, p)
+					if (fromDeck) pl.deck = shuffle(g, pl.deck)
+				}
+				return next()
+			}
+			if (s.do === 'guard') {
+				const aj = attackJob(g)
+				if (!aj || g.insts[aj.enemy]?.zone !== 'villain' || pl.form !== 'hero') return next()
+				const opts = allies(g, p).map((a) => a.uid)
+				if (!opts.length) return next()
+				const u = opts.length === 1 ? opts[0] : j.pick
+				if (u === undefined || !opts.includes(u)) {
+					ask(g, { who: p, kind: 'target', options: opts, why: 'choose', text: `${srcName}: choose the ally the villain attacks instead.`, card: src })
+					return false
+				}
+				j.pick = undefined
+				aj.onAlly = u
+				aj.labor = src
+				log(g, `${nameOf(g, aj.enemy)} attacks ${nameOf(g, u)} instead.`, p)
+				return next()
+			}
+			if (s.do === 'attach') {
+				const u = s.on!
+				const x = g.insts[u]
+				const labor = g.insts[src]
+				if (x && labor && IN_PLAY.includes(x.zone)) {
+					Object.assign(labor, { zone: 'attached', host: u, ctrl: p })
+					if (x.zone === 'side') {
+						// "treating each [per_hero] on it as 1", then 6 more
+						const c = face(x)
+						if (!has(c, 'btF')) x.thr = Math.max(0, x.thr - (c.bt ?? 0) * (perHero(g, area) - 1))
+						x.thr += 6
+					} else x.dmg = 0
+					log(g, `${nameOf(g, src)} is attached to ${nameOf(g, u)}.`, p)
+					entered(g, src)
+				}
+				return next()
+			}
+			const ar = g.areas[area]
+			const scheme = s.do === 'pathos'
+			const fits = (u: number) => (scheme ? C(g, u).t === 'side_scheme' : C(g, u).t === 'minion' && (C(g, u).hp ?? 0) >= 6 && !traitWords(C(g, u)).includes('elite'))
+			const opts = [...ar.encDeck, ...ar.encDiscard, ...(scheme ? [] : minions(g, area).map((m) => m.uid))].filter(fits)
+			if (!opts.length) {
+				log(g, `${srcName}: nothing to attach to, so it goes back to the labor deck.`, p)
+				moveTo(g, src, 'removed')
+				return next()
+			}
+			const u = opts.length === 1 ? opts[0] : j.pick
+			if (u === undefined || !opts.includes(u)) {
+				ask(g, { who: p, kind: 'searchPick', options: opts, text: `${srcName}: ${scheme ? 'choose a side scheme to reveal.' : 'choose a minion.'}`, card: src })
+				return false
+			}
+			j.pick = undefined
+			j.i++
+			const out = I(g, u).zone !== 'engaged'
+			g.jobs.push({ k: 'steps', steps: [{ k: 'hercules', do: 'attach', on: u }], ctx: { ...ctx }, i: 0 })
+			if (out) {
+				reveal(u)
+				ar.encDeck = shuffle(g, ar.encDeck)
+			}
+			return false
+		}
 		case 'redirectAttack': {
 			const aj = [...g.jobs].reverse().find((x) => x.k === 'activate') as Extract<Job, { k: 'activate' }> | undefined
 			// "it attacks a Rescued Captive instead": that ally, if there is one

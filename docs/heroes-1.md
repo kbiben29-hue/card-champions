@@ -36,3 +36,6 @@ Moved from CLAUDE.md.
   with `Ev.mass` (it counts as changing form for card effects, not as the form change of the turn). "in X mass form": `Cond` `mass`, `ifTrait` with "x mass form" (`massSteps()` makes it so in every choice or list), `PowerMoment.mass` = the form the attack was made in. A blank one stays Permanent and stays your form.
   Moment `ignored` = guard / patrol / crisis your hero got past (`passes()`; also events that say "ignoring …"); (thwart) events are stopped by patrol. `labelOff()`: who can't attack / thwart / defend can't use such abilities. Step `pry` = discard an attachment with a printed Hero Action / Response. Rule `afflict` + `Inst.held` = "while …, you are confused".
   A name on a player's own card means that player's identity (`getsIt()`), never a villain with the same name. `playedAbility()` picks the half of Solar Beam that does something now.
+
+  **Hercules** (`hercules` step, not `Player.special`): gift and labor cards are only made when they come out (random = shuffled deck; old saves need nothing). `LABORS` attachments go to the victory display in `defeated()`
+  (moment `toVictory`). Protect Humanity sets `onAlly` / `labor` on the activate job: others may defend, else the ally takes it. A labor with nothing to attach to goes to `removed` = back in the deck.

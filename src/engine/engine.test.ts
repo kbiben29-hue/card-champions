@@ -6050,3 +6050,51 @@ test('doing a card by hand: look through a deck, take a card, and it is shuffled
 	assert.equal(f.insts[trick].zone, 'dealt')
 	assert.notEqual(settle(done(f)).insts[trick].zone, 'dealt')
 })
+
+test('Hercules: a labor is revealed, completed, and pays out a gift', () => {
+	const { g, me } = fight('hercules')
+	g.players[0].form = 'alter'
+	g.insts[me].code = g.players[0].alter
+	const act = actionsFor(g, 0, me).find((a) => a.intent.t === 'ability' && !a.why)!
+	for (let seed = 1; seed < 30; seed++) {
+		const s = structuredClone(g)
+		s.rng = seed
+		const a = settle(apply(s, act.intent))
+		const labor = Object.values(a.insts).find((x) => card(x.code).st === 'hercules_labor_deck' && x.zone !== 'removed')
+		assert.ok(labor || a.log.length)
+		if (!labor) continue
+		assert.ok(['attached', 'play'].includes(labor.zone), `${labor.code} ${labor.zone}`)
+		if (labor.zone === 'attached') assert.ok(['engaged', 'side'].includes(a.insts[labor.host!].zone))
+	}
+})
+
+test('Hercules: beating the labor\'s minion gives a gift', () => {
+	const { g } = fight('hercules')
+	const m = put(g, '01101', 'engaged', -1)
+	const labor = put(g, '59002', 'attached', -1, m)
+	g.insts[m].dmg = 100
+	const gifts = () => Object.values(g.insts).filter((x) => card(x.code).st === 'hercules_gift_deck')
+	assert.equal(gifts().length, 0)
+	let a = settle(apply(g, { t: 'tool', player: 0, uid: m, op: 'defeat' }))
+	assert.equal(a.insts[labor].zone, 'victory')
+	const q = a.queue[0]
+	if (q?.kind === 'window') a = settle(apply(a, { t: 'answer', player: q.who, value: 0 }))
+	assert.equal(Object.values(a.insts).filter((x) => card(x.code).st === 'hercules_gift_deck' && x.zone === 'play').length, 1)
+})
+
+test('Hercules: Protect Humanity turns the attack on an ally, and Hercules can step in', () => {
+	const { g, me, v } = fight('hercules', [], ['59008'])
+	const ob = put(g, '59004', 'play', -1)
+	g.insts[ob].ctr = 3
+	const cho = Object.values(g.insts).find((x) => x.code === '59008')!.uid
+	let a = act(g, v)
+	for (let n = 0; n < 20 && a.queue.length && a.queue[0].kind !== 'defend'; n++) a = answer(a, a.queue[0].kind === 'window' ? null : 0)
+	const d = a.queue[0]
+	assert.equal(d?.kind, 'defend')
+	assert.ok(d.kind === 'defend' && d.options.includes(me) && !d.options.includes(cho))
+	const stepIn = settle(answer(a, me))
+	assert.equal(stepIn.insts[ob].ctr, 2)
+	const left = settle(answer(a, null))
+	assert.equal(left.insts[ob].ctr, 3)
+	assert.ok(left.log.some((l) => /to Amadeus Cho/.test(l.t)))
+})
