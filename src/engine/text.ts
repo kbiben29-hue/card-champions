@@ -58,7 +58,13 @@ export type Step =
 	| { k: 'surge'; that?: true }
 	/** by: milled = when the step before discarded / exhausted no cards, whatever happened since */
 	| { k: 'surgeIfNot'; by?: 'milled' }
-	| { k: 'activate'; mode: 'attack' | 'scheme' | 'activate'; minions?: boolean }
+	| { k: 'activate'; mode: 'attack' | 'scheme' | 'activate'; minions?: boolean; /** and this minion attacks too */ also?: string }
+	/** what happens depends on whether a resource of this type paid for the ability */
+	| { k: 'paidWith'; r: string; yes: Step[]; no: Step[] }
+	/** you may spend that resource; if you don't (or can't), the steps happen */
+	| { k: 'payOr'; r: string; steps: Step[] }
+	/** Unleash Nova Force: until the end of the round, defeating an enemy or emptying a scheme readies you and draws 1 */
+	| { k: 'novaForce' }
 	/** on: plus whatever is printed on this card of yours (Storm's Crown) */
 	| { k: 'resource'; r: string; on?: string; n?: Num }
 	| { k: 'discardRandom'; n: number; each?: boolean }
@@ -1280,7 +1286,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^(?:place it here instead|then, if there is at least \d+ damage here, discard .+)$/i.test(s)) return [{ k: 'noop' }] // armour: handled by the damage rules
 	// ── things that need no action from the game
 	if (/^(this effect cannot be canceled|any player may trigger this ability|any player whose .* may trigger this ability|advanced? to stage \d+b|shuffle the encounter deck( if it was searched)?|\(?without looking\)?|support)$/i.test(s)) return [{ k: 'noop' }]
-	if (/^remove this card from the game( and the campaign pool)?$/i.test(s)) return [{ k: 'removeSelf' }]
+	if (/^remove this (?:card|obligation) from the game( and the campaign pool)?$/i.test(s)) return [{ k: 'removeSelf' }]
 	if ((m = s.match(/^otherwise,?\s+(.+)$/i))) {
 		const st = sentence(m[1], names, villainNames)
 		return st ? [{ k: 'otherwise', steps: st }] : null
@@ -2134,7 +2140,7 @@ function foeBody(c: CardData, m: Moment, body: string): string {
 		b = b
 			.replace(/until the end of (?:his|her|its) attack, ((?:(?! gets).)+ gets \+\d+ ATK)/gi, '$1')
 			.replace(/(^|\. )((?:(?! gets )[^.⟪])+) gets \+(\d+) (ATK|SCH)(?: for (?:this|that) attack)? for each ([^.]+?)(?: for (?:this|that) attack)?(?=\.|$)/gi, (w, x, _a, k, st, what) => {
-				const q = eachNum(what, n(k)) ?? (/^(?:[\w-]+ )?(?:minions? engaged with you|side schemes? in play)$|counters? (?:on|here)\b/i.test(what) ? { mul: n(k), count: what } : null)
+				const q = eachNum(what, n(k)) ?? (/^(?:[\w-]+ )?(?:minions? engaged with you|side schemes? in play)$|counters? (?:on|here)\b/i.test(what) || /^cards? with a printed \[\w+\] resource in your hand$/i.test(what) ? { mul: n(k), count: what.toLowerCase() } : null)
 				return x + (q ? D({ k: 'attackPlus', n: q as Num, stat: st.toLowerCase() as 'atk' }) : `⟪hand⟫${w.slice(x.length)}`)
 			})
 			.replace(/(?:(?! gets )[^.⟪])+ gets \+X SCH and \+X ATK for (?:this|that) activation(?:, where|\.) X is ([^.]+)/gi, (w, x) => (knownExpr(x) ? D({ k: 'attackPlus', n: { expr: x }, stat: 'atk' }) : w))
@@ -2919,6 +2925,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/\bGive ([A-Z]\w+) a tough status card\./, (w, x: string) => (c.f === 'hero' && NAMES.identities.has(x.toLowerCase()) ? 'Give your hero a tough status card.' : w))
 			// Blizzard
 			.replace(/Choose a non-ELITE minion → until the end of the round, treat that minion's text box as if it were blank .*$/m, `${D({ k: 'blankMinion' })}.`)
+			// Nova
+			.replace(/search your deck and discard pile for Supernova Helmet\. Add it to your hand \(put it into play instead[^)]*\)\./, () => `${D({ k: 'paidWith', r: 'w', yes: [{ k: 'search', what: 'supernova helmet', zone: 'deckDiscard', then: 'play' }], no: [{ k: 'search', what: 'supernova helmet', zone: 'deckDiscard', then: 'hand' }] })}.`)
+			.replace(/Until the end of the round, each time Nova defeats an enemy or removes the last threat from a scheme, ready Nova and draw 1 card\./, () => `${D({ k: 'novaForce' })}.`)
+			.replace(/You may spend a \[wild\] resource\. If you do not, the villain and Warbringer each attack you[^.]*\./, () => `${D({ k: 'payOr', r: 'w', steps: [{ k: 'activate', mode: 'attack', also: 'warbringer' }] })}.`)
+			.replace(/Discard X cards from the top of the encounter deck, where X is equal to the total number of printed \[wild\] resources on[^.]*\./, () => `${D({ k: 'encMill', n: { mul: 1, count: 'printed [wild] resources on all your cards' } })}.`)
 			// Lost Visor
 			.replace(/→ add [^.]+? to your hand and remove ([^.]+?) from the game\./, (_w, x: string) => `→ ${D({ k: 'unstash' })}. Remove ${x} from the game.`)
 	// "Surge.<b>When Revealed</b>: …" — a new ability starts at a bold timing word, even on the same line

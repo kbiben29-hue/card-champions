@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios } from '../data/data'
-import { actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
+import { actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, removeThreat, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -5739,4 +5739,66 @@ test('Adam Warlock: Battle Mage follows the discarded aspect, once a phase; Rege
 	pl().discard.push(...pl().deck.splice(0))
 	g = settle(resolveSteps(g, [{ k: 'draw', n: 1, each: false }], { area: 0, player: 0, src: v }))
 	assert.deepEqual([g.insts[me].ex, g.insts[me].stun], [true, 1])
+})
+
+test('Nova: helmet search, Unleash Nova Force, obligation and nemesis set work by themselves', () => {
+	let g = ready(game('rhino', ['nova']))
+	const pl = () => g.players[0]
+	const me = pl().ident
+	const boss = g.areas[0].villain
+	const only28 = (code: string, src: number, k = 0) => resolveSteps(g, parse(card(code)).abilities[k].steps, { area: 0, player: 0, src })
+	const helmet = () => Object.values(g.insts).find((x) => x.code === '28009')!
+	const stash = () => {
+		const u = helmet().uid
+		pl().hand = pl().hand.filter((q) => q !== u)
+		pl().deck = [...pl().deck.filter((q) => q !== u), u]
+		helmet().zone = 'deck'
+	}
+	// a wild resource puts the helmet into play, anything else only draws it
+	for (const [paid, zone] of [['e', 'hand'], ['w', 'play']] as const) {
+		stash()
+		g.paid = paid
+		g = only28('28001b', me)
+		while (g.queue[0]) g = answer(g)
+		assert.equal(helmet().zone, zone)
+	}
+	// War Delivery boost and Warbringer count printed [wild] cards in hand, not cards in play
+	pl().hand.forEach((u) => (g.insts[u].code = '01088'))
+	g.insts[pl().hand[0]].code = '28007' // a printed [wild] resource
+	const main = g.areas[0].main
+	const thr = g.insts[main].thr
+	g = only28('28024', boss, 1)
+	assert.equal(g.insts[main].thr, thr + 1)
+	// War Delivery: keep the resource and the villain attacks
+	g = only28('28024', boss)
+	assert.equal(optionsOf(g).length, 2)
+	g = answer(g, 1)
+	assert.ok(g.queue.length > 0 || g.log.some((l) => /attack/i.test(JSON.stringify(l))))
+	g = settle(g)
+	// The War's Been Brought discards one encounter card per printed [wild] resource you have
+	const wild = () => [...pl().hand, ...pl().discard, ...Object.values(g.insts).filter((x) => x.zone === 'play' && x.ctrl === 0).map((x) => x.uid)].reduce((n, u) => n + [...(card(g.insts[u].code).res ?? '')].filter((r) => r === 'w').length, 0)
+	const before = g.areas[0].encDiscard.length
+	const n = wild()
+	assert.ok(n > 0)
+	g = only28('28025', boss)
+	assert.equal(g.areas[0].encDiscard.length, before + n)
+	// Unleash Nova Force: emptying a scheme readies Nova and draws 1
+	pl().form = 'hero'
+	g = only28('28006', me)
+	g.insts[me].ex = true
+	g.insts[main].thr = 2
+	const hand = pl().hand.length
+	removeThreat(g, main, 2, { area: 0, player: 0, src: me })
+	assert.equal(g.insts[me].ex, false)
+	assert.equal(pl().hand.length, hand + 1)
+	// and so does defeating an enemy
+	const foe = put(g, '01101', 'engaged')
+	g.insts[me].ex = true
+	g = settle(resolveSteps(g, [{ k: 'dmg', n: 99, to: 'eachMinion' }], { area: 0, player: 0, src: me }))
+	assert.equal(g.insts[foe].zone === 'engaged', false)
+	assert.equal(g.insts[me].ex, false)
+	// Weight of the World leaves the game
+	const ob = put(g, '28021', 'play')
+	g = only28('28021', ob)
+	assert.equal(g.insts[ob].zone, 'removed')
 })

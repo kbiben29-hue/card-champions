@@ -103,6 +103,8 @@ export interface Player {
 	leech?: number
 	/** defends without exhausting until the end of the phase (Draw Their Fire) */
 	tireless?: true
+	/** readies and draws after defeating an enemy or emptying a scheme, until the end of the round */
+	novaForce?: true
 	/** the card being played costs this much less (only while it is paid for) */
 	cheap?: number
 	/** traits gained until the end of the phase (Rocket Boots: Aerial) */

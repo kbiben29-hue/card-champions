@@ -181,6 +181,14 @@ export function countOf(g: Game, area: number, p: number, what: string, src = -1
 	if (/^things? paid$/.test(w)) return paid?.n ?? 0
 	if (paid && /^different aspect discarded this way\b/.test(w)) return new Set(paid.cards.map((u) => C(g, u).f).filter((f) => ['aggression', 'justice', 'leadership', 'protection'].includes(f))).size
 	if (paid?.cards.length && /^resource(?: icon)?s? on that card$/.test(w)) return printedRes(g, paid.cards[paid.cards.length - 1]).length
+	const held = w.match(/^cards? with a printed \[(\w)\w*\] resource in your hand$/)
+	if (held) return p >= 0 ? g.players[p].hand.filter((u) => printedRes(g, u).includes(held[1])).length : 0
+	if (w === 'printed [wild] resources on all your cards') {
+		if (p < 0) return 0
+		const pl = g.players[p]
+		const inPlay = Object.values(g.insts).filter((x) => (x.zone === 'play' || x.zone === 'attached') && x.ctrl === p && !x.facedown).map((x) => x.uid)
+		return [...pl.hand, ...pl.discard, ...inPlay].reduce((n, u) => n + [...printedRes(g, u)].filter((r) => r === 'w').length, 0)
+	}
 	const inHand = w.match(/^(?:(.+) )?cards? in your hand$/)
 	if (inHand && p >= 0) return g.players[p].hand.filter((u) => !inHand[1] || cardFilter(`${inHand[1]} card`)(C(g, u))).length
 	// "for each [mental] resource used to pay for her", "for each resource you overpaid for Ant-Man's cost"
@@ -1481,7 +1489,7 @@ function endRound(g: Game) {
 	g.plays = undefined
 	g.shown = undefined
 	g.cheapNext = undefined
-	for (const pl of g.players) pl.gained = pl.gainedRound = pl.tireless = undefined
+	for (const pl of g.players) pl.gained = pl.gainedRound = pl.tireless = pl.novaForce = undefined
 	for (const ar of g.areas) {
 		// Temporary cards
 		for (const x of Object.values(g.insts)) if (x.area === ar.id && (x.zone === 'play' || x.zone === 'attached') && kw(g, x.uid, 'temporary') && !keeps(g, x)) discard(g, x.uid)
@@ -2100,6 +2108,7 @@ export function removeThreat(g: Game, uid: number, n: number, ctx: Ctx, sure = f
 	if (k > 0) announce(g, witnesses(g, threatEv('lifted', i, k, ctx)))
 	if (i.thr <= 0 && k > 0) {
 		i.hit = { src: ctx.src, player: ctx.player, how: ctx.how, basic: ctx.basic, excess: 0, exact: n === before }
+		novaStrikes(g, i.hit)
 		if (i.zone === 'side') i.doomed = true // defeated by checkState()
 		else if (i.zone === 'main') {
 			if (/if there is no threat here, the players win the game/i.test(face(i).x ?? '')) g.areas[i.area].result = 'win'
@@ -2433,7 +2442,17 @@ function falls(g: Game, x: Inst, dead: boolean): boolean {
 		x.doomed = undefined
 		return false
 	}
+	if (x.facedown || ['minion', 'villain', 'leader'].includes(face(x).t)) novaStrikes(g, x.hit)
 	return true
+}
+
+/** Unleash Nova Force: your hero (not an ally) defeated an enemy or took the last threat off a scheme. */
+function novaStrikes(g: Game, hit: Inst['hit']) {
+	const pl = hit && g.players[hit.player]
+	if (!pl?.novaForce || pl.form !== 'hero' || !nounFits(g, I(g, pl.ident), { is: 'you' }, hit!.src)) return
+	log(g, `Unleash Nova Force: ${pl.name} readies and draws 1.`, pl.id)
+	readyCard(g, pl.ident)
+	draw(g, pl.id, 1)
 }
 
 /** A minion, ally or side scheme is defeated: "When Defeated", then everything that reacts to it. */
@@ -4221,6 +4240,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const mode = s.mode === 'activate' ? (g.players[p].form === 'hero' ? 'attack' : 'scheme') : s.mode
 			const jobs: Job[] = [activation(g, area, g.areas[area].villain, p, mode)]
 			if (s.minions) for (const m of engaged(g, p)) jobs.push(activation(g, area, m.uid, p, mode))
+			if (s.also) for (const u of named(g, area, s.also)) if (I(g, u).zone === 'engaged') jobs.push(activation(g, area, u, p, mode))
 			j.i++
 			for (const jb of jobs.reverse()) g.jobs.push(jb)
 			return false
@@ -4574,6 +4594,23 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			}
 			return next()
 		}
+		case 'paidWith': {
+			const then = (g.paid ?? '').includes(s.r) ? s.yes : s.no
+			j.i++
+			pushSteps(g, then, ctx)
+			return false
+		}
+		case 'payOr': {
+			const pl = g.players[p]
+			const can = pl.pool.includes(s.r) || pl.hand.some((u) => resourcesOf(g, u).includes(s.r))
+			const word = ({ e: 'energy', m: 'mental', p: 'physical', w: 'wild' } as Record<string, string>)[s.r]
+			j.i++
+			pushSteps(g, can ? [{ k: 'choose', options: [{ label: `Spend a [${word}] resource`, steps: [{ k: 'spendRes', r: s.r, n: 1 }] }, { label: 'Do not spend it', steps: s.steps }] }] : s.steps, ctx)
+			return false
+		}
+		case 'novaForce':
+			g.players[p].novaForce = true
+			return next()
 		case 'redirectAttack': {
 			const aj = [...g.jobs].reverse().find((x) => x.k === 'activate') as Extract<Job, { k: 'activate' }> | undefined
 			// "it attacks a Rescued Captive instead": that ally, if there is one
