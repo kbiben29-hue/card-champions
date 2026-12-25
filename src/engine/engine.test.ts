@@ -5868,3 +5868,95 @@ test("Shuri: her search plays an upgrade for 2 less; Ramonda, M.U.S.I.C. and The
 	assert.equal(g.insts[me].dmg, dmg + 1)
 	assert.equal(g.insts[me].stun, 1)
 })
+
+test('Silk: cards are tucked under her, counted, spent and bitten back', () => {
+	const g = ready(game('rhino', ['silk']))
+	g.players[0].form = 'hero'
+	const me = g.players[0].ident
+	const vil = g.areas[0].villain
+	const set = card(g.insts[vil].code).st
+	const enc = () => Object.values(g.insts).filter((x) => x.zone === 'encDeck' && x.owner < 0)
+	const tucked = (x: Game) => Object.values(x.insts).filter((i) => i.zone === 'removed' && i.host === me)
+	const does = (x: Game, code: string, src = put(x, code, 'play'), k = 0) => resolveSteps(x, parse(card(code)).abilities[k].steps, { area: 0, player: 0, src })
+	// Albert Moon tucks the top card; a fifth has to push one out
+	const albert = put(g, '52006', 'play')
+	let x = does(g, '52006', albert)
+	x = answer(x, 0)
+	assert.equal(tucked(x).length, 1)
+	for (const u of enc().slice(0, 3)) Object.assign(x.insts[u.uid], { zone: 'removed', host: me })
+	x.areas[0].encDeck = x.areas[0].encDeck.filter((u) => x.insts[u].zone === 'encDeck')
+	x = answer(does(x, '52006', albert), 0)
+	assert.equal(x.queue[0]?.kind, 'searchPick')
+	x = answer(x, (x.queue[0] as { options: number[] }).options[0])
+	assert.equal(tucked(x).length, 4)
+	// Smooth as Silk digs for the villain's set
+	const s = does(g, '52002')
+	const y = answer(s, vil)
+	assert.deepEqual(tucked(y).map((i) => card(i.code).st), [set])
+	// Swinging Silk Kick: discard the matching card for 2 more damage
+	const kick = put(y, '52003', 'hand')
+	let k = play(y, kick, [0, 1, 2].map(() => put(y, '52003', 'hand')))
+	if (k.queue[0]?.kind === 'target') k = answer(k, vil)
+	k = answer(k, tucked(y)[0].uid)
+	assert.equal(tucked(k).length, 0)
+	assert.equal(k.insts[vil].dmg, 9)
+	// Hunting the Spider-Bride: 2 damage when she spends it
+	const h = put(g, '52031', 'play', -1)
+	const z = does(g, '52031', h)
+	assert.deepEqual(tucked(z).map((i) => i.uid), [h])
+	const w = resolveSteps(z, [{ k: 'silk', do: 'spend' }], { area: 0, player: 0, src: me })
+	assert.equal(tucked(w).length, 0)
+	assert.equal(w.insts[me].dmg, z.insts[me].dmg + 2)
+})
+
+test('Silk: the thwart and attack upgrades count matching tucked cards, and Overload takes player-card tucks', () => {
+	const g = ready(game('rhino', ['silk']))
+	g.players[0].form = 'hero'
+	const me = g.players[0].ident
+	const vil = g.areas[0].villain
+	const set = card(g.insts[vil].code).st
+	const same = Object.values(g.insts).filter((x) => x.zone === 'encDeck' && card(x.code).st === set)[0]
+	Object.assign(same, { zone: 'removed', host: me })
+	g.areas[0].encDeck = g.areas[0].encDeck.filter((u) => u !== same.uid)
+	put(g, '52011', 'play')
+	let x = apply(g, { t: 'basic', player: 0, power: 'attack', target: vil })
+	assert.equal(x.queue[0]?.kind, 'window')
+	x = settle(answer(x, 0))
+	assert.equal(x.insts[vil].dmg, stat(g, me, 'atk') + 1)
+	const over = put(g, '52028', 'play')
+	const albert = put(g, '52006', 'play')
+	const tuck = (from: Game) => answer(resolveSteps(from, parse(card('52006')).abilities[0].steps, { area: 0, player: 0, src: albert }), 0)
+	let y = tuck(g)
+	const under = (z: Game, host: number) => Object.values(z.insts).filter((i) => i.zone === 'removed' && i.host === host).length
+	assert.deepEqual([under(y, me), under(y, over)], [1, 1])
+	y = tuck(y)
+	assert.equal(y.queue[0]?.kind, 'searchPick')
+	y = answer(y, over)
+	assert.deepEqual([under(y, me), under(y, over)], [1, 0])
+})
+
+test('Silk: Silk Sense tucks a defeated minion, and Eidetic Memory swaps a matching reveal', () => {
+	const g = ready(game('rhino', ['silk']))
+	g.players[0].form = 'hero'
+	const me = g.players[0].ident
+	const vil = g.areas[0].villain
+	const set = card(g.insts[vil].code).st
+	const pool = Object.values(g.insts).filter((x) => x.zone === 'encDeck' && card(x.code).st === set)
+	const minion = pool.find((x) => card(x.code).t === 'minion')!
+	g.areas[0].encDeck = g.areas[0].encDeck.filter((u) => u !== minion.uid)
+	Object.assign(minion, { zone: 'engaged', ctrl: 0, dmg: 0 })
+	let x = resolveSteps(g, [{ k: 'dmg', n: 20, to: 'that' }], { area: 0, player: 0, src: me, that: minion.uid })
+	x = settle(x)
+	assert.equal(x.insts[minion.uid].host, me)
+	const memory = put(x, '52008', 'play')
+	const next = Object.values(x.insts).find((i) => i.zone === 'encDeck' && card(i.code).st === set)!
+	x.areas[0].encDeck = x.areas[0].encDeck.filter((u) => u !== next.uid)
+	x.insts[next.uid].zone = 'encDiscard'
+	x.areas[0].encDiscard.push(next.uid)
+	let y = resolveSteps(x, [{ k: 'thatCard', then: 'reveal' }], { area: 0, player: 0, src: vil, that: next.uid })
+	assert.equal(y.queue[0]?.kind, 'window')
+	y = settle(answer(y, 0))
+	assert.equal(y.insts[memory].ex, true)
+	assert.equal(y.insts[next.uid].host, me)
+	assert.notEqual(y.insts[minion.uid].host, me)
+})

@@ -26,3 +26,7 @@ Moved from CLAUDE.md.
   and pay for it (from the deck for `off` less, or from hand with a printed icon), choosing the paying cards one at a time. Toll `flip` = an extra cost to change form either way (the player's own flip only, not card effects).
 
 **Nova**: `paidWith` / `payOr` steps (resource type), `novaForce` + `novaStrikes()` (hooked in `removeThreat()` and `falls()`), `activate.also` (War Delivery).
+
+**Silk**: tucked cards are zone `removed` with `host` = her identity (`silkUnder()`, encounter cards only), shown faceup on her table. All her
+tucking, spending and counting is the `silk` step (`silk()` in engine.ts). Silk Sense Overload takes player-card tucks (`silkTuck()`); Hunting the
+Spider-Bride bites when a player card discards it (`silkDrop()`). Silk Sense is one Response with two moments (`orTreachery`).

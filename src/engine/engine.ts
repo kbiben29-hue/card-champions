@@ -337,6 +337,8 @@ export function stat(g: Game, uid: number, s: 'atk' | 'thw' | 'def' | 'sch' | 'r
 	// a facedown Drone minion: 1 ATK, 1 SCH, 1 hit point (Ultron and his cards add to it)
 	if (i.facedown) base = s === 'atk' || s === 'sch' || s === 'hp' ? 1 : 0
 	let n = base + (i.bonus?.[s as 'atk'] ?? 0) + (i.roundBonus?.[s as 'atk'] ?? 0) + bonusOf(g, uid, s, base)
+	// Morlun grows with every encounter card tucked under an identity
+	if (i.code === '52029' && (s === 'atk' || s === 'sch')) n += g.players.reduce((a, q) => a + silkUnder(g, q.id).length, 0)
 	// encounter attachments print their modifier in the stat box: Charge "+3 ATK", Enhanced Ivory Horn "+1 ATK"
 	if (s === 'atk' || s === 'sch' || s === 'thw' || s === 'def')
 		for (const a of attachments(g, uid)) {
@@ -517,6 +519,7 @@ function tally(g: Game, x: Inst, p: number, what: string, who = x.uid): number {
 		return u === undefined ? 0 : attachments(g, u).filter((a) => face(a).t === 'attachment' && (!m![1] || hasAny(g, a.uid, [m![1]]))).length
 	}
 	if ((m = what.match(/^other ([\w-]+) attachments? it has$/))) return attachments(g, who).filter((a) => a.uid !== x.uid && face(a).t === 'attachment' && hasAny(g, a.uid, [m![1]])).length
+	if (what === 'card tucked under each identity') return g.players.reduce((a, q) => a + silkUnder(g, q.id).length, 0)
 	if (/^side schemes? in (the )?victory display$/.test(what)) return won(g, x.area)
 	if (/^side schemes? in (the )?play$/.test(what)) return sides(g, x.area).length
 	if ((m = what.match(/^\[(\w+)\] resources? attached to/))) return attachments(g, x.uid).reduce((a, y) => a + res(y.uid, m![1]), 0)
@@ -961,6 +964,171 @@ function lend(g: Game, uid: number, p: number) {
 	x.owner = x.ctrl = p
 }
 const IN_GAME = new Set<Zone>(['play', 'engaged'])
+
+/** Silk: the encounter cards tucked under her identity */
+export const silkUnder = (g: Game, p: number) => stashed(g, g.players[p].ident).filter((x) => x.owner < 0)
+/** … those from the same encounter set as this card */
+const silkMatch = (g: Game, p: number, u: number) => silkUnder(g, p).filter((x) => !!face(x).st && face(x).st === C(g, u).st).map((x) => x.uid)
+/** Player cards tuck here; Silk Sense Overload takes what they would tuck under her. */
+function silkTuck(g: Game, p: number, uid: number, ctx: Ctx) {
+	const over = Object.values(g.insts).find((x) => x.code === '52028' && x.zone === 'play')
+	const host = over?.uid ?? g.players[p].ident
+	moveTo(g, uid, 'removed', { host })
+	log(g, `${nameOf(g, uid)} is tucked under ${nameOf(g, host)}.`, p)
+	pushSteps(g, [{ k: 'silk', do: 'limit' }], { ...ctx, player: p })
+}
+/** A player card effect takes a tucked card away (Hunting the Spider-Bride bites back). */
+function silkDrop(g: Game, p: number, uid: number, ctx: Ctx) {
+	const bites = I(g, uid).code === '52031'
+	log(g, `${nameOf(g, uid)} is discarded from under ${nameOf(g, g.players[p].ident)}.`, p)
+	moveTo(g, uid, 'encDiscard')
+	if (bites) pushSteps(g, [{ k: 'dmg', n: 2, to: 'hero' }], { ...ctx, player: p })
+}
+function silk(g: Game, j: Extract<Job, { k: 'steps' }>, s: Extract<Step, { k: 'silk' }>, next: () => boolean): boolean {
+	const ctx = j.ctx
+	const p = ctx.player
+	const ar = g.areas[ctx.area]
+	const srcName = nameOf(g, ctx.src)
+	const her = g.players.find((q) => q.set === 'silk')?.id ?? p
+	/** true: answered (or only one to choose) */
+	const choose = (opts: number[], kind: 'target' | 'searchPick', text: string, skip = false): number | undefined => {
+		if (j.pick !== undefined && opts.includes(j.pick)) {
+			const u = j.pick
+			j.pick = undefined
+			return u
+		}
+		if (opts.length === 1 && !skip) return opts[0]
+		const base = { who: p, options: opts, text: `${srcName}: ${text}`, card: ctx.src, ...(skip ? { skip: true } : {}) }
+		ask(g, kind === 'target' ? { ...base, kind, why: 'choose' } : { ...base, kind })
+		return undefined
+	}
+	/** done with this step, then tuck it */
+	const tuck = (q: number, uid: number) => {
+		j.i++
+		silkTuck(g, q, uid, ctx)
+		return false
+	}
+	switch (s.do) {
+		case 'sense':
+			return ctx.that !== undefined && g.insts[ctx.that]?.owner < 0 && ['boost', 'encDiscard'].includes(g.insts[ctx.that].zone) ? tuck(p, ctx.that) : next()
+		case 'top': {
+			const u = drawEncounter(g, ctx.area)
+			return u === null ? next() : tuck(p, u)
+		}
+		case 'topDiscard': {
+			const u = ar.encDiscard[ar.encDiscard.length - 1]
+			return u === undefined ? next() : tuck(p, u)
+		}
+		case 'scoop': {
+			const top = g.areas[g.players[her].area].encDeck.slice(0, 2)
+			if (!top.length) return next()
+			if (j.pick === undefined && top.length > 1) {
+				ask(g, { who: her, kind: 'searchPick', options: top, text: `${srcName}: the top 2 encounter cards. Choose one to tuck.`, card: ctx.src })
+				return false
+			}
+			const u = j.pick ?? top[0]
+			j.pick = undefined
+			return tuck(her, u)
+		}
+		case 'smooth': {
+			const at = choose([...enemies(g, ctx.area), ...schemes(g, ctx.area)], 'target', 'choose an enemy or scheme.')
+			if (at === undefined) return false
+			for (let n = ar.encDeck.length + ar.encDiscard.length; n > 0; n--) {
+				const u = drawEncounter(g, ctx.area)
+				if (u === null) break
+				if (C(g, u).st === C(g, at).st) return tuck(p, u)
+				moveTo(g, u, 'encDiscard')
+			}
+			log(g, `${srcName}: no card from that encounter set turned up.`, p)
+			return next()
+		}
+		case 'kick':
+		case 'crawl': {
+			const kick = s.do === 'kick'
+			const opts = kick ? targetsFor(g, 'enemy', ctx, true) : targetsFor(g, 'scheme', ctx).filter((u) => I(g, u).thr > 0)
+			if (!opts.length) return next()
+			const at = choose(opts, 'target', kick ? 'choose an enemy.' : 'choose a scheme.')
+			if (at === undefined) return false
+			ctx.that = at
+			j.i++
+			pushSteps(g, kick ? [{ k: 'silk', do: 'match', then: [{ k: 'powerPlus', n: 2 }, { k: 'attackGains', kw: 'overkill' }] }, { k: 'dmg', n: 7, to: 'that' }] : [{ k: 'silk', do: 'match', then: [{ k: 'thwart', n: 3, from: 'that' }] }], ctx)
+			return false
+		}
+		case 'match': {
+			const opts = ctx.that === undefined ? [] : silkMatch(g, p, ctx.that)
+			if (!opts.length) return next()
+			const u = choose(opts, 'searchPick', 'you may discard a tucked card of the same encounter set.', true)
+			if (u === undefined) return false
+			j.i++
+			pushSteps(g, s.then ?? [], ctx)
+			silkDrop(g, p, u, ctx)
+			return false
+		}
+		case 'spend': {
+			const opts = silkUnder(g, p).map((x) => x.uid)
+			if (!opts.length) return next()
+			const u = choose(opts, 'searchPick', 'choose a tucked card to discard.')
+			if (u === undefined) return false
+			j.i++
+			silkDrop(g, p, u, ctx)
+			return false
+		}
+		case 'limit': {
+			const over = Object.values(g.insts).find((x) => x.code === '52028' && x.zone === 'play')
+			const held = over ? stashed(g, over.uid) : []
+			if (over && held.length >= 3) {
+				for (const x of held) moveTo(g, x.uid, 'encDiscard')
+				moveTo(g, over.uid, 'removed')
+				log(g, 'Silk Sense Overload is removed from the game.', p)
+			} else if (over && held.length === 2) {
+				const u = choose([over.uid], 'searchPick', 'you may discard Silk Sense Overload.', true)
+				if (u === undefined) return false
+				discard(g, u)
+			}
+			const mine = silkUnder(g, p).map((x) => x.uid)
+			if (mine.length <= 4) return next()
+			const u = choose(mine, 'searchPick', 'no more than 4 tucked cards. Choose one to discard.')
+			if (u === undefined) return false
+			silkDrop(g, p, u, ctx)
+			return false
+		}
+		case 'swap': {
+			const r = g.jobs.find((x): x is Extract<Job, { k: 'reveal' }> => x.k === 'reveal' && x.uid === ctx.that)
+			const opts = r ? silkMatch(g, p, r.uid) : []
+			if (!r || !opts.length) return next()
+			const u = choose(opts, 'searchPick', 'choose the tucked card to reveal instead.')
+			if (u === undefined) return false
+			const old = r.uid
+			moveTo(g, u, 'boost')
+			I(g, u).area = r.area
+			Object.assign(r, { uid: u, step: 0, asked: false, cancelled: false, toss: false, surge: false })
+			return tuck(p, old)
+		}
+		case 'heal': {
+			const n = silkUnder(g, p).length
+			j.i++
+			if (n) pushSteps(g, [{ k: 'heal', n, who: 'hero' }], ctx)
+			return false
+		}
+		case 'hunt': {
+			const mine = silkUnder(g, p)
+			if (mine.length >= 4) moveTo(g, mine[Math.floor(rand(g) * mine.length)].uid, 'encDiscard')
+			moveTo(g, ctx.src, 'removed', { host: g.players[p].ident })
+			log(g, `${srcName} is tucked under ${nameOf(g, g.players[p].ident)}.`, p)
+			return next()
+		}
+		case 'morlun':
+			for (const q of g.players) for (const x of silkUnder(g, q.id)) if (x.code === '52031') moveTo(g, x.uid, 'encDiscard')
+			return next()
+		case 'stat': {
+			const foe = s.stat === 'def' ? attackJob(g)?.enemy : (ctx.foe ?? ctx.that)
+			const n = foe === undefined ? 0 : silkMatch(g, p, foe).length
+			j.i++
+			if (n) pushSteps(g, [{ k: 'powerPlus', n }], ctx)
+			return false
+		}
+	}
+}
 
 /** Player cards lying facedown on this card (Highway Robbery): out of the game for now. */
 const stashed = (g: Game, uid: number) => Object.values(g.insts).filter((x) => x.zone === 'removed' && x.host === uid)
@@ -2740,6 +2908,8 @@ const aspectKey = (c: CardData) => 300 + ASPECTS.indexOf(c.f)
 
 function momentFits(g: Game, x: Inst, m: Moment, ev: Ev): boolean {
 	const h = holder(g, x)
+	if (m.orTreachery && ev.on === 'revealed') return ev.player === h && !!ev.resolved && C(g, ev.card!).t === 'treachery' && ['boost', 'encDiscard'].includes(g.insts[ev.card!]?.zone ?? '')
+	if (m.tucked && (ev.card === undefined || !silkMatch(g, ev.player ?? h, ev.card).length)) return false
 	if (m.orEngages && ev.on === 'engages') return m.foe!.actor !== undefined && nounFits(g, x, m.foe!.actor, ev.card)
 	// the main scheme isn't defeated when its last threat goes
 	const emptied = m.lastThreat && ev.on === 'cleared' && g.insts[ev.card!]?.zone === 'main'
@@ -3457,6 +3627,8 @@ function canDo(g: Game, p: number, src: number, s: Step, text: string, hand: num
 			return n >= 0 || (of(s.who ?? 'thisCard')?.some((x) => x.ctr >= -n) ?? true)
 		case 'mill':
 			return typeof s.n !== 'number' || g.players[p].deck.length >= s.n
+		case 'silk':
+			return s.do !== 'spend' || silkUnder(g, p).length > 0
 		case 'returnNamed':
 			return Object.values(g.insts).some((x) => x.ctrl === p && x.zone === 'play' && face(x).n.toLowerCase() === s.name.toLowerCase())
 		case 'touch':
@@ -5517,6 +5689,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			log(g, `${pl.name} attaches a card facedown to ${nameOf(g, on)}.`, p)
 			return next()
 		}
+		case 'silk':
+			return silk(g, j, s, next)
 		case 'untuck': {
 			const opts = stashed(g, src).map((x) => x.uid)
 			j.picks ??= []

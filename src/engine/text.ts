@@ -185,6 +185,8 @@ export type Step =
 	/** on: a named card in play instead of this one; pile: from your discard pile too */
 	| { k: 'tuck'; what: string; max?: number; on?: string; pile?: true }
 	| { k: 'untuck'; n: number; may?: true }
+	/** Silk: encounter cards tucked under her identity (silk() in engine.ts) */
+	| { k: 'silk'; do: SilkDo; stat?: 'atk' | 'thw' | 'def'; then?: Step[] }
 	/** exhaust each ready card like this in play */
 	| { k: 'exhaustKind'; trait: string; kind: string }
 	/** this card's own text box is blank until the end of the phase */
@@ -497,6 +499,7 @@ export type Cost =
 
 /** what has to be true for a gained ability */
 export type Gain = { k: 'all'; allies?: true; trait: string } | { k: 'trait'; trait: string } | { k: 'exhausted' } | { k: 'inHand' }
+export type SilkDo = 'sense' | 'smooth' | 'scoop' | 'top' | 'topDiscard' | 'spend' | 'kick' | 'crawl' | 'match' | 'limit' | 'swap' | 'heal' | 'hunt' | 'morlun' | 'stat'
 export interface Ability {
 	timing: Timing
 	/** Hero / Alter-Ego restriction */
@@ -1933,6 +1936,10 @@ export interface Moment {
 	kit?: true
 	/** "after X engages you or activates against you": both */
 	orEngages?: true
+	/** Silk Sense: "… or resolve a treachery card" */
+	orTreachery?: true
+	/** Eidetic Memory: the revealed card shares a set with a tucked one */
+	tucked?: true
 }
 export interface FoeMoment {
 	modes: ('attack' | 'scheme')[]
@@ -2429,6 +2436,11 @@ function readMoment(c: CardData, ab: Ability): Moment | null {
 	const t = ab.trigger.toLowerCase().replace(/\[\[|\]\]/g, '').replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim()
 	let m: RegExpMatchArray | null
 	if (/ activates or (is defeated|leaves play)$/.test(t)) return foeMoment(c, ab, t)
+	if (c.c === '52001a' && /defeat/.test(t)) {
+		const d = defeatMoment(c, t)
+		return d && { ...d, orTreachery: true }
+	}
+	if (/^when you reveal a card from the same encounter set as a card tucked under your identity$/.test(t)) return { on: 'revealing', who: 'you', tucked: true }
 	if (/defeat|leaves? play|last threat/.test(t) && !/is not defeated/.test(t)) return defeatMoment(c, t)
 	if (/^(when|after) the villain phase begins$/.test(t)) return { on: 'villainPhaseBegins' }
 	if (/^after (resolving )?step (one|1) of the villain phase$/.test(t)) return { on: 'stepOneDone' }
@@ -2811,6 +2823,20 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/shuffle a tucked Crane Daughter from under Davos into the encounter deck instead\./, () => `${D({ k: 'shieldTucked' })}.`)
 			.replace(/^After this activation, tuck this card under Davos\./, () => `${D({ k: 'atEnd', steps: [{ k: 'tuckUnder', name: 'davos' }] })}.`)
 			.replace(/discard a Crane Daughter tucked under him or defeat a Crane Daughter in play → Davos gets \+(\d+) ATK for this attack\./, (_w, n) => `${D({ k: 'tuckToll', name: 'crane daughter', n: Number(n) })}.`)
+			// Silk: what she tucks under herself
+			.replace(/or resolve a treachery card, tuck that card under here from the encounter discard pile\./, () => `${D({ k: 'silk', do: 'sense' })}.`)
+			.replace(/[Dd]iscard a card tucked (?:here|under Silk)(?= →)/, () => `⟪cost ${JSON.stringify({ k: 'do', text: 'discard a card tucked under Silk', steps: [{ k: 'silk', do: 'spend' }] })}⟫`)
+			.replace(/^Choose an enemy or scheme in play → discard cards [\s\S]+Tuck that discarded card under Silk\./, () => `${D({ k: 'silk', do: 'smooth' })}.`)
+			.replace(/^Deal 7 damage to an enemy\. You may discard a card tucked under Silk[\s\S]+$/, () => `${D({ k: 'silk', do: 'kick' })}.`)
+			.replace(/Choose a scheme\. You may discard a card tucked under Silk [\s\S]+$/, () => `${D({ k: 'silk', do: 'crawl' })}.`)
+			.replace(/The Cindy Moon player looks at the top 2 cards of the encounter deck and tucks 1 of those cards under their identity\./, () => `${D({ k: 'silk', do: 'scoop' })}.`)
+			.replace(/choose:\s*[•-] Tuck the top card of the encounter deck under Cindy Moon\.\s*[•-] Heal 1 damage from Cindy Moon for each card tucked under her\./, () => `${D({ k: 'choose', options: [{ label: 'Tuck the top encounter card', steps: [{ k: 'silk', do: 'top' }] }, { label: 'Heal 1 damage for each tucked card', steps: [{ k: 'silk', do: 'heal' }] }] })}.`)
+			.replace(/swap those cards\. Reveal the card that had been tucked under Silk instead\./, () => `${D({ k: 'silk', do: 'swap' })}.`)
+			.replace(/→ ready Silk\./, () => `→ ${D({ k: 'ready', who: 'hero' })}.`)
+			.replace(/for this (thwart|attack) she gets \+1 (THW|ATK|DEF) for each card tucked under her from the same encounter set as the \w+ (?:scheme|enemy)\./, (_w, _a, s: string) => `${D({ k: 'silk', do: 'stat', stat: s.toLowerCase() as 'atk' })}.`)
+			.replace(/After this attack, tuck the top card of the encounter discard pile under Silk\./, () => `${D({ k: 'atEnd', steps: [{ k: 'silk', do: 'topDiscard' }] })}.`)
+			.replace(/Discard each copy of Hunting the Spider-Bride tucked under each identity\./, () => `${D({ k: 'silk', do: 'morlun' })}.`)
+			.replace(/^If you have 4 cards tucked under your identity, discard 1 of those cards at random\. Tuck this card under your identity\./, () => `${D({ k: 'silk', do: 'hunt' })}.`)
 			// Black Panther (Shuri), Queen Ramonda, M.U.S.I.C. and The Scream
 			.replace(/search your deck for a (?:\[\[)?Black Panther(?:\]\])? or (?:\[\[)?Tech(?:\]\])? upgrade and play it, reducing its resource cost by 2\./, () => `${D({ k: 'payPlay', off: 2, what: 'black panther upgrade or tech upgrade' })}.`)
 			.replace(/heal damage from an alter-ego with the (?:\[\[)?Wakanda(?:\]\])? trait equal to that alter-ego's REC\./, () => `${D({ k: 'healRec', trait: 'wakanda' })}.`)

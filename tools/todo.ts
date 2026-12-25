@@ -15,6 +15,8 @@ const FILE = new URL('../CARD-TODO.md', import.meta.url)
 
 /** Cards that are finished although the checker can't tell (special code in the engine, or truly a by-hand card): code → why. */
 const HANDLED: Record<string, string> = {
+	'52028': 'silkTuck() puts player-card tucks under it; the limit step offers to discard it',
+	'52031': 'silkDrop() deals the 2 damage when a player card discards it',
 	'64026': 'bump() puts chi headed for Iron Fist on the obligation; When Revealed is the takeCounters step',
 	'63001a': 'heroBoost(): a boost card for each basic power, Killer Instinct used by itself',
 	'63002': 'ninjaBoost() and stepActivate(): the Ninja boost abilities',
@@ -56,7 +58,7 @@ const RULES: Rule[] = [
 const LIVE_WINDOWS = new Set(['villainAttacksYou', 'attackDamage', 'treachery'])
 /** Grow these as the shared rules get done (first: the trigger text; second: constant text). */
 const LIVE_TRIGGERS: RegExp[] = [/^when you play a card from your hand$/i, /^when a \[*sense\]* upgrade would leave play$/i] // cheaper() in engine.ts: offered on the card itself; moveTo(): Daredevil's Sense deck
-const LIVE_TEXT: RegExp[] = [/(ATK|THW)\) can be divided among (enemies|schemes) as you choose/i, /^during the player phase, play with the top card of the encounter deck faceup/i, /may play \[*\w+\]* events attached to this card as if they were in your hand/i, /^otherwise, attach to the villain/i, /begins the game with an? \[*(Invocation|Weather|Sense|Ninja)\]* deck/i, /begins the game with \d+ Frostbite upgrades set aside/i, /takes -1 consequential damage .*after it attacks an enemy with Frostbite attached/i, /attacks deal indirect damage/i, /^each attack from an? .+ enemy deals indirect damage/i] // newGame(): SPECIAL_DECKS; asideCopy(), stepPower(), dealsIndirect() in engine.ts
+const LIVE_TEXT: RegExp[] = [/^If there are more than 4 tucked cards here/i, /Morlun gets \+1 SCH and \+1 ATK for each encounter card tucked/i, /(ATK|THW)\) can be divided among (enemies|schemes) as you choose/i, /^during the player phase, play with the top card of the encounter deck faceup/i, /may play \[*\w+\]* events attached to this card as if they were in your hand/i, /^otherwise, attach to the villain/i, /begins the game with an? \[*(Invocation|Weather|Sense|Ninja)\]* deck/i, /begins the game with \d+ Frostbite upgrades set aside/i, /takes -1 consequential damage .*after it attacks an enemy with Frostbite attached/i, /attacks deal indirect damage/i, /^each attack from an? .+ enemy deals indirect damage/i] // newGame(): SPECIAL_DECKS; asideCopy(), stepPower(), dealsIndirect() in engine.ts
 const fires = (c: CardData, a: Ability) => {
 	if (momentOf(c, a)) return true // emit() in engine.ts announces it
 	if (ARMOUR.test(a.text)) return true // armour: damage() in engine.ts
