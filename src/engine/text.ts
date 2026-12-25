@@ -100,7 +100,14 @@ export type Step =
 	/** you can't change form until your next turn ends */
 	| /** phase: only until this turn ends */ { k: 'noFlip'; phase?: true }
 	/** Jessica Jones: play a card, paying `off` less: an ally searched out of your deck, or a card in hand with this printed icon */
-	| { k: 'payPlay'; off?: number; icon?: 'e' | 'm' | 'p'; uid?: number }
+	| { k: 'payPlay'; off?: number; icon?: 'e' | 'm' | 'p'; what?: string; uid?: number }
+	/** Queen Ramonda: an alter-ego with this trait heals its REC */
+	| { k: 'healRec'; trait: string }
+	/** M.U.S.I.C. and the scheme that holds her: discard the minion, or move the scheme's threat to the main scheme */
+	| { k: 'discardNamed'; name: string }
+	| { k: 'drainScheme'; name: string }
+	/** The Scream: stun each character you control, 1 damage to those already stunned */
+	| { k: 'scream' }
 	/** remove counters from the named card to defeat the villain's stage / a non-Elite minion */
 	| { k: 'solve' }
 	| { k: 'frame'; on: string }
@@ -2804,6 +2811,14 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/shuffle a tucked Crane Daughter from under Davos into the encounter deck instead\./, () => `${D({ k: 'shieldTucked' })}.`)
 			.replace(/^After this activation, tuck this card under Davos\./, () => `${D({ k: 'atEnd', steps: [{ k: 'tuckUnder', name: 'davos' }] })}.`)
 			.replace(/discard a Crane Daughter tucked under him or defeat a Crane Daughter in play → Davos gets \+(\d+) ATK for this attack\./, (_w, n) => `${D({ k: 'tuckToll', name: 'crane daughter', n: Number(n) })}.`)
+			// Black Panther (Shuri), Queen Ramonda, M.U.S.I.C. and The Scream
+			.replace(/search your deck for a (?:\[\[)?Black Panther(?:\]\])? or (?:\[\[)?Tech(?:\]\])? upgrade and play it, reducing its resource cost by 2\./, () => `${D({ k: 'payPlay', off: 2, what: 'black panther upgrade or tech upgrade' })}.`)
+			.replace(/heal damage from an alter-ego with the (?:\[\[)?Wakanda(?:\]\])? trait equal to that alter-ego's REC\./, () => `${D({ k: 'healRec', trait: 'wakanda' })}.`)
+			.replace(/^Find M\.U\.S\.I\.C\. and put her into play engaged with you\./, () => `${D({ k: 'encSearch', what: 'M.U.S.I.C.', then: 'engage', discard: true })}.`)
+			.replace(/^Find Manipulated M\.U\.S\.I\.C\. and put it into play\./, () => `${D({ k: 'encSearch', what: 'Manipulated M.U.S.I.C.', then: 'play', discard: true })}.`)
+			.replace(/^Discard M\.U\.S\.I\.C\. from play\./, () => `${D({ k: 'discardNamed', name: 'm.u.s.i.c.' })}.`)
+			.replace(/^Move all threat from Manipulated M\.U\.S\.I\.C\. to the main scheme\./, () => `${D({ k: 'drainScheme', name: 'manipulated m.u.s.i.c.' })}.`)
+			.replace(/^Stun each character you control\. Deal 1 damage to each of those characters that was already stunned\./, () => `${D({ k: 'scream' })}.`)
 			// Jessica Jones: evidence on Alias Investigations, pheromones on the Suggestions
 			.replace(/You cannot change back to alter-ego form this phase\./, () => `${D({ k: 'noFlip', phase: true })}.`)
 			.replace(/you may remove evidence counters from here equal to the villain's remaining hit points to defeat the villain's current stage\./, () => `${D({ k: 'solve' })}.`)

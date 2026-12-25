@@ -5819,3 +5819,52 @@ test('Spider-Woman: peek at any deck, Glide gives Aerial, Inconspicuous splits, 
 	assert.deepEqual(parse(card('04038')).abilities[0].steps, [{ k: 'thwart', n: 3, from: 'scheme', among: true }])
 	assert.equal(parse(card('04056')).keywords.incite, 1)
 })
+
+test("Shuri: her search plays an upgrade for 2 less; Ramonda, M.U.S.I.C. and The Scream work", () => {
+	let { g, me, main } = fight('black_panther_shuri', ['01088', '01088'])
+	const pl = () => g.players[0]
+	pl().flippedThisRound = false
+	g = settle(apply(g, { t: 'flip', player: 0 }))
+	g.players[0].hand = []
+	for (const c of ['01088', '01088']) put(g, c, 'hand')
+	g = useAct(g, me, /black panther/i)
+	const q = g.queue[0] as { kind: string; options: number[] }
+	assert.equal(q.kind, 'searchPick')
+	assert.ok(q.options.every((u) => /Black Panther|Tech/.test(card(g.insts[u].code).tr ?? '') && card(g.insts[u].code).t === 'upgrade'))
+	const up = q.options[0]
+	g = answer(g, up)
+	for (let n = 0; g.queue[0] && n < 9; n++) g = answer(g, (g.queue[0] as { options: number[] }).options[0])
+	assert.equal(g.insts[up].zone, 'play')
+	// Queen Ramonda heals REC from the alter-ego
+	const ramonda = put(g, '51008', 'play')
+	g.insts[me].dmg = 6
+	g = settle(useAct(g, ramonda, /wakanda/i))
+	assert.equal(g.insts[me].dmg, 6 - stat(g, me, 'rec'))
+	// M.U.S.I.C. brings her scheme with her, and its threat goes to the main scheme when she falls
+	const run = (steps: Parameters<typeof resolveSteps>[1], src = me) => (g = settle(resolveSteps(g, steps, { area: 0, player: 0, src })))
+	const scheme = pl().nemesis.find((u) => g.insts[u].code === '51033')!
+	const her = pl().nemesis.find((u) => g.insts[u].code === '51034')!
+	g.insts[her].zone = 'engaged'
+	run(parse(card('51034')).abilities[0].steps, her)
+	assert.equal(g.insts[scheme].zone, 'side')
+	const thr = g.insts[scheme].thr
+	const before = g.insts[main].thr
+	assert.ok(thr > 0)
+	run([{ k: 'dmg', n: 9, to: 'eachMinion' }])
+	assert.notEqual(g.insts[her].zone, 'engaged')
+	assert.equal(g.insts[main].thr, before + thr)
+	assert.notEqual(g.insts[scheme].zone, 'side')
+	// the scheme finds her, and defeating it discards her
+	g.insts[scheme].zone = 'side'
+	g.insts[scheme].thr = 1
+	run(parse(card('51033')).abilities[0].steps, scheme)
+	assert.equal(g.insts[her].zone, 'engaged')
+	run([{ k: 'discardNamed', name: 'm.u.s.i.c.' }])
+	assert.notEqual(g.insts[her].zone, 'engaged')
+	// The Scream: only the already stunned take damage
+	g.insts[me].stun = 1
+	const dmg = g.insts[me].dmg
+	run(parse(card('51035')).abilities[0].steps)
+	assert.equal(g.insts[me].dmg, dmg + 1)
+	assert.equal(g.insts[me].stun, 1)
+})

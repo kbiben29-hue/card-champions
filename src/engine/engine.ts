@@ -3537,12 +3537,18 @@ function payable(g: Game, p: number, s: Extract<Step, { k: 'payPlay' }>): number
 	const pl = g.players[p]
 	const price = (u: number) => Math.max(0, costOf(g, p, u) - (s.off ?? 0))
 	if (s.icon) return pl.hand.filter((u) => printedRes(g, u).includes(s.icon!) && !playProblem(g, p, u))
+	const ok = s.what ? cardFilter(s.what) : (c: CardData) => c.t === 'ally'
 	return pl.deck.filter((u) => {
 		const c = C(g, u)
 		const out = c.u && Object.values(g.insts).some((x) => x.ctrl === p && ['play', 'identity'].includes(x.zone) && face(x).n === c.n)
-		return c.t === 'ally' && !out && !rulesProblem(g, p, u) && !!autoPay(g, p, price(u), [u], u)
+		if (!ok(c) || out || rulesProblem(g, p, u)) return false
+		const at = parse(c).attach
+		return (!at || attachTargets(g, p, at, u).length > 0) && !!autoPay(g, p, price(u), [u], u)
 	})
 }
+/** The alter-egos Queen Ramonda can heal. */
+const restable = (g: Game, area: number, trait: string) =>
+	g.areas[area].players.map((q) => g.players[q]).filter((q) => !q.out && q.form === 'alter' && hasAny(g, q.ident, [trait]) && I(g, q.ident).dmg > 0).map((q) => q.ident)
 const canPayCost = (g: Game, p: number, uid: number, ab: Ability) => {
 	if (noTarget(g, p, uid, ab)) return false
 	const by = aid(g, p, ab)
@@ -3552,7 +3558,7 @@ const canPayCost = (g: Game, p: number, uid: number, ab: Ability) => {
 const pinned = (g: Game, uid: number, ab: Ability) => ab.steps.length === 1 && ab.steps[0].k === 'discardSelf' && !!banned(g, 'discard', uid)
 /** All it does is hurt "an enemy with an upgrade attached", and there is none. */
 const noTarget = (g: Game, p: number, uid: number, ab: Ability) =>
-	ab.steps.some((s) => (s.k === 'frame' && !framed(g, p, s.on).length) || (s.k === 'attachScheme' && (I(g, uid).zone !== 'play' || I(g, uid).host !== undefined || !openSchemes(g, g.players[p].area).length))) || ab.steps.length === 1 && ab.steps[0].k === 'dmg' && ab.steps[0].to === 'upgraded' && !targetsFor(g, 'upgraded', { area: g.players[p].area, player: p, src: uid, how: 'attack' }, true).length
+	ab.steps.some((s) => (s.k === 'healRec' && !restable(g, g.players[p].area, s.trait).length) || (s.k === 'frame' && !framed(g, p, s.on).length) || (s.k === 'attachScheme' && (I(g, uid).zone !== 'play' || I(g, uid).host !== undefined || !openSchemes(g, g.players[p].area).length))) || ab.steps.length === 1 && ab.steps[0].k === 'dmg' && ab.steps[0].to === 'upgraded' && !targetsFor(g, 'upgraded', { area: g.players[p].area, player: p, src: uid, how: 'attack' }, true).length
 /** A ready card that makes a resource for just this ability (Ruby Quartz Visor for Optic Blast). */
 function aid(g: Game, p: number, ab: Ability): { x: Inst; r: string; gains: Step[] } | undefined {
 	if (!ab.name) return undefined
@@ -5709,7 +5715,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				if (kind && c.t !== kind) return false
 				if (!core) return true
 				const tr = (c.tr ?? '').toLowerCase()
-				return c.n.toLowerCase().replace(/^the /, '') === core || tr.split(/\.\s*/).includes(core) || (core.split(' ').length > 1 && c.n.toLowerCase().startsWith(core))
+				return c.n.toLowerCase().replace(/^the /, '').replace(/[.]$/, '') === core || tr.split(/\.\s*/).includes(core) || (core.split(' ').length > 1 && c.n.toLowerCase().startsWith(core))
 			}
 			const found = pool.find(fits)
 			ctx.did = found !== undefined
@@ -5945,6 +5951,42 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				log(g, `${srcName}: the evidence defeats ${face(v).n}.`, p)
 			}
 			return next()
+		}
+		case 'healRec': {
+			const opts = restable(g, area, s.trait)
+			if (!opts.length) return next()
+			if (j.pick === undefined && opts.length > 1) {
+				ask(g, { who: p, kind: 'target', options: opts, why: 'heal', text: `${srcName}: choose an alter-ego to heal.`, card: src })
+				return false
+			}
+			const u = opts.includes(j.pick!) ? j.pick! : opts[0]
+			const k = stopped(g, 'heal', u, "can't be healed", ctx) ? 0 : heal(g, u, stat(g, u, 'rec'))
+			log(g, `${srcName}: ${nameOf(g, u)} heals ${k} damage.`, p)
+			ctx.did = k > 0
+			return next()
+		}
+		case 'discardNamed': {
+			for (const u of named(g, area, s.name)) discard(g, u)
+			return next()
+		}
+		case 'drainScheme': {
+			const main = I(g, g.areas[area].main)
+			for (const u of named(g, area, s.name)) {
+				const x = I(g, u)
+				if (x.zone !== 'side') continue
+				main.thr += x.thr
+				log(g, `${srcName}: ${x.thr} threat moves to the main scheme.`, p)
+				x.thr = 0
+				x.doomed = true
+			}
+			return next()
+		}
+		case 'scream': {
+			const t = fixedTargets(g, 'eachFriendly', ctx) ?? []
+			const hit = t.filter((u) => I(g, u).stun > 0)
+			j.i++
+			pushSteps(g, [...hit.flatMap((u): Step[] => [{ k: 'aimAt', uid: u }, { k: 'dmg', n: 1, to: 'that' }]), { k: 'status', s: 'stun', who: 'eachFriendly' }], ctx)
+			return false
 		}
 		case 'frame': {
 			const opts = framed(g, p, s.on)
