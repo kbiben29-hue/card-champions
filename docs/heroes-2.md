@@ -30,3 +30,5 @@ Moved from CLAUDE.md.
 **Silk**: tucked cards are zone `removed` with `host` = her identity (`silkUnder()`, encounter cards only), shown faceup on her table. All her
 tucking, spending and counting is the `silk` step (`silk()` in engine.ts). Silk Sense Overload takes player-card tucks (`silkTuck()`); Hunting the
 Spider-Bride bites when a player card discards it (`silkDrop()`). Silk Sense is one Response with two moments (`orTreachery`).
+
+**Ironheart**: step `version` swaps the identity to Version 2 / 3 (`Player.hero` and `alter`; counters, damage and statuses stay). `chooseDiff` = X different options one after another. `scan` / `Player.scan` = Sector Scan: `encTopShown()` for the rest of the round.

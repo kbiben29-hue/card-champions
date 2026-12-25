@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**77 of 209 jobs done. 2646 of 4188 cards (63%) need nothing more.**
+**78 of 209 jobs done. 2657 of 4188 cards (63%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (58/71)
+## 2. Heroes (59/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -104,7 +104,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-spider_woman** ~~Spider-Woman (Jessica Drew)~~
 - [x] **H-black_panther_shuri** ~~Black Panther (Shuri)~~
 - [x] **H-silk** ~~Silk (Cindy Moon)~~
-- [ ] **H-ironheart** Ironheart (Riri Williams) · 12
+- [x] **H-ironheart** ~~Ironheart (Riri Williams)~~
 - [ ] **H-hercules** Hercules (Hercules) · 16
 - [ ] **H-bishop** Bishop (Lucas Bishop) · 7
 - [ ] **H-domino** Domino (Neena Thurman) · 9
@@ -179,7 +179,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-the_hood** Making Connections (The Hood) · 12
 - [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 15
 - [ ] **S-venom** "Leave Us Alone!" (Sinister Motives) · 10
-- [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 17
+- [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 16
 - [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 46
 - [ ] **S-sabretooth** Stalked by Sabretooth (Mutant Genesis) · 13
 - [ ] **S-project_wideawake** Night of the Sentinels (Mutant Genesis) · 16
@@ -224,13 +224,13 @@ By the box they came in.
 - [ ] **M-toafk** The Once and Future Kang · 13
 - [ ] **M-gmw** The Galaxy's Most Wanted · 33
 - [ ] **M-mts** The Mad Titan's Shadow · 20
-- [ ] **M-hood** The Hood · 29
+- [ ] **M-hood** The Hood · 28
 - [ ] **M-sm** Sinister Motives · 54
 - [ ] **M-nova** Nova · 4
 - [ ] **M-ironheart** Ironheart · 4
 - [ ] **M-spiderham** Spider-Ham · 2
 - [ ] **M-spdr** SP//dr · 5
-- [ ] **M-mut_gen** Mutant Genesis · 47
+- [ ] **M-mut_gen** Mutant Genesis · 46
 - [ ] **M-wolv** Wolverine · 1
 - [ ] **M-storm** Storm · 3
 - [ ] **M-gambit** Gambit · 4
@@ -238,7 +238,7 @@ By the box they came in.
 - [ ] **M-mojo** Mojo Mania · 35
 - [ ] **M-next_evol** NeXt Evolution · 33
 - [ ] **M-deadpool** Deadpool · 6
-- [ ] **M-aoa** Age of Apocalypse · 84
+- [ ] **M-aoa** Age of Apocalypse · 83
 - [ ] **M-iceman** Iceman · 3
 - [ ] **M-jubilee** Jubilee · 5
 - [ ] **M-ncrawler** Nightcrawler · 4

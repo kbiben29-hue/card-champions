@@ -251,6 +251,12 @@ export type Step =
 	| { k: 'readyKind'; trait: string; kind: string }
 	| { k: 'drawTopIf'; what: string }
 	| { k: 'lookEnc' }
+	/** see the top encounter card until the round ends (Sector Scan) */
+	| { k: 'scan' }
+	/** take n different options, one after another */
+	| { k: 'chooseDiff'; n: number | string; options: { label: string; steps: Step[] }[] }
+	/** swap your identity for another version of it (Ironheart) */
+	| { k: 'version'; n: number }
 	/** look at the top card of any player or encounter deck, chosen by its facedown top card */
 	| { k: 'peek' }
 	| { k: 'drawUp' }
@@ -989,7 +995,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		if (steps.every((o) => o.steps)) return [{ k: 'choose', options: steps.map((o) => ({ label: o.label, steps: o.steps! })) }]
 	}
 	if ((m = s.match(/^choose a player to draw (\d+|a) cards?$/i))) return [{ k: 'choosePlayer' }, { k: 'draw', n: /^\d+$/.test(m[1]) ? Number(m[1]) : 1 }]
-	if ((m = s.match(/^look at the top (\d+) cards of your deck\. add (\d+|one) (?:of them )?to your hand and discard the (?:others|rest)$/i)))
+	if ((m = s.match(/^look at the top (\d+) cards of your deck\. add (\d+|one) (?:of them )?to your hand and discard the (?:others?|rest)$/i)))
 		return [{ k: 'lookTop', n: Number(m[1]) }]
 	if ((m = s.match(/^deal damage to (.+?) equal to your hero's (ATK|THW)$/i))) {
 		const w = whoOf(m[1], names)
@@ -1018,6 +1024,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if (/^draw up to your (?:printed )?hand size$/i.test(s)) return [{ k: 'drawUp' }]
 	if ((m = s.match(/^put (?:a|an) (.+?) from your discard pile on top of your deck$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'top' }]
 	if (/^look at the top card of the encounter deck$/i.test(s)) return [{ k: 'lookEnc' }]
+	if (/^deal this card to yourself as a facedown encounter card$/i.test(s)) return [{ k: 'dealMe' }]
 	if (/^(?:: )?look at the top card of any deck$/i.test(s)) return [{ k: 'peek' }]
 	if ((m = s.match(/^(?:you|he|she) gains? \[?\[?(aerial)\]?\]? until the end of the (phase|round)$/i))) return [{ k: 'gainTrait', trait: m[1], ...(m[2] === 'round' ? { round: true as const } : {}) }]
 	if ((m = s.match(/^for each boost icon on that card, (remove|deal) (\d+) additional (threat from|damage to) (?:the chosen|that) (scheme|enemy)$/i)))
@@ -1828,7 +1835,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 			out[out.length - 1] = { k: 'lookTop', n: (prev as { n: number }).n, rest: 'bottom' }
 			continue
 		}
-		if (!st && /^add (\d+|one|1) (?:of them )?to your hand and discard the (?:others|rest)/i.test(p) && prev?.k === 'manualLook') {
+		if (!st && /^add (\d+|one|1) (?:of them )?to your hand and discard the (?:others?|rest)/i.test(p) && prev?.k === 'manualLook') {
 			out[out.length - 1] = { k: 'lookTop', n: (prev as { n: number }).n }
 			continue
 		}
@@ -2897,6 +2904,17 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/Look at the top X cards of the encounter deck, where X is the number of side schemes in the victory display\. You may discard 1 of those cards\. Put the rest back in any order\./, () => `${D({ k: 'encPick', n: 'won', may: true, order: true })}.`)
 			.replace(/remove this card from the game and put a side scheme from the victory display into play → move (\d+) threat from the main scheme to that side scheme\./, (_w, n) => `⟪cost ${JSON.stringify({ k: 'do', text: 'remove Temporal Leap from the game', steps: [{ k: 'removeSelf' }, { k: 'leap', n: Number(n) }] })}⟫ → ${D({ k: 'done' })}.`)
 			.replace(/Search your deck, discard pile, hand, and victory display for Technovirus Purge and put it into play\.[^]*deal yourself 1 facedown encounter card\./, () => `${D({ k: 'resurge', name: 'technovirus purge' })}.`)
+			// Ironheart: her versions, New and Improved, Sector Scan, Political Retribution
+			.replace(/ready her(?=,[^.]*swap her| and swap her)/, 'Ready your hero')
+			.replace(/Give Ironheart a tough status card\./, 'Give your hero a tough status card.')
+			.replace(/Ready Ironheart\./, 'Ready your hero.')
+			.replace(/Heal 2 damage from Riri Williams\./, 'Heal 2 damage from your identity.')
+			.replace(/Place 1 progress counter on Riri Williams\./, 'Place 1 progress counter on your identity.')
+			.replace(/,? and swap her with (?:\[\[)?Version (\d)(?:\]\])? Ironheart/, (_w, n) => `. ${D({ k: 'version', n: Number(n) })}`)
+			.replace(/Choose X different options, where X is equal to Ironheart's (?:\[\[)?version(?:\]\])? number:((?:\n• [^\n]+)+)/i, (_w, list: string) => `${D({ k: 'chooseDiff', n: "ironheart's version number", options: list.split('\n• ').slice(1).map((l) => ({ label: l.replace(/<i>.*?<\/i>|\[\[|\]\]/g, '').trim(), steps: effect(l.replace(/\s*<i>.*?<\/i>/g, ''), names, villainNames) })) })}.`)
+			.replace(/Until the end of the round, you may look at the top card of the encounter deck at any time\./, () => `${D({ k: 'scan' })}.`)
+			.replace(/If Lucia von Bardas is in play, she schemes\. If Rule by Force is in play, place 3 threat on it\./, () => `${D({ k: 'ifInPlay', name: 'lucia von bardas', not: false, steps: [{ k: 'enemyAttacks', who: 'named:lucia von bardas', scheme: true }] })}. ${D({ k: 'ifInPlay', name: 'rule by force', not: false, steps: [{ k: 'threat', n: 3, on: 'named:rule by force' }] })}.`)
+			.replace(/If neither is in play, this card gains surge\./, () => `${D({ k: 'ifInPlay', name: 'lucia von bardas', not: true, steps: [{ k: 'ifInPlay', name: 'rule by force', not: true, steps: [{ k: 'surge' }] }] })}.`)
 			// Gambit: his charge counters
 			.replace(/that event deal \+1 damage for each counter removed\./, () => `${D({ k: 'powerPlus', n: { mul: 1, count: 'thing paid' }, every: true })}.`)
 			.replace(/For this attack, If Gambit's "Throw de Card" ability removed at least:[\s\S]+$/i, () => `${D({ k: 'byCharge', kws: ['ranged', 'piercing', 'overkill'] })}.`)

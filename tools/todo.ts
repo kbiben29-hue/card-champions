@@ -15,6 +15,7 @@ const FILE = new URL('../CARD-TODO.md', import.meta.url)
 
 /** Cards that are finished although the checker can't tell (special code in the engine, or truly a by-hand card): code → why. */
 const HANDLED: Record<string, string> = {
+	'29001b': 'newGame() starts her as Version 1; the version step swaps in the others',
 	'52028': 'silkTuck() puts player-card tucks under it; the limit step offers to discard it',
 	'52031': 'silkDrop() deals the 2 damage when a player card discards it',
 	'64026': 'bump() puts chi headed for Iron Fist on the obligation; When Revealed is the takeCounters step',

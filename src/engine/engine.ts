@@ -4000,7 +4000,7 @@ export function costOf(g: Game, p: number, uid: number): number {
 }
 /** Falcon: "During the player phase, play with the top card of the encounter deck faceup." */
 export const encTopShown = (g: Game, area: number): number | undefined =>
-	g.phase === 'player' && g.areas[area].players.some((p) => !g.players[p].out && /^During the player phase, play with the top card of the encounter deck faceup/im.test(formCard(g, p).x ?? '') && !heroOf(g, p).blank) ? g.areas[area].encDeck[0] : undefined
+	g.areas[area].players.some((p) => !g.players[p].out && g.players[p].scan === g.round) || g.phase === 'player' && g.areas[area].players.some((p) => !g.players[p].out && /^During the player phase, play with the top card of the encounter deck faceup/im.test(formCard(g, p).x ?? '') && !heroOf(g, p).blank) ? g.areas[area].encDeck[0] : undefined
 /** Is this the "next Avenger ally you play this phase"? */
 function isNext(g: Game, c: NonNullable<Game['cheapNext']>[number], p: number, uid: number): boolean {
 	if (c.area !== g.players[p].area || (c.player !== undefined && c.player !== p)) return false
@@ -5242,6 +5242,27 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const ally = u.zone !== 'identity'
 			for (let k = 0; k < s.n; k++) g.jobs.push({ ...activation(g, area, src, ally ? u.ctrl : u.owner, 'attack'), ...(ally ? { defender: u.uid } : {}) })
 			return false
+		}
+		case 'scan':
+			g.players[p].scan = g.round
+			return next()
+		case 'chooseDiff': {
+			const n = typeof s.n === 'number' ? s.n : tally(g, heroOf(g, p), p, s.n)
+			if (n <= 0 || !s.options.length) return next()
+			const options = s.options.map((o) => ({ label: o.label, steps: [...o.steps, { k: 'chooseDiff' as const, n: n - 1, options: s.options.filter((x) => x !== o) }] }))
+			j.steps = [...j.steps.slice(0, j.i), { k: 'choose', options }, ...j.steps.slice(j.i + 1)]
+			return false
+		}
+		case 'version': {
+			const pl = g.players[p]
+			const c = setCards(pl.set).find((c) => c.t === 'hero' && traitWords(c).join(' ').includes(String(s.n)))
+			if (c?.back) {
+				pl.hero = c.c
+				pl.alter = c.back
+				heroOf(g, p).code = pl.form === 'hero' ? pl.hero : pl.alter
+				log(g, `${pl.name} is now Version ${s.n} ${c.n}.`, p)
+			}
+			return next()
 		}
 		case 'dealMe': {
 			const x = g.insts[src]

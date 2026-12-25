@@ -122,6 +122,8 @@ export interface Player {
 	tired?: number
 	/** can't change form until this many of their turns have ended (Care for Cassie) */
 	stuck?: number
+	/** may look at the top encounter card during this round (Sector Scan) */
+	scan?: number
 	ident: number
 	deck: number[]
 	hand: number[]

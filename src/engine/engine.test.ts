@@ -5960,3 +5960,45 @@ test('Silk: Silk Sense tucks a defeated minion, and Eidetic Memory swaps a match
 	assert.equal(y.insts[next.uid].host, me)
 	assert.notEqual(y.insts[minion.uid].host, me)
 })
+
+test('Ironheart: Level Up swaps her version, and New and Improved gets that many picks', () => {
+	const g = ready(game('rhino', ['ironheart']))
+	const pl = () => g.players[0]
+	pl().form = 'hero'
+	const me = pl().ident
+	g.insts[me].code = pl().hero
+	g.insts[me].ex = true
+	assert.equal(g.insts[me].code, '29001a')
+	const up = (code: string) => resolveSteps(x, parse(card(code), 'Riri Williams').abilities[0].steps, { area: 0, player: 0, src: me })
+	let x = g
+	x = up('29001a')
+	assert.deepEqual([x.insts[me].code, x.players[0].alter, x.insts[me].ex, handSize(x, 0)], ['29002a', '29002b', false, 5])
+	x = up('29002a')
+	assert.deepEqual([x.insts[me].code, x.players[0].alter, x.insts[me].tough, handSize(x, 0)], ['29003a', '29003b', 1, 6])
+	x.insts[me].tough = 0
+	x.insts[me].ex = true
+	let y = resolveSteps(x, parse(card('29007'), 'Riri Williams').abilities[0].steps, { area: 0, player: 0, src: me })
+	let n = 0
+	while (y.queue.length && n++ < 10) y = apply(y, autoIntent(y)!)
+	assert.deepEqual([y.insts[me].tough, y.insts[me].ex], [1, false])
+})
+
+test('Ironheart: Sector Scan shows the top encounter card for the round; Tony Stark A.I. keeps one of two', () => {
+	const g = ready(game('rhino', ['ironheart']))
+	const me = g.players[0].ident
+	const run = (s: Game, code: string) => resolveSteps(s, parse(card(code), 'Riri Williams').abilities[0].steps, { area: 0, player: 0, src: me })
+	assert.equal(encTopShown(g, 0), undefined)
+	const x = run(g, '29008')
+	assert.equal(encTopShown(x, 0), x.areas[0].encDeck[0])
+	x.round++
+	assert.equal(encTopShown(x, 0), undefined)
+	const hand = g.players[0].hand.length
+	const y = settle(run(g, '29011'))
+	assert.equal(y.players[0].hand.length, hand + 1)
+})
+
+test('Ironheart: Political Retribution surges only with neither Lucia nor Rule by Force', () => {
+	const steps = parse(card('29032'), 'Riri Williams').abilities[0].steps
+	assert.deepEqual(steps.map((s) => s.k), ['ifInPlay', 'ifInPlay', 'ifInPlay'])
+	assert.deepEqual(parse(card('29031')).abilities.find((a) => a.timing === 'boost')!.steps, [{ k: 'dealMe' }])
+})
