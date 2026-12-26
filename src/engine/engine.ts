@@ -1150,7 +1150,12 @@ export function discard(g: Game, uid: number, sure = false) {
 	for (const a of attachments(g, uid)) discard(g, a.uid, true)
 	// Marked for Death: "When this scheme is defeated, return Mockingbird to her owner's hand."
 	const back = /when this scheme is defeated, return .+? to (?:her|his|its|their) owner's hand/i.test(face(i).x ?? '') && i.thr <= 0
-	for (const x of stashed(g, uid)) moveTo(g, x.uid, back ? 'hand' : x.owner >= 0 ? 'discard' : 'encDiscard')
+	// Ruler of Limbo: "When this scheme is defeated, put Limbo into play under its owner's control."
+	const freed = i.thr <= 0 ? face(i).x?.match(/when this scheme is defeated, put (.+?) into play under its owner's control/i)?.[1] : undefined
+	for (const x of stashed(g, uid)) {
+		if (x.owner >= 0 && face(x).n === freed) putIntoPlay(g, x.uid, x.owner)
+		else moveTo(g, x.uid, back ? 'hand' : x.owner >= 0 ? 'discard' : 'encDiscard')
+	}
 	if (reshuffled) {
 		const ar = g.areas[i.area]
 		moveTo(g, uid, 'encDeck', { quiet: true })
@@ -1495,9 +1500,9 @@ export function cardFilter(what: string): (c: CardData) => boolean {
 	const TYPES = ['ally', 'event', 'upgrade', 'support', 'resource', 'player side scheme', 'minion', 'treachery', 'attachment']
 	const ASP = ['aggression', 'justice', 'leadership', 'protection', 'basic', 'pool']
 	// "a Doctor Strange card", "a Vision event": one of that hero's own cards
-	const kit = what.toLowerCase().match(/^(?:an? )?(.+) (card|event|upgrade|support|ally)$/)
+	const kit = what.toLowerCase().replace(/\s*not named .*$/, '').match(/^(?:an? )?(.+) (card|event|upgrade|support|ally)$/)
 	const own = kit ? heroes().filter((h) => h.name.toLowerCase() === kit[1]).map((h) => h.set) : []
-	if (own.length) return (c) => c.f === 'hero' && own.includes(c.st ?? '') && (kit![2] === 'card' || c.t === kit![2])
+	if (own.length) return (c) => c.f === 'hero' && c.n.toLowerCase() !== notNamed && own.includes(c.st ?? '') && (kit![2] === 'card' || c.t === kit![2])
 	const one = (a: string) => (c: CardData) => {
 		// "S.H.I.E.L.D." reads like the traits below: spaces for dots
 		const words = a.split(/\s+/)
@@ -2773,9 +2778,10 @@ function openWindow(g: Game, p: number, w: Window, ctx: Ctx) {
 	}
 	for (const u of muted(g, p) ? [] : [...pl.hand, ...asIfInHand(g, p)]) {
 		const c = C(g, u)
-		if (c.t !== 'event') continue
+		if (c.t !== 'event' && c.t !== 'ally') continue
 		const abs = parse(c, card(pl.alter).n).abilities
 		abs.forEach((ab, k) => {
+			if (c.t === 'ally' && (!playsSelf(ab) || playProblem(g, p, u))) return
 			if (ab.window !== w || momentOf(c, ab) || (ab.form && ab.form !== pl.form) || !fits(ab) || labelOff(g, p, I(g, u), ab)) return
 			if (!rulesProblem(g, p, u) && payFor(g, p, u, ab)) offers.push({ uid: u, ab: k, label: `Play ${c.n} (cost ${costOf(g, p, u)}): ${ab.text.replace(/^[^:]*:\s*/, '')}` })
 		})
@@ -2808,7 +2814,9 @@ function announce(g: Game, s: Seen) {
 	if (s.fixed.length) g.jobs.push({ k: 'event', ev: s.ev, step: 0, left: [], used: [], fixed: s.fixed })
 }
 /** in your hand, or playable as if it were (an event attached to George Stacy) */
-const held = (g: Game, x: Inst) => x.zone === 'hand' || (x.zone === 'removed' && x.host !== undefined && x.owner >= 0 && asIfInHand(g, x.owner).includes(x.uid))
+const held = (g: Game, x: Inst) => x.zone === 'hand' || (x.zone === 'deck' && x.owner >= 0 && deckTopFree(g, x.owner) === x.uid) || (x.zone === 'removed' && x.host !== undefined && x.owner >= 0 && asIfInHand(g, x.owner).includes(x.uid))
+/** an ally with an ability that plays it from your hand (Colossus) */
+const playsSelf = (ab: Ability) => ab.steps.some((s) => s.k === 'playSelf')
 /** "You cannot play events until after that attack resolves" */
 const muted = (g: Game, p: number) => g.jobs.some((j) => j.k === 'activate' && j.mute && j.target === p)
 const OFF_TABLE = ['deck', 'discard', 'encDeck', 'encDiscard', 'removed', 'victory', 'setAside']
@@ -2823,7 +2831,7 @@ function pending(g: Game, j: Extract<Job, { k: 'event' }>): { uid: number; k: nu
 		if (!ab) return []
 		// a card that left play can only react to its own or its host's end
 		const m = momentOf(c, ab)
-		if (c.t === 'event' ? !held(g, x) : OFF_TABLE.includes(x.zone) && m?.about?.is !== 'self' && m?.about?.is !== 'host' && !m?.about?.name) return []
+		if (c.t === 'event' || playsSelf(ab) ? !held(g, x) : OFF_TABLE.includes(x.zone) && m?.about?.is !== 'self' && m?.about?.is !== 'host' && !m?.about?.name) return []
 		return ready(g, o.p, x, o.k, ab, c) ? [{ ...o, ab }] : []
 	})
 }
@@ -2832,7 +2840,7 @@ const hushed = (g: Game, p: number) => g.phase === 'player' && g.active !== p &&
 /** "You cannot defend": no (defense) abilities of yours either; the same for (attack) and (thwart). Allies act for themselves. */
 const labelOff = (g: Game, p: number, x: Inst, ab: Ability) => x.owner >= 0 && face(x).t !== 'ally' && !!ab.tag && (['attack', 'thwart', 'defend'] as const).some((a) => ab.tag!.includes(a === 'defend' ? 'defense' : a) && banned(g, a, g.players[p].ident))
 const ready = (g: Game, p: number, x: Inst, k: number, ab: Ability, c: CardData) =>
-	!(x.owner >= 0 && hushed(g, p)) && !labelOff(g, p, x, ab) && (!ab.form || ab.form === g.players[p].form) && !usedUp(g, x.uid, k, ab) && (held(g, x) && !ab.when ? !(c.t === 'event' && muted(g, p)) && !rulesProblem(g, p, x.uid) && !!payFor(g, p, x.uid, ab) : canPayCost(g, p, x.uid, ab))
+	!(x.owner >= 0 && hushed(g, p)) && !labelOff(g, p, x, ab) && (!ab.form || ab.form === g.players[p].form) && !usedUp(g, x.uid, k, ab) && (playsSelf(ab) ? held(g, x) && !playProblem(g, p, x.uid) : held(g, x) && !ab.when ? !(c.t === 'event' && muted(g, p)) && !rulesProblem(g, p, x.uid) && !!payFor(g, p, x.uid, ab) : canPayCost(g, p, x.uid, ab))
 
 /** Does this card fit "you", "an ally you control", "attached minion", "a Sentinel minion"…? `x` is the card with the text. */
 function nounFits(g: Game, x: Inst, n: Noun, uid: number | undefined): boolean {
@@ -2883,7 +2891,7 @@ function holder(g: Game, x: Inst, depth = 0): number {
 		const host = x.host !== undefined && depth < 4 ? g.insts[x.host] : undefined
 		return host ? holder(g, host, depth + 1) : -1
 	}
-	if (x.zone === 'identity' || x.zone === 'hand' || (x.zone === 'removed' && held(g, x))) return x.owner
+	if (x.zone === 'identity' || x.zone === 'hand' || ((x.zone === 'removed' || x.zone === 'deck') && held(g, x))) return x.owner
 	return x.zone === 'play' || x.zone === 'engaged' ? x.ctrl : -1
 }
 
@@ -3041,9 +3049,10 @@ function onEvent(g: Game, ev: Ev): { uid: number; k: number; ab: Ability; p: num
 		if (h >= 0 && g.players[h].out) continue
 		const { c, abs } = eventAbilities(g, x.uid, ev)
 		const gained = x.zone === 'hand' && abs.some((ab) => ab.when?.some((w) => w.k === 'inHand'))
-		if (held(g, x) && c.t !== 'event' && !own && !gained) continue
+		if (held(g, x) && c.t !== 'event' && !own && !gained && !abs.some(playsSelf)) continue
 		abs.forEach((ab, k) => {
 			if (gained && !own && !ab.when) return
+			if (held(g, x) && c.t !== 'event' && !own && !gained && !playsSelf(ab)) return
 			const m = momentOf(c, ab)
 			if (!m || !momentFits(g, x, m, ev)) return
 			if (x.zone === 'hand' && own !== (m.on === 'inHand')) return
@@ -3066,8 +3075,10 @@ function useOnEvent(g: Game, p: number, ev: Ev, uid: number, k: number) {
 	const payer = p
 	if (event) {
 		spend(g, p, costOf(g, p, uid), payFor(g, p, uid, ab) ?? [], uid)
-		moveTo(g, uid, 'discard')
+		noteDeckTop(g, p, uid)
 		log(g, `${g.players[p].name} plays ${c.n}.`, p)
+		if (playsSelf(ab)) lay(g, p, uid)
+		else moveTo(g, uid, 'discard')
 	} else {
 		log(g, `${c.n}: ${ab.text.replace(/^[^:]*:\s*/, '')}`, p)
 		// "the player who defeated it draws 2 cards"
@@ -4049,6 +4060,7 @@ export function costOf(g: Game, p: number, uid: number): number {
 		}
 	}
 	for (const c of g.cheapNext ?? []) if (isNext(g, c, p, uid)) n -= c.n
+	if (deckTopFree(g, p) === uid) n -= deckTopRules(g, p).reduce((a, r) => a + (r.less ?? 0), 0)
 	return Math.max(0, n - (g.players[p].cheap ?? 0))
 }
 /** Falcon: "During the player phase, play with the top card of the encounter deck faceup." */
@@ -4771,7 +4783,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'minionsActivate': {
 			j.i++
-			const ms = Object.values(g.insts).filter((x) => x.area === area && x.zone === 'engaged' && !g.players[x.ctrl]?.out)
+			const ms = Object.values(g.insts).filter((x) => x.area === area && x.zone === 'engaged' && !g.players[x.ctrl]?.out && (!s.trait || (!x.facedown && (face(x).tr ?? '').toLowerCase().split(/\.\s*/).includes(s.trait))))
+			if (s.trait) ctx.did = ms.length > 0
 			for (const m of ms.reverse()) g.jobs.push(activation(g, area, m.uid, m.ctrl, g.players[m.ctrl].form === 'hero' ? 'attack' : 'scheme'))
 			return false
 		}
@@ -5594,6 +5607,11 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'surgeIfKill':
 			if (!ctx.attacked?.length) markSurge(g, src)
 			return next()
+		case 'tuckMilled': {
+			const host = Object.values(g.insts).find((x) => x.area === area && IN_PLAY.includes(x.zone) && face(x).n.toLowerCase() === s.under)
+			for (const u of host ? (ctx.milled ?? []) : []) if (I(g, u).zone === 'discard') moveTo(g, u, 'removed', { host: host!.uid })
+			return next()
+		}
 		case 'stashNamed': {
 			// where it is best kept safe comes first: hand, deck, discard pile, then play
 			const q = g.players.find((x) => C(g, src).st?.startsWith(x.set))?.id ?? p
@@ -5997,6 +6015,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'playTop': // asIfInHand(): the card itself offers it
 		case 'playAside':
 		case 'cheaper': // cheaper(): part of playing the card
+		case 'playSelf': // useOnEvent(): paid for and put into play before these steps
 			return next()
 		case 'asPlayer': {
 			const q = g.players.find((q) => q.area === area && !q.out && [q.hero, q.alter].some((c) => card(c).n.toLowerCase() === s.name))
@@ -6046,7 +6065,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (j.pick === undefined || !top.includes(j.pick)) {
 				if (top.length === 1) j.pick = top[0]
 				else {
-					ask(g, { who: p, kind: 'searchPick', options: top, text: j.picks ? `${srcName}: which card goes to the bottom of your deck first? (The last one ends up lowest.)` : `${srcName}: pick a card for your hand (the others ${s.rest === 'bottom' ? 'go to the bottom of your deck' : 'are discarded'}).`, card: src })
+					ask(g, { who: p, kind: 'searchPick', options: top, text: s.rest === 'top' ? `${srcName}: ${j.picks ? 'pick a card to discard (the other stays on top of your deck)' : 'pick a card to draw'}.` : j.picks ? `${srcName}: which card goes to the bottom of your deck first? (The last one ends up lowest.)` : `${srcName}: pick a card for your hand (the others ${s.rest === 'bottom' ? 'go to the bottom of your deck' : 'are discarded'}).`, card: src })
 					return false
 				}
 			}
@@ -6062,6 +6081,17 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				}
 				j.pick = undefined
 				if (j.picks.length) return false
+				j.picks = undefined
+				return next()
+			}
+			if (s.rest === 'top') {
+				// Scrying: draw the first pick, discard the second; what is left stays on top
+				if (!j.picks) {
+					j.picks = top.filter((u) => u !== j.pick)
+					moveTo(g, j.pick, 'hand')
+					j.pick = undefined
+					if (j.picks.length > 1) return false
+				} else moveTo(g, j.pick, 'discard')
 				j.picks = undefined
 				return next()
 			}
@@ -7566,6 +7596,23 @@ function payTolls(g: Game, p: number, ts: { src: number; cost: Cost }[]) {
 	for (const t of ts) g.jobs.push({ k: 'steps', cost: true, steps: charge([t.cost]), ctx: { area: g.players[p].area, player: p, src: t.src }, i: 0 })
 }
 /** Why a card can't be played right now (null = it can). free: something else pays its printed cost. */
+/** Magik: the top card of this player's deck, while their identity keeps it faceup. */
+export const topShown = (g: Game, p: number): number | undefined => (deckTopRules(g, p).length ? g.players[p].deck[0] : undefined)
+const deckTopRules = (g: Game, p: number) => (heroOf(g, p).blank ? [] : parse(formCard(g, p)).rules.flatMap((r) => (r.k === 'deckTop' ? [r] : [])))
+/** marks on the identity "once per phase": under 100, so it goes when the phase ends */
+const DECK_TOP_USED = 99
+/** … if it may still be played this phase */
+function deckTopFree(g: Game, p: number): number | undefined {
+	const u = topShown(g, p)
+	if (u === undefined || !deckTopRules(g, p).some((r) => r.less !== undefined) || heroOf(g, p).used?.includes(DECK_TOP_USED)) return
+	return C(g, u).t === 'resource' ? undefined : u
+}
+/** This card is being played: from the top of the deck, that is the once for this phase. */
+function noteDeckTop(g: Game, p: number, uid: number) {
+	if (deckTopFree(g, p) !== uid) return
+	const i = heroOf(g, p)
+	i.used = [...(i.used ?? []), DECK_TOP_USED]
+}
 /** Cards lying faceup on something of yours that lets you play them "as if they were in your hand" (Hawkeye's Quiver). */
 export function asIfInHand(g: Game, p: number): number[] {
 	// Daredevil: the top card of his Sense deck
@@ -7573,6 +7620,9 @@ export function asIfInHand(g: Game, p: number): number[] {
 	// Valkyrie: Death-Glow, while it is set aside
 	const aside = g.players[p] ? parse(formCard(g, p)).abilities.flatMap((a) => a.steps.flatMap((s) => (s.k === 'playAside' ? [ownCard(g, p, s.name)] : []))).filter((x) => x?.zone === 'setAside').map((x) => x!.uid) : []
 	const senses = top !== undefined && parse(formCard(g, p)).abilities.some((a) => a.steps.some((s) => s.k === 'playTop')) ? [top] : []
+	// Magik: the top card of her deck, once per phase
+	const next = g.players[p] ? deckTopFree(g, p) : undefined
+	if (next !== undefined) senses.push(next)
 	return Object.values(g.insts)
 		.filter((x) => x.zone === 'removed' && x.owner === p && x.host !== undefined && g.insts[x.host]?.zone === 'play' && g.insts[x.host].ctrl === p && /may play .+? attached to this card as if they were in your hand|^events attached to .+? may be played as if they were in your hand/im.test(C(g, x.host).x ?? ''))
 		.map((x) => x.uid)
@@ -7698,8 +7748,10 @@ export function apply(g0: Game, it: Intent): Game {
 						const c = face(x)
 						const ab = parse(c, card(pl.alter).n).abilities[o.ab]
 						spend(g, p, costOf(g, p, o.uid), payFor(g, p, o.uid, ab) ?? [], o.uid)
-						moveTo(g, o.uid, 'discard')
+						noteDeckTop(g, p, o.uid)
 						log(g, `${pl.name} plays ${c.n}.`, p)
+						if (playsSelf(ab)) lay(g, p, o.uid)
+						else moveTo(g, o.uid, 'discard')
 						use(g, p, o.uid, o.ab, ab, ab.steps, { ...wctx, player: p, src: o.uid }, undefined, true)
 					} else {
 						const ab = abilitiesOf(g, o.uid)[o.ab]
@@ -7781,6 +7833,7 @@ export function apply(g0: Game, it: Intent): Game {
 			const pay = it.pay.length ? it.pay : (payFor(g, p, it.uid, ab) ?? [])
 			if (!spend(g, p, cost, pay, it.uid)) throw new Error('not enough resources')
 			log(g, `${pl.name} plays ${c.n}${cost ? ` (pays ${cost})` : ''}.`, p)
+			noteDeckTop(g, p, it.uid)
 			if (off) {
 				// its own cost comes first: before the card does anything
 				pl.cheap = undefined

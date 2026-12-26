@@ -151,6 +151,8 @@ export type Rule =
 	| { k: 'freeScheme' }
 	/** says something the game does anyway */
 	| { k: 'fine' }
+	/** Magik: the top card of your deck lies faceup, and once per phase it is played as if from your hand (topShown() / asIfInHand() in engine.ts) */
+	| { k: 'deckTop'; less?: number }
 	/** any number of tough status cards, or at most n */
 	| { k: 'toughs'; n?: number }
 	/** "You take the first turn during the player phase" (Field Commander) */
@@ -684,6 +686,9 @@ export function readConstant(sentence: string, c: CardData, known: (name: string
 		if (c.t === 'main_scheme') for (const r of bans ?? []) if (r.k === 'no' && r.act === 'damage' && r.who === 'self') r.who = 'villain'
 		if (bans) return { ...out, rules: bans }
 	}
+	if (/^play with the top card of your deck faceup\.?$/i.test(s)) return { ...out, rules: [{ k: 'deckTop' }] }
+	const top = s.match(/^once per phase, you may play the top card of your deck as if it (?:was|were) in your hand, reducing its resource cost by (\d+)\.?$/i)
+	if (top) return { ...out, rules: [{ k: 'deckTop', less: Number(top[1]) }] }
 	if (/^events attached to this card may be played as if they were in your hand\.?$/i.test(s)) return { ...out, rules: [{ k: 'fine' }] } // asIfInHand() in engine.ts
 	if (/ can have any number of tough status cards\.?$/i.test(s)) return { ...out, rules: [{ k: 'toughs' }] } // setStatus() in engine.ts
 	const extra = s.match(/ can have (\d+) additional tough status cards?\.?$/i)

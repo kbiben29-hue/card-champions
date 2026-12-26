@@ -14,6 +14,7 @@ import { card, has } from '../data/data'
 import {
 	actionsFor, encTopShown,
 	topSpell,
+	topShown,
 	allies,
 	attachments,
 	attackTargets,
@@ -513,6 +514,9 @@ export function Board({
 	const encUp = encTopShown(g, area)
 	// discard piles open any time; decks only while you do a card by hand
 	const look = (k: PileName) => (pileCards(g, me, k)?.length && (canControl(me) || k === 'discard' || k === 'encDiscard') ? () => setOpenPile(k) : undefined)
+	// Magik plays with her top card faceup: tap it to read it
+	const deckUp = topShown(g, me)
+	const deckPile = (mine?: boolean) => (deckUp !== undefined && !look('deck') ? <Pile label="Deck" n={pl.deck.length} mine={mine} code={g.insts[deckUp].code} onTap={() => tapCard(deckUp)} /> : <Pile label="Deck" n={pl.deck.length} back mine={mine} onTap={look('deck')} />)
 	const pileBox = openPile && pileCards(g, me, openPile) && <PileView key={openPile} g={g} me={me} pile={openPile} take={myPrompt?.kind === 'manual'} send={send} onClose={() => setOpenPile(null)} />
 	const encPile = (label: string) => (encUp !== undefined && !look('encDeck') ? <Pile label={label} n={enc} code={g.insts[encUp].code} onTap={() => tapCard(encUp)} /> : <Pile label={label} n={enc} back onTap={look('encDeck')} />)
 	const encTop = ar.encDiscard[ar.encDiscard.length - 1]
@@ -633,7 +637,7 @@ export function Board({
 			<section className="cpanel p-deck">
 				<Caption>Your deck</Caption>
 				<div className="piles mine">
-					<Pile label="Deck" n={pl.deck.length} back onTap={look('deck')} />
+					{deckPile()}
 					<Pile label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} onTap={look('discard')} />
 					{spell}
 				</div>
@@ -659,7 +663,7 @@ export function Board({
 							>
 								<CardImg code={g.insts[u].code} />
 								{(card(g.insts[u].code).res?.length ?? 0) > 0 && <span className="res-count">{card(g.insts[u].code).res!.length}</span>}
-								{g.insts[u].zone !== 'hand' && <span className="from-tag">{g.insts[u].zone === 'spDeck' ? `${pl.special?.name} deck` : g.insts[u].host === undefined ? 'Set aside' : nameOf(g, g.insts[u].host!)}</span>}
+								{g.insts[u].zone !== 'hand' && <span className="from-tag">{g.insts[u].zone === 'deck' ? 'Top of deck' : g.insts[u].zone === 'spDeck' ? `${pl.special?.name} deck` : g.insts[u].host === undefined ? 'Set aside' : nameOf(g, g.insts[u].host!)}</span>}
 							</div>
 						)
 					})}
@@ -928,7 +932,7 @@ export function Board({
 							{!playArea(g, me).length && !attachedElsewhere.length && !silkUnder(g, me).length && <span className="zone-label">in play — drag cards up here</span>}
 						</div>
 						<div className="piles small">
-							<Pile label="Deck" n={pl.deck.length} back mine onTap={look('deck')} />
+							{deckPile(true)}
 							<Pile label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} onTap={look('discard')} />
 							{spell}
 						</div>
@@ -982,7 +986,7 @@ export function Board({
 						>
 							<CardImg code={g.insts[u].code} />
 							{(card(g.insts[u].code).res?.length ?? 0) > 0 && <span className="res-count">{card(g.insts[u].code).res!.length}</span>}
-								{g.insts[u].zone !== 'hand' && <span className="from-tag">{g.insts[u].zone === 'spDeck' ? `${pl.special?.name} deck` : g.insts[u].host === undefined ? 'Set aside' : nameOf(g, g.insts[u].host!)}</span>}
+								{g.insts[u].zone !== 'hand' && <span className="from-tag">{g.insts[u].zone === 'deck' ? 'Top of deck' : g.insts[u].zone === 'spDeck' ? `${pl.special?.name} deck` : g.insts[u].host === undefined ? 'Set aside' : nameOf(g, g.insts[u].host!)}</span>}
 						</div>
 					)
 				})}

@@ -33,3 +33,4 @@ Spider-Bride bites when a player card discards it (`silkDrop()`). Silk Sense is 
 
 **Ironheart**: step `version` swaps the identity to Version 2 / 3 (`Player.hero` and `alter`; counters, damage and statuses stay). `chooseDiff` = X different options one after another. `scan` / `Player.scan` = Sector Scan: `encTopShown()` for the rest of the round.
   **Domino**: `countedRes()` doubles her printed [wild] icons on cards discarded from her deck; `perRes` = steps per resource in `ctx.milled` (Luck Be a Lady); `tuckThat` = the discarded card goes facedown here (The Painted Lady).
+  **Magik**: `deckTop` rules = top card faceup and played once per phase (`topShown()`, mark 99 on the identity); `playSelf` = Colossus; `tuckMilled` / `stashNamed` for Ruler of Limbo.

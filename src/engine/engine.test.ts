@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios, setCards } from '../data/data'
-import { countOf, pileCards, actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, removeThreat, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
+import { cardFilter, topShown, countOf, pileCards, actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, removeThreat, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -6223,4 +6223,69 @@ test('Domino: Luck Be a Lady counts wilds twice; The Painted Lady keeps the disc
 	assert.equal(t.insts[fb.uid].host, me)
 	const proto = put(g, '40068', 'engaged')
 	assert.equal(cause(g, parse(card('40068')).abilities[0].steps, proto).insts[proto].ctr, 5)
+})
+
+test('Magik: the printed lines of her kit and nemesis are all read', () => {
+	for (const id of ['45030a', '45031', '45036', '45037', '45054', '45055', '45058']) {
+		const pr = parse(card(id))
+		assert.deepEqual([pr.notes, pr.abilities.flatMap((a) => a.steps).filter((s) => s.k === 'manual' || s.k === 'manualLook')], [[], []], id)
+	}
+	const f = cardFilter('Magik card not named Stepping Disc')
+	assert.deepEqual([f(card('45036')), f(card('45037'))], [true, false])
+})
+
+test('Magik: the top card of her deck lies faceup and is played once per phase for 1 less', () => {
+	const { g, ids, me } = fight('magik', ['45036'])
+	const top = g.players[0].deck[0]
+	g.insts[top].code = '45037' // Stepping Disc, cost 1
+	const [scry] = ids
+	assert.equal(topShown(g, 0), top)
+	assert.ok(asIfInHand(g, 0).includes(top))
+	assert.equal(costOf(g, 0, top), 0)
+	g.insts[me].ex = true
+	g.players[0].discard.push(scry)
+	g.players[0].hand = []
+	g.insts[scry].zone = 'discard'
+	const a = settle(apply(g, { t: 'play', player: 0, uid: top, pay: [] }))
+	assert.equal(a.insts[me].ex, false)
+	assert.equal(a.players[0].deck[0], scry, 'Stepping Disc puts a Magik card on top')
+	assert.ok(!asIfInHand(a, 0).includes(scry), 'once per phase')
+	assert.equal(topShown(a, 0), scry)
+})
+
+test('Magik: Scrying draws one, discards one and leaves one on top; Colossus jumps in to defend', () => {
+	const { g, ids } = fight('magik', ['45036'])
+	const [x, y, z] = g.players[0].deck
+	let a = apply(g, { t: 'play', player: 0, uid: ids[0], pay: [] })
+	a = answer(answer(a, y), z)
+	assert.ok(a.players[0].hand.includes(y))
+	assert.ok(a.players[0].discard.includes(z))
+	assert.equal(a.players[0].deck[0], x)
+
+	const f = fight('magik', ['45031', '01088', '01088'])
+	const [col] = f.ids
+	const w = act(f.g, f.v)
+	const b = yes(w)
+	assert.equal(b.insts[col].zone, 'play')
+	assert.equal(b.insts[f.me].dmg, 0)
+	assert.equal(b.insts[col].ex, false)
+})
+
+test('Magik: Limbo goes under Ruler of Limbo and comes back; Belasco and Battle for Limbo', () => {
+	const { g } = fight('magik')
+	const limbo = g.players[0].deck.concat(g.players[0].hand).find((u) => g.insts[u].code === '45032')!
+	const ruler = put(g, '45055', 'side')
+	let a = settle(cause(g, parse(card('45055')).abilities[0].steps, ruler))
+	assert.equal(a.insts[limbo].host, ruler)
+	const two = a.players[0].deck.slice(0, 3)
+	a = settle(cause(a, parse(card('45054')).abilities[0].steps, a.areas[0].villain))
+	assert.deepEqual(two.map((u) => a.insts[u].host), [ruler, ruler, ruler])
+	a.insts[ruler].thr = 0
+	discard(a, ruler, true)
+	assert.equal(a.insts[limbo].zone, 'play')
+	assert.equal(a.insts[two[0]].zone, 'discard')
+	const imp = put(a, '45056', 'engaged')
+	const before = a.insts[a.players[0].ident].dmg
+	const b = settle(cause(a, parse(card('45058')).abilities[0].steps, a.areas[0].villain))
+	assert.ok(b.insts[b.players[0].ident].dmg > before, `${b.insts[imp].code} attacks`)
 })

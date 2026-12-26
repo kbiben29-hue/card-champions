@@ -216,7 +216,12 @@ export type Step =
 	| { k: 'enemyAttacks'; mute?: true; who: Who; plus?: number; scheme?: true; hero?: true }
 	| { k: 'thatCard'; then: 'reveal' | 'play' | 'engage' | 'engageFirst' | 'hand'; /** only a card of one of these types */ only?: string[] }
 	| { k: 'discardAfterAttack' }
-	| { k: 'lookTop'; n: number; rest?: 'bottom' }
+	/** rest: the others are discarded, or go to the bottom; 'top': discard one of them and the last stays on top */
+	| { k: 'lookTop'; n: number; rest?: 'bottom' | 'top' }
+	/** this ally is played from your hand at that moment (useOnEvent() in engine.ts pays for it first) */
+	| { k: 'playSelf' }
+	/** the cards just discarded from your deck go facedown under that scheme, if it is in play */
+	| { k: 'tuckMilled'; under: string }
 	| { k: 'manualLook'; n: number }
 	/** me: they all attack you, in any form; acts: each activates against the player it is engaged with */
 	| { k: 'traitAttack'; trait: string; mine: boolean; me?: true; acts?: true; /** attacks even a player in alter-ego form */ attack?: true }
@@ -302,7 +307,7 @@ export type Step =
 	| { k: 'attackPlus'; n: Num; stat: 'atk' | 'sch' }
 	| { k: 'ifCounters'; n: number; hero?: true; steps: Step[] }
 	| { k: 'ifHero'; steps: Step[] }
-	| { k: 'minionsActivate' }
+	| { k: 'minionsActivate'; trait?: string }
 	| { k: 'engageSelf' }
 	| { k: 'shuffleOwnDeck' }
 	| { k: 'encReshuffle'; /** only these cards */ what?: string }
@@ -1237,6 +1242,12 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		if (st) return [{ k: 'ifHero', steps: st }]
 	}
 	if (/^each minion activates against the player it is engaged with$/i.test(s)) return [{ k: 'minionsActivate' }]
+	if ((m = s.match(/^each (?:\[\[)?([\w'-]+)(?:\]\])? minion in play activates against the player it is engaged with$/i))) return [{ k: 'minionsActivate', trait: m[1].toLowerCase() }]
+	if ((m = s.match(/^choose an? (.+? card) in your discard pile (not named .+?) and put it on top of your deck$/i))) return [{ k: 'search', what: `${m[1]} ${m[2]}`, zone: 'discard', then: 'top' }]
+	if ((m = s.match(/^if (.+?) is in play, attach those cards to it facedown$/i))) return [{ k: 'tuckMilled', under: m[1].toLowerCase() }]
+	if ((m = s.match(/^the .+? player finds (.+?) and attaches it facedown here$/i))) return [{ k: 'stashNamed', name: m[1].toLowerCase() }]
+	// discard() in engine.ts puts it back into play
+	if (/^when this scheme is defeated, put .+? into play under its owner's control$/i.test(s)) return [{ k: 'noop' }]
 	if (/^put this (?:minion|card) into play engaged with you$/i.test(s)) return [{ k: 'engageSelf' }]
 	if (/^shuffle this card into your deck$/i.test(s)) return [{ k: 'shuffleOwnDeck' }]
 	if ((m = s.match(/^(?:after this activation ends, )?shuffle (.+?) into the encounter deck$/i)) && (/^this card$/i.test(m[1]) || names.includes(m[1]))) return [{ k: 'shuffleIn' }]
@@ -1842,6 +1853,10 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 		}
 		if (prev?.k === 'manualLook' && (prev as { n: number }).n === 1 && (m2 = p.match(/^if (?:that card|it) is an? (.+?), draw it\.?$/i))) {
 			out[out.length - 1] = { k: 'drawTopIf', what: m2[1] }
+			continue
+		}
+		if (!st && /^draw (?:one|1), discard (?:one|1), and put (?:one|1) back on top of your deck/i.test(p) && prev?.k === 'manualLook') {
+			out[out.length - 1] = { k: 'lookTop', n: (prev as { n: number }).n, rest: 'top' }
 			continue
 		}
 		if (!st && /^add (?:one|1) of (?:those|them) to your hand and place the rest on the bottom of your deck in any order/i.test(p) && prev?.k === 'manualLook') {
@@ -3012,6 +3027,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/Place luck counters on Prototype equal to the amount of damage your identity has sustained\./, () => `${D({ k: 'counter', n: { expr: 'the amount of damage you have sustained' } })}.`)
 			// Valkyrie: Death-Glow
 			.replace(/^Set the Death Glow upgrade aside, out of play\./, () => `${D({ k: 'ownAside', name: 'death-glow' })}.`)
+			// Colossus: "play Colossus from your hand (paying his resource cost) and declare him the defender without exhausting him"
+			.replace(/play (.+?) from your hand \(paying (?:his|her|its) resource cost\) and declare (?:him|her|it) the defender without exhausting (?:him|her|it)/gi, (w, x: string) => (c.t === 'ally' && c.n.toLowerCase() === x.toLowerCase() ? `${D({ k: 'playSelf' })}. ${D({ k: 'defendWith', who: 'thisCard' })}` : w))
 			.replace(/^Play the set-aside Death-Glow upgrade as if it were in your hand\./, () => `${D({ k: 'playAside', name: 'death-glow' })}.`)
 			.replace(/^Detach Death-Glow and set it aside, out of play\./, () => `⟪cost ${JSON.stringify({ k: 'do', text: 'Detach Death-Glow', steps: [{ k: 'ownAside', name: 'death-glow' }] })}⟫ → ${D({ k: 'done' })}.`)
 			.replace(/ Shuffle the rest back into your deck\./, '')

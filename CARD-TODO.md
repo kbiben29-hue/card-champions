@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**81 of 209 jobs done. 2679 of 4188 cards (64%) need nothing more.**
+**82 of 209 jobs done. 2686 of 4188 cards (64%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (62/71)
+## 2. Heroes (63/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -108,7 +108,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-hercules** ~~Hercules (Hercules)~~
 - [x] **H-bishop** ~~Bishop (Lucas Bishop)~~
 - [x] **H-domino** ~~Domino (Neena Thurman)~~
-- [ ] **H-magik** Magik (Illyana Rasputin) · 9
+- [x] **H-magik** ~~Magik (Illyana Rasputin)~~
 - [ ] **H-spectrum** Spectrum (Monica Rambeau) · 21
 - [ ] **H-maria_hill** Maria Hill (Maria Hill) · 23
 - [ ] **H-tigra** Tigra (Greer Nelson) · 9
@@ -224,7 +224,7 @@ By the box they came in.
 - [ ] **M-toafk** The Once and Future Kang · 13
 - [ ] **M-gmw** The Galaxy's Most Wanted · 33
 - [ ] **M-mts** The Mad Titan's Shadow · 20
-- [ ] **M-hood** The Hood · 28
+- [ ] **M-hood** The Hood · 27
 - [ ] **M-sm** Sinister Motives · 54
 - [ ] **M-nova** Nova · 4
 - [ ] **M-ironheart** Ironheart · 4
