@@ -140,6 +140,10 @@ export type Step =
 	| { k: 'cancelPlay' }
 	| { k: 'cancelDeal' }
 	| { k: 'mill'; n: Num }
+	/** for each resource on the cards just discarded: that type's steps; a [wild] picks one of them */
+	| { k: 'perRes'; rows: { r: 'e' | 'm' | 'p'; label: string; steps: Step[] }[] }
+	/** attach the card just discarded from your deck facedown here */
+	| { k: 'tuckThat'; max: number }
 	| { k: 'attackGains'; kw: 'ranged' | 'overkill' | 'piercing' | 'stunOnDamage' | 'indirect' }
 	| { k: 'extraBoost'; n: number }
 	| { k: 'revealThis' }
@@ -1024,7 +1028,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		if (st.every(Boolean)) return [{ k: 'ifTrait', trait: m[1], yes: st.flat() as Step[], no: [] }]
 	}
 	if (/^draw up to your (?:printed )?hand size$/i.test(s)) return [{ k: 'drawUp' }]
-	if ((m = s.match(/^put (?:a|an) (.+?) from your discard pile on top of your deck$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'top' }]
+	if ((m = s.match(/^put (?:a|an|1) (.+?) from your discard pile on top of your deck$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'top' }]
 	if (/^look at the top card of the encounter deck$/i.test(s)) return [{ k: 'lookEnc' }]
 	if (/^deal this card to yourself as a facedown encounter card$/i.test(s)) return [{ k: 'dealMe' }]
 	if (/^(?:: )?look at the top card of any deck$/i.test(s)) return [{ k: 'peek' }]
@@ -1297,7 +1301,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const w = whoOf(m[1], names)
 		if (st && w) return [{ k: 'ifStatus', s: 'tough', who: w, steps: st }]
 	}
-	if ((m = s.match(/^each player (?:chooses to either|must choose to either) (.+?) or (.+)$/i))) {
+	if ((m = s.match(/^each player (?:chooses to either|must (?:choose to )?either) (.+?) or (.+)$/i))) {
 		const a = sentence(m[1].replace(/\btheir\b/g, 'your'), names, villainNames)
 		const b = sentence(m[2].replace(/\btheir\b/g, 'your'), names, villainNames)
 		if (a && b) return [{ k: 'forEachPlayer', steps: [{ k: 'choose', options: [{ label: m[1], steps: a }, { label: m[2], steps: b }] }] }]
@@ -3002,12 +3006,16 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/draw 1 card\. If that card has an? (\w+) trait, ready Iceman\./, (_w, t: string) => `${D({ k: 'drawIf', trait: t, steps: [{ k: 'ready', who: 'hero' }] })}.`)
 			.replace(/shuffle 1 (\w+) card from your discard pile into your deck for each copy of (\w+) in play\./, (_w, t: string, x: string) => `${D({ k: 'backPer', name: x.toLowerCase(), what: `${t} card` })}.`)
 			.replace(/The player who defeated this scheme discards the top (\d+) cards of their deck and takes 1 indirect damage for each resource icon discarded this way\./, (_w, n) => `${D({ k: 'mill', n: Number(n) })}. ${D({ k: 'spread', n: { expr: 'milled:resource' } })}.`)
+			// Domino: Luck Be a Lady
+			.replace(/Discard the top card of your deck and count the resources on it\. For each resource counted this way, if it is a:[\s\S]*?Choose 1 of the above\./, () => `${D({ k: 'mill', n: 1 })}. ${D({ k: 'perRes', rows: ([['e', 'Heal 2 damage from a character'], ['m', 'Remove 2 threat from a scheme'], ['p', 'Deal 3 damage to an enemy']] as const).map(([r, label]) => ({ r, label, steps: effect(`${label}.`, names, villainNames) })) })}.`)
+			.replace(/\bAttach that card facedown here \(to a maximum of (\d+)\)\./i, (_w, n) => `${D({ k: 'tuckThat', max: Number(n) })}.`)
+			.replace(/Place luck counters on Prototype equal to the amount of damage your identity has sustained\./, () => `${D({ k: 'counter', n: { expr: 'the amount of damage you have sustained' } })}.`)
 			// Valkyrie: Death-Glow
 			.replace(/^Set the Death Glow upgrade aside, out of play\./, () => `${D({ k: 'ownAside', name: 'death-glow' })}.`)
 			.replace(/^Play the set-aside Death-Glow upgrade as if it were in your hand\./, () => `${D({ k: 'playAside', name: 'death-glow' })}.`)
 			.replace(/^Detach Death-Glow and set it aside, out of play\./, () => `⟪cost ${JSON.stringify({ k: 'do', text: 'Detach Death-Glow', steps: [{ k: 'ownAside', name: 'death-glow' }] })}⟫ → ${D({ k: 'done' })}.`)
 			.replace(/ Shuffle the rest back into your deck\./, '')
-			.replace(/Search the encounter deck, discard pile, and set-aside area for a copy of (\w+) and attach it to your identity\./, (_w, x: string) => `${D({ k: 'encSearch', what: x, then: 'play', discard: true, host: 'hero' })}.`)
+			.replace(/Search the encounter deck, discard pile, and set[- ]aside area for (?:a|1) copy of (\w+(?: \w+)*?) and attach it to your identity\./, (_w, x: string) => `${D({ k: 'encSearch', what: x, then: 'play', discard: true, host: 'hero' })}.`)
 			// Unyielding Persistence: a villain has her name too
 			.replace(/\bGive ([A-Z]\w+) a tough status card\./, (w, x: string) => (c.f === 'hero' && NAMES.identities.has(x.toLowerCase()) ? 'Give your hero a tough status card.' : w))
 			// Blizzard

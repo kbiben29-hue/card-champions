@@ -32,3 +32,4 @@ tucking, spending and counting is the `silk` step (`silk()` in engine.ts). Silk 
 Spider-Bride bites when a player card discards it (`silkDrop()`). Silk Sense is one Response with two moments (`orTreachery`).
 
 **Ironheart**: step `version` swaps the identity to Version 2 / 3 (`Player.hero` and `alter`; counters, damage and statuses stay). `chooseDiff` = X different options one after another. `scan` / `Player.scan` = Sector Scan: `encTopShown()` for the rest of the round.
+  **Domino**: `countedRes()` doubles her printed [wild] icons on cards discarded from her deck; `perRes` = steps per resource in `ctx.milled` (Luck Be a Lady); `tuckThat` = the discarded card goes facedown here (The Painted Lady).

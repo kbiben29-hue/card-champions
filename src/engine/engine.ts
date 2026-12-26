@@ -116,8 +116,8 @@ export function evalExpr(g: Game, area: number, p: number, src: number, that: nu
 		if (k === 'area') return milled.reduce((a, u) => a + areaIcons(g, u), 0)
 		if (k === 'printed') return milled.reduce((a, u) => a + (C(g, u).boost ?? 0) + (has(C(g, u), 'boostS') ? 1 : 0), 0)
 		if (k === 'star') return milled.filter((u) => has(C(g, u), 'boostS')).length
-		if (k === 'resource') return milled.reduce((a, u) => a + printedRes(g, u).length, 0)
-		return milled.reduce((a, u) => a + [...printedRes(g, u)].filter((r) => r === RES[k]).length, 0)
+		if (k === 'resource') return milled.reduce((a, u) => a + countedRes(g, u).length, 0)
+		return milled.reduce((a, u) => a + [...countedRes(g, u)].filter((r) => r === RES[k]).length, 0)
 	}
 	let e = expr.toLowerCase().replace(/\s*\((?:\[\w+\](?: and )?)+\)/g, '').replace(/\s+/g, ' ').replace(/\.$/, '').trim()
 	let mul = 1
@@ -142,7 +142,7 @@ export function evalExpr(g: Game, area: number, p: number, src: number, that: nu
 			return that !== undefined && g.insts[that] ? (C(g, that).cost ?? 0) : 0
 		if (/^the number of boost icons\s+discarded this way$/.test(e) && milled.length) return milled.reduce((a, u) => a + boostOf(g, u), 0)
 		if (/^the number of boost icons (?:on (?:that|the discarded|this) card|discarded this way)$/.test(e)) return that !== undefined && g.insts[that] ? boostOf(g, that) : 0
-		if (/^the number of (?:printed )?resources on (?:it|that card|the discarded card)$/.test(e)) return that !== undefined && g.insts[that] ? printedRes(g, that).length : 0
+		if (/^the number of (?:printed )?resources on (?:it|that card|the discarded card)$/.test(e)) return that !== undefined && g.insts[that] ? (e.endsWith('discarded card') ? countedRes : printedRes)(g, that).length : 0
 		if ((m = e.match(/^the number of \[(energy|mental|physical)\] resources in your hand$/))) return (pl?.hand ?? []).reduce((a, u) => a + [...printedRes(g, u)].filter((r) => r === m![1][0]).length, 0)
 		if ((m = e.match(/^(\d+) more than the (?:number of )?boost icons on that card$/))) return Number(m[1]) + (that !== undefined && g.insts[that] ? boostOf(g, that) : 0)
 		if ((m = e.match(/^(\d+) more than the number of boost icons on the discarded encounter card$/))) return Number(m[1]) + milled.reduce((a, u) => a + boostOf(g, u), 0)
@@ -1502,6 +1502,8 @@ export function cardFilter(what: string): (c: CardData) => boolean {
 		// "S.H.I.E.L.D." reads like the traits below: spaces for dots
 		const words = a.split(/\s+/)
 		const type = TYPES.find((t) => a.endsWith(t)) ?? (TYPES.includes(words[words.length - 1]) ? words[words.length - 1] : undefined)
+		// "1 Domino or POSSE card": a hero's name there means that hero's own cards
+		if (alts.length > 1 && / card$/i.test(what) && c.f === 'hero' && heroes().some((h) => h.name.toLowerCase() === a && h.set === c.st)) return true
 		if (type && c.t !== type.replace(/ /g, '_') && !(type === 'player side scheme' && c.t === 'player_side_scheme')) return false
 		let rest = type ? a.slice(0, a.length - type.length).trim() : a
 		if (!rest) return true
@@ -3664,6 +3666,8 @@ function canDo(g: Game, p: number, src: number, s: Step, text: string, hand: num
 			return n >= 0 || (of(s.who ?? 'thisCard')?.some((x) => x.ctr >= -n) ?? true)
 		case 'mill':
 			return typeof s.n !== 'number' || g.players[p].deck.length >= s.n
+		case 'tuckThat':
+			return stashed(g, src).length < s.max
 		case 'silk':
 			return s.do !== 'spend' || silkUnder(g, p).length > 0
 		case 'returnNamed':
@@ -3983,6 +3987,13 @@ function stepCost(g: Game, j: Extract<Job, { k: 'steps' }>, c: Cost, next: () =>
 }
 
 // ───────── paying ─────────
+
+/** resources on a card discarded from the top of a deck: Domino counts each of her printed [wild] icons twice */
+function countedRes(g: Game, uid: number): string {
+	const rs = printedRes(g, uid)
+	const p = I(g, uid).owner
+	return p >= 0 && parse(C(g, g.players[p].ident)).rules.some((r) => r.k === 'milledWildTwice') ? rs.replace(/w/g, 'ww') : rs
+}
 
 /** the resource icons printed on a card */
 const printedRes = (g: Game, uid: number): string => {
@@ -5870,6 +5881,21 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const on = (s.on ? named(g, area, s.on)[0] : undefined) ?? src
 			moveTo(g, j.pick, 'removed', { host: on })
 			log(g, `${pl.name} attaches a card facedown to ${nameOf(g, on)}.`, p)
+			return next()
+		}
+		case 'perRes': {
+			const each = (ctx.milled ?? []).flatMap((u) => [...countedRes(g, u)]).flatMap((r): Step[] => (r === 'w' ? [{ k: 'choose', options: s.rows }] : (s.rows.find((x) => x.r === r)?.steps ?? [])))
+			next()
+			pushSteps(g, each, ctx)
+			return true
+		}
+		case 'tuckThat': {
+			const u = ctx.that
+			ctx.did = u !== undefined && g.players[p].discard.includes(u) && stashed(g, src).length < s.max
+			if (ctx.did) {
+				moveTo(g, u!, 'removed', { host: src })
+				log(g, `${g.players[p].name} attaches a card facedown to ${srcName}.`, p)
+			}
 			return next()
 		}
 		case 'silk':

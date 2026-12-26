@@ -6197,3 +6197,30 @@ test('Bishop: resource cards come back from the deck, the hand and the discard p
 		assert.equal(hit(s.g), 2 + plus)
 	}
 })
+
+test('Domino: Luck Be a Lady counts wilds twice; The Painted Lady keeps the discard; Pip fetches; nemesis cards', () => {
+	const { g, ids, me, v } = fight('domino', ['40041', '01088'], ['40045', '40044'])
+	const [luck, pay, lady, pip] = ids
+	const top = g.players[0].deck[0]
+	g.insts[top].code = '40041' // one printed [wild]
+	g.insts[me].dmg = 5
+	const a = settle(cause(g, [{ k: 'mill', n: 1 }, { k: 'perRes', rows: [{ r: 'p', label: 'x', steps: [{ k: 'dmg', n: 3, to: 'villain' }] }] }], me))
+	assert.ok(a.players[0].discard.includes(top) || a.insts[top].host === lady)
+	const played = settle(apply(g, { t: 'play', player: 0, uid: luck, pay: [pay] }))
+	assert.equal(played.players[0].hand.includes(luck), false)
+	assert.ok(5 - played.insts[me].dmg + (played.insts[v].dmg - g.insts[v].dmg) > 0, 'the two wild picks did something')
+	assert.equal(yes(cause(g, [{ k: 'mill', n: 1 }], me)).insts[top].host, lady)
+	const steps = parse(card('40041')).abilities[0].steps
+	assert.deepEqual(steps.map((s) => s.k), ['mill', 'perRes'])
+	for (const c of ['40044', '40066', '40067', '40068']) assert.ok(!JSON.stringify(parse(card(c)).abilities).includes('manual'), c)
+	g.players[0].discard.push(g.players[0].deck.splice(g.players[0].deck.indexOf(top), 1)[0])
+	g.insts[top].zone = 'discard'
+	const back = settle(cause(g, parse(card('40044')).abilities[0].steps, pip))
+	assert.equal(back.players[0].deck[0], top)
+	const fb = Object.values(g.insts).find((x) => card(x.code).n === 'Superpower Feedback')
+	assert.ok(fb, 'her nemesis set is set aside')
+	const t = settle(cause(g, parse(card('40066')).abilities[0].steps, put(g, '40066', 'engaged')))
+	assert.equal(t.insts[fb.uid].host, me)
+	const proto = put(g, '40068', 'engaged')
+	assert.equal(cause(g, parse(card('40068')).abilities[0].steps, proto).insts[proto].ctr, 5)
+})

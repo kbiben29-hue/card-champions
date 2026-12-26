@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**80 of 209 jobs done. 2672 of 4188 cards (64%) need nothing more.**
+**81 of 209 jobs done. 2679 of 4188 cards (64%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (61/71)
+## 2. Heroes (62/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -107,7 +107,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-ironheart** ~~Ironheart (Riri Williams)~~
 - [x] **H-hercules** ~~Hercules (Hercules)~~
 - [x] **H-bishop** ~~Bishop (Lucas Bishop)~~
-- [ ] **H-domino** Domino (Neena Thurman) · 9
+- [x] **H-domino** ~~Domino (Neena Thurman)~~
 - [ ] **H-magik** Magik (Illyana Rasputin) · 9
 - [ ] **H-spectrum** Spectrum (Monica Rambeau) · 21
 - [ ] **H-maria_hill** Maria Hill (Maria Hill) · 23
