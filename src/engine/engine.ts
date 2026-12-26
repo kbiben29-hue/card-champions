@@ -235,7 +235,7 @@ export function countOf(g: Game, area: number, p: number, what: string, src = -1
 	if (kind === 'side scheme') list = list.filter((x) => x.zone === 'side')
 	if (kind === 'scheme') list = list.filter((x) => x.zone === 'side' || x.zone === 'main')
 	if (mine) list = list.filter((x) => x.ctrl === p)
-	if (trait) list = list.filter((x) => (trait === 'drone' && x.facedown) || (face(x).tr ?? '').toLowerCase().includes(trait) || face(x).n.toLowerCase() === trait)
+	if (trait) list = list.filter((x) => faceDownAs(x, trait) || (face(x).tr ?? '').toLowerCase().includes(trait) || face(x).n.toLowerCase() === trait)
 	return list.length
 }
 
@@ -361,7 +361,7 @@ export function stat(g: Game, uid: number, s: 'atk' | 'thw' | 'def' | 'sch' | 'r
 /** Traits of a card in play, without dots and in lower case; for identities with what they gained this phase. */
 function traitsOf(g: Game, uid: number): string[] {
 	const x = I(g, uid)
-	if (x.facedown) return ['drone']
+	if (x.facedown) return [x.controlled ? 'controlled' : 'drone']
 	return [...traitWords(face(x)), ...(x.zone === 'identity' ? (g.players[x.owner].gained ?? []).map(plainTrait) : []), ...grantedTraits(g, uid)]
 }
 const hasAny = (g: Game, uid: number, any: string[]) => traitsOf(g, uid).some((t) => any.includes(t))
@@ -468,7 +468,7 @@ function standing(g: Game, x: Inst, c: Cond, p: number, who = x.uid): boolean {
 			return x.zone === 'engaged' && hasAny(g, g.players[x.ctrl].ident, [c.trait])
 		case 'present': {
 			const all = c.kind === 'side scheme' ? sides(g, x.area) : c.kind === 'minion' ? minions(g, x.area) : enemies(g, x.area).map((u) => I(g, u))
-			return all.some((y) => !(c.other && y.uid === x.uid) && (!c.mine || y.ctrl === p) && (!c.trait || (y.facedown ? c.trait === 'drone' : hasAny(g, y.uid, [c.trait]) || plainTrait(face(y).n) === c.trait)))
+			return all.some((y) => !(c.other && y.uid === x.uid) && (!c.mine || y.ctrl === p) && (!c.trait || (y.facedown ? faceDownAs(y, c.trait) : hasAny(g, y.uid, [c.trait]) || plainTrait(face(y).n) === c.trait)))
 		}
 		case 'alive':
 			return named(g, x.area, c.name).some((u) => left(u) > 0)
@@ -552,6 +552,8 @@ function tally(g: Game, x: Inst, p: number, what: string, who = x.uid): number {
 	if (what === "ironheart's version number") return Number(traitsOf(g, pl.ident).find((t) => /^version \d/.test(t))?.slice(8) ?? 0)
 	return 0
 }
+/** a facedown card counts as a Drone minion, or as one of Controller's */
+const faceDownAs = (x: Inst, trait: string) => !!x.facedown && trait === (x.controlled ? 'controlled' : 'drone')
 const table = (g: Game, area: number) => Object.values(g.insts).filter((x) => x.area === area && IN_PLAY.includes(x.zone) && !x.facedown)
 
 /** "you" for a card: who controls it (or is engaged with it), else the player its enemy is attacking. */
@@ -2680,8 +2682,11 @@ function defeated(g: Game, x: Inst) {
 	const after = witnesses(g, { on: 'fell', area: x.area, player, card: uid, hit })
 	if (x.facedown) {
 		for (const s of givenSteps(g, x)) pushSteps(g, s, { area: x.area, player: x.ctrl, src: uid })
-		log(g, `A Drone is defeated (its card goes back to its owner's discard pile).`, x.ctrl)
+		log(g, `A ${x.controlled ? 'Controlled minion' : 'Drone'} is defeated (its card goes back to its owner's discard pile).`, x.ctrl)
 		announce(g, after)
+		// Controlled Innocents: losing one puts 1 threat on the main scheme
+		if (x.controlled && named(g, x.area, 'controlled innocents').length) pushSteps(g, [{ k: 'threat', n: 1, on: 'main' }], { area: x.area, player: x.ctrl, src: uid })
+		x.controlled = undefined
 		x.facedown = false
 		discard(g, uid, true)
 		return
@@ -3681,6 +3686,7 @@ function canDo(g: Game, p: number, src: number, s: Step, text: string, hand: num
 		case 'clearStatus':
 			return of(s.who)?.some((x) => (s.s ? x[s.s] : x.stun || x.conf)) ?? true
 		case 'counter':
+			if (s.who && SUPPORT_PICK.has(s.who) && !of(s.who)?.length) return false
 			return n >= 0 || (of(s.who ?? 'thisCard')?.some((x) => x.ctr >= -n) ?? true)
 		case 'mill':
 			return typeof s.n !== 'number' || g.players[p].deck.length >= s.n
@@ -4191,6 +4197,19 @@ function targetsFor(g: Game, who: Who, ctx: Ctx, attackTag = false): number[] {
 	}
 	if (who.startsWith('one:')) return targetsFor(g, 'enemy', ctx, attackTag).filter((u) => holding(g, u, who.slice(4)))
 	switch (who) {
+		case 'aSupport':
+			return supports(g, ctx.area)
+		case 'ctrSupport':
+			return supports(g, ctx.area).filter((u) => I(g, u).ctr > 0)
+		case 'shieldSupport':
+		case 'shieldSupports':
+			return shieldSupports(g, ctx.area)
+		case 'tiredShieldSupports':
+			return shieldSupports(g, ctx.area).filter((u) => I(g, u).ex)
+		case 'shieldSupportFrom':
+			return shieldSupports(g, ctx.area).length > 1 ? shieldSupports(g, ctx.area).filter((u) => I(g, u).ctr > 0) : []
+		case 'otherShieldSupport':
+			return shieldSupports(g, ctx.area).filter((u) => u !== ctx.that)
 		case 'upgraded':
 			return targetsFor(g, 'enemy', ctx, attackTag).filter((u) => attachments(g, u).some((a) => face(a).t === 'upgrade'))
 		case 'enemy': {
@@ -4275,6 +4294,8 @@ function fixedTargets(g: Game, who: Who, ctx: Ctx): number[] | null {
 			return schemes(g, ctx.area)
 		case 'eachSide':
 			return sides(g, ctx.area).map((s) => s.uid)
+		case 'mySupports':
+			return supports(g, ctx.area).filter((u) => g.insts[u].ctrl === p)
 		case 'thisCard':
 			return [ctx.src]
 		case 'hero':
@@ -4304,7 +4325,17 @@ function fixedTargets(g: Game, who: Who, ctx: Ctx): number[] | null {
 	}
 }
 
+const supports = (g: Game, area: number) => table(g, area).filter((x) => x.zone === 'play' && face(x).t === 'support').map((x) => x.uid)
+const shieldSupports = (g: Game, area: number) => supports(g, area).filter((u) => hasAny(g, u, ['shield']))
+/** supports the player picks one of */
+const SUPPORT_PICK = new Set<Who>(['shieldSupport', 'shieldSupportFrom', 'otherShieldSupport', 'aSupport', 'ctrSupport'])
+
 const WHO_TEXT: Partial<Record<Who, string>> = {
+	shieldSupport: 'a S.H.I.E.L.D. support',
+	shieldSupportFrom: 'the support to take the counter from',
+	otherShieldSupport: 'the support to move it to',
+	aSupport: 'a support',
+	ctrSupport: 'a support to take a counter from',
 	enemy: 'an enemy',
 	upgraded: 'an enemy with an upgrade attached',
 	minion: 'a minion',
@@ -4713,7 +4744,9 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return j.i >= j.steps.length
 		}
 		case 'counter': {
-			const t = s.who ? (fixedTargets(g, s.who, ctx) ?? []) : [src]
+			const t = s.who ? (SUPPORT_PICK.has(s.who) ? refs(s.who) : (fixedTargets(g, s.who, ctx) ?? [])) : [src]
+			if (!t) return false
+			if (s.who && SUPPORT_PICK.has(s.who)) ctx.that = t[0]
 			const cn = nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)
 			let moved = 0
 			for (const u of t) {
@@ -5324,6 +5357,14 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (j.pick !== undefined && all.includes(j.pick) && !ctx.picks.includes(j.pick)) ctx.picks.push(j.pick)
 			j.pick = undefined
 			const left = all.filter((u) => !ctx.picks!.includes(u))
+			if (max === 'budget') {
+				const cost = (u: number) => face(I(g, u)).cost ?? 0
+				const spare = (s.budget ?? 0) - ctx.picks.reduce((a, u) => a + cost(u), 0)
+				const fits = left.filter((u) => cost(u) <= spare)
+				if (!fits.length) return next()
+				ask(g, { who: p, kind: 'target', options: fits, skip: true, why: 'pick', text: `${srcName}: choose supports (cost left: ${spare}). Skip when done.`, card: src })
+				return false
+			}
 			if (ctx.picks.length < max && left.length) {
 				// fewer choices than picks: take them all
 				if (all.length <= max) {
@@ -5334,6 +5375,27 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				return false
 			}
 			return next()
+		}
+		case 'perSupport': {
+			const n = shieldSupports(g, area).filter((u) => I(g, u).ctrl === p).length
+			j.i++
+			pushSteps(g, Array.from({ length: n }, () => s.steps).flat(), ctx)
+			return false
+		}
+		case 'dropControlled': {
+			const gone = minions(g, area).filter((m) => m.facedown && m.controlled)
+			for (const m of gone) {
+				m.facedown = false
+				m.controlled = undefined
+				discard(g, m.uid, true)
+			}
+			ctx.paid = { n: gone.length, cards: [] }
+			return next()
+		}
+		case 'perDropped': {
+			j.i++
+			pushSteps(g, Array.from({ length: ctx.paid?.n ?? 0 }, () => s.steps).flat(), ctx)
+			return false
 		}
 		case 'perType': {
 			j.i++
@@ -6028,8 +6090,9 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 					x.zone = 'engaged'
 					x.ctrl = q
 					x.facedown = true
+					x.controlled = s.controlled
 					entered(g, u)
-					log(g, `${pl.name} gets a Drone (the top card of their deck, facedown).`, q)
+					log(g, `${pl.name} gets a ${s.controlled ? 'Controlled minion' : 'Drone'} (the top card of their deck, facedown).`, q)
 				}
 			}
 			ctx.did = true
@@ -6148,7 +6211,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'traitAttack': {
 			const trait = s.trait.toLowerCase()
 			const list = Object.values(g.insts).filter(
-				(x) => x.area === area && x.zone === 'engaged' && (!s.mine || x.ctrl === p) && ((trait === 'drone' && x.facedown) || (face(x).tr ?? '').toLowerCase().includes(trait)),
+				(x) => x.area === area && x.zone === 'engaged' && (!s.mine || x.ctrl === p) && (faceDownAs(x, trait) || (face(x).tr ?? '').toLowerCase().includes(trait)),
 			)
 			if (s.me || s.acts) {
 				// Wrapped in Metal: one that can't activate doesn't count

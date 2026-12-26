@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**83 of 209 jobs done. 2700 of 4188 cards (64%) need nothing more.**
+**84 of 209 jobs done. 2717 of 4188 cards (65%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (64/71)
+## 2. Heroes (65/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -110,7 +110,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-domino** ~~Domino (Neena Thurman)~~
 - [x] **H-magik** ~~Magik (Illyana Rasputin)~~
 - [x] **H-spectrum** ~~Spectrum (Monica Rambeau)~~
-- [ ] **H-maria_hill** Maria Hill (Maria Hill) · 23
+- [x] **H-maria_hill** ~~Maria Hill (Maria Hill)~~
 - [ ] **H-tigra** Tigra (Greer Nelson) · 9
 - [ ] **H-hulkling** Hulkling (Teddy Altman) · 9
 - [ ] **H-wonder_man** Wonder Man (Simon Williams) · 15
@@ -122,7 +122,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 
 The cards any hero can put in a deck.
 
-- [ ] **A-aggression-a-c** Aggression A-C · 15
+- [ ] **A-aggression-a-c** Aggression A-C · 13
 - [ ] **A-aggression-d-h** Aggression D-H · 10
 - [ ] **A-aggression-i-p** Aggression I-P · 9
 - [ ] **A-aggression-q-s** Aggression Q-S · 4
@@ -136,16 +136,16 @@ The cards any hero can put in a deck.
 - [ ] **A-leadership-d-h** Leadership D-H · 11
 - [ ] **A-leadership-i-p** Leadership I-P · 27
 - [ ] **A-leadership-q-s** Leadership Q-S · 20
-- [ ] **A-leadership-t-z** Leadership T-Z · 13
+- [ ] **A-leadership-t-z** Leadership T-Z · 12
 - [ ] **A-protection-a-c** Protection A-C · 5
 - [ ] **A-protection-d-h** Protection D-H · 4
 - [ ] **A-protection-i-p** Protection I-P · 26
 - [ ] **A-protection-q-s** Protection Q-S · 9
 - [ ] **A-protection-t-z** Protection T-Z · 6
 - [ ] **A-basic-a-c** Basic A-C · 22
-- [ ] **A-basic-d-h** Basic D-H · 31
-- [ ] **A-basic-i-p** Basic I-P · 27
-- [ ] **A-basic-q-s** Basic Q-S · 20
+- [ ] **A-basic-d-h** Basic D-H · 27
+- [ ] **A-basic-i-p** Basic I-P · 25
+- [ ] **A-basic-q-s** Basic Q-S · 19
 - [ ] **A-basic-t-z** Basic T-Z · 12
 - [ ] **A-pool-a-z** 'Pool A-Z · 23
 
@@ -203,7 +203,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-batroc** Infiltrate A.I.M. Island Embassy (Agents of S.H.I.E.L.D.) · 11
 - [ ] **S-m.o.d.o.k.** Upgrading Adaptoids (Agents of S.H.I.E.L.D.) · 46
 - [ ] **S-thunderbolts** Apprehending Rogue Agents (Agents of S.H.I.E.L.D.) · 22
-- [ ] **S-baron_zemo** Zemo's Manipulations (Agents of S.H.I.E.L.D.) · 63
+- [ ] **S-baron_zemo** Zemo's Manipulations (Agents of S.H.I.E.L.D.) · 62
 - [ ] **S-god_of_lies** Mischief and Mayhem (Trickster Takeover) · 73
 - [ ] **S-kingpin** The King's Gambit (Fear No Evil) · 25
 - [ ] **S-iron_man_leader** Iron Man (Registration) (Civil War) · 9
@@ -235,21 +235,21 @@ By the box they came in.
 - [ ] **M-storm** Storm · 3
 - [ ] **M-gambit** Gambit · 4
 - [ ] **M-rogue** Rogue · 4
-- [ ] **M-mojo** Mojo Mania · 35
-- [ ] **M-next_evol** NeXt Evolution · 33
+- [ ] **M-mojo** Mojo Mania · 34
+- [ ] **M-next_evol** NeXt Evolution · 32
 - [ ] **M-deadpool** Deadpool · 6
 - [ ] **M-aoa** Age of Apocalypse · 83
 - [ ] **M-iceman** Iceman · 3
 - [ ] **M-jubilee** Jubilee · 5
 - [ ] **M-ncrawler** Nightcrawler · 4
 - [ ] **M-magneto** Magneto · 3
-- [ ] **M-aos** Agents of S.H.I.E.L.D. · 46
+- [ ] **M-aos** Agents of S.H.I.E.L.D. · 43
 - [ ] **M-bp** Black Panther · 1
 - [ ] **M-silk** Silk · 3
 - [ ] **M-falcon** Falcon · 4
 - [ ] **M-winter** Winter Soldier · 4
 - [ ] **M-tt** Trickster Takeover · 8
-- [ ] **M-cw** Civil War · 68
+- [ ] **M-cw** Civil War · 66
 - [ ] **M-synthezoid** Synthezoid Smackdown · 14
 - [ ] **M-hercules** Hercules · 1
 - [ ] **M-fne** Fear No Evil · 136

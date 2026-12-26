@@ -24,6 +24,7 @@ const HANDLED: Record<string, string> = {
 	'63003': 'same',
 	'63004': 'same',
 	'01140': 'defeated() puts a Drone back in its owner\'s discard pile',
+	'50032': 'facedown minions are 1/1/1 already; defeated() adds the threat for a Controlled one',
 	'26031': 'same',
 	'40081a': 'checkState(): the villain deck of Morlock Siege',
 	'40081b': 'same',

@@ -6355,3 +6355,48 @@ test('Spectrum: Photon Speed gets past a crisis icon only when already in Photon
 	const h = resolveSteps(g, [{ k: 'energy', to: 'gamma' }], { area: 0, player: 0, src: g.players[0].ident })
 	assert.equal(h.insts[photon.uid].facedown, false)
 })
+
+test('Maria Hill: counters move between S.H.I.E.L.D. supports, events pick them by cost, Controlled minions', () => {
+	let g = ready(game('rhino', ['maria_hill']))
+	g.players[0].form = 'hero'
+	const staff = put(g, '50008', 'play')
+	const iliad = put(g, '50009', 'play')
+	g.insts[staff].ctr = 2
+	g.insts[iliad].ctr = 1
+	const ctx = { area: 0, player: 0, src: g.players[0].ident }
+	const steps = (code: string, k = 0) => parse(card(code)).abilities[k].steps
+	const answer = (h: Game, value: number | null) => apply(h, { t: 'answer', player: 0, value })
+	// move a counter: pick the one to take from, the other one gets it
+	let h = resolveSteps(g, steps('50001a'), ctx)
+	h = answer(h, iliad)
+	assert.deepEqual([h.insts[iliad].ctr, h.insts[staff].ctr], [0, 3])
+	// Reinforcements: up to 6 printed cost (Iliad costs 6, so nothing else fits after it)
+	h = answer(resolveSteps(g, steps('50005'), ctx), iliad)
+	assert.deepEqual([h.insts[iliad].ctr, h.insts[staff].ctr], [2, 2])
+	// On the Double readies only what you pick, and you may stop
+	g.insts[staff].ex = g.insts[iliad].ex = true
+	h = answer(resolveSteps(g, steps('50004'), ctx), staff)
+	assert.deepEqual([h.insts[staff].ex, h.insts[iliad].ex], [false, true])
+	// All-Points Bulletin: one choice per support you control
+	const main = g.insts[g.areas[0].main]
+	main.thr = 5
+	h = resolveSteps(g, steps('50003'), ctx)
+	for (let n = 0; n < 6 && h.queue[0]; n++) h = answer(h, h.queue[0].kind === 'choose' ? 0 : (h.queue[0] as { options: number[] }).options[0])
+	assert.equal(h.insts[main.uid].thr, 3)
+	// Diabolical Discs: lose a counter, gain a Controlled minion, which costs 1 threat when it falls
+	put(g, '50032', 'env')
+	g = resolveSteps(g, steps('50033'), ctx)
+	if (g.queue[0]?.kind === 'target') g = answer(g, staff)
+	assert.equal(g.insts[staff].ctr, 1)
+	const m = Object.values(g.insts).find((x) => x.facedown && x.controlled)!
+	assert.ok(m)
+	const was = g.insts[g.areas[0].main].thr
+	const dead = resolveSteps(g, [{ k: 'dmg', n: 1, to: 'eachMinion' }], ctx)
+	assert.ok(!dead.insts[m.uid].facedown)
+	assert.equal(dead.insts[dead.areas[0].main].thr, was + 1)
+	// Army of the Controlled: they leave, and each gives a counter back
+	let free = resolveSteps(g, steps('50031', 1), ctx)
+	if (free.queue[0]?.kind === 'target') free = answer(free, iliad)
+	assert.ok(!Object.values(free.insts).some((x) => x.facedown && x.controlled))
+	assert.equal(free.insts[iliad].ctr, 2)
+})

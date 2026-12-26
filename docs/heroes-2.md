@@ -38,3 +38,9 @@ Spider-Bride bites when a player card discards it (`silkDrop()`). Silk Sense is 
 ## Spectrum
 
 Gamma / Photon / Pulsar are in play from setup (`bringIn` with `down`); `facedown` = switched off (Board shows the card greyed, `form-off`). Step `energy` (`to`, `off`) changes form and emits `flipped` for that card, which is what their "After you change to this form" answers; it is not a change of form for other cards. Loss of Control uses the `mass` ban. The cards that care whether you were "already in" a form branch with `ifTrait` "x energy form"; `Inst.shifted` keeps Photon Speed from ignoring crisis after a fresh change.
+
+## Maria Hill
+
+- Support counters are the card's `ctr`. `Who` values `shieldSupport`, `aSupport`, `ctrSupport`, … (`engine.ts`, `SUPPORT_PICK`) ask which support.
+- `pickMany` with `max: 'budget'`: pick by printed cost, Skip ends picking (On the Double, Reinforcements).
+- Controlled minions are facedown cards with `Inst.controlled` (trait `controlled`, not `drone`); `defeated()` adds the Controlled Innocents threat.

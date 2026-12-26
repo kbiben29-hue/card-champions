@@ -85,6 +85,8 @@ export interface Inst {
 	hit?: Hit
 	/** a player card put into play facedown as a Drone minion */
 	facedown?: boolean
+	/** a facedown minion of Controller's (else it is a Drone) */
+	controlled?: boolean
 }
 
 export interface Hit {

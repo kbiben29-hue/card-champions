@@ -1075,8 +1075,8 @@ function Tile({ g, x, size, glow, selected, marked, label, ...rest }: { g: Game;
 			style={{ ['--tilt' as string]: `${((x.uid * 37) % 7) - 3}deg` }}
 			{...rest}
 		>
-			{x.facedown && !energy ? <div className="drone-back">DRONE</div> : <CardImg code={x.code} />}
-			{label && <span className="tile-name">{!x.facedown ? c.n : energy ? `${c.n} (off)` : 'Drone'}</span>}
+			{x.facedown && !energy ? <div className="drone-back">{x.controlled ? 'CONTROLLED' : 'DRONE'}</div> : <CardImg code={x.code} />}
+			{label && <span className="tile-name">{!x.facedown ? c.n : energy ? `${c.n} (off)` : x.controlled ? 'Controlled' : 'Drone'}</span>}
 			<div className="badges">
 				{hp !== undefined && !isScheme && (
 					<span className="badge hp" title="Hit points left">

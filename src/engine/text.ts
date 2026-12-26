@@ -35,6 +35,8 @@ export type Who =
 	| `with:${string}` // each enemy with this card attached
 	| `one:${string}` // one enemy of your choice with this card attached
 	| 'picks' // the cards chosen by "Choose up to 3 different enemies"
+	// supports and their counters (Maria Hill): one you choose, or all of them
+	| 'shieldSupport' | 'shieldSupportFrom' | 'otherShieldSupport' | 'aSupport' | 'ctrSupport' | 'mySupports' | 'shieldSupports' | 'tiredShieldSupports'
 	| 'leastScheme'
 	| 'mostScheme'
 	| 'eachUpgrade' // each upgrade you control
@@ -211,7 +213,7 @@ export type Step =
 	/** already done by turnSides() */
 	| { k: 'done' }
 	| { k: 'noop' }
-	| { k: 'drone'; n: number; each: boolean; first?: boolean }
+	| { k: 'drone'; n: number; each: boolean; first?: boolean; /** Controller's minions, not Ultron's Drones */ controlled?: true }
 	| { k: 'ifInPlay'; name: string; not: boolean; steps: Step[] }
 	| { k: 'ifStatus'; s: 'stun' | 'conf' | 'tough'; who: Who; steps: Step[] }
 	| { k: 'forEachPlayer'; steps: Step[] }
@@ -237,7 +239,12 @@ export type Step =
 	| { k: 'gainTrait'; trait: string; round?: true }
 	| { k: 'ifTrait'; trait: string; yes: Step[]; no: Step[] }
 	| { k: 'ifFinal'; yes: Step[]; no: Step[] }
-	| { k: 'pickMany'; who: Who; max: number | 'X' | 'types' /* different resource types paid */ | 'tough' /* tough status cards on your hero */ }
+	| { k: 'pickMany'; who: Who; max: number | 'X' | 'types' /* different resource types paid */ | 'tough' /* tough status cards on your hero */ | 'budget'; /** with max 'budget': the printed costs add up to this at most */ budget?: number }
+	/** the steps once for each S.H.I.E.L.D. support you control */
+	| { k: 'perSupport'; steps: Step[] }
+	/** discard every Controlled minion; then the steps once for each */
+	| { k: 'dropControlled' }
+	| { k: 'perDropped'; steps: Step[] }
 	| { k: 'perType'; steps: Step[] } // once for each different resource type paid
 	| { k: 'returnNamed'; name: string }
 	/** discard this card of yours from your hand or from play */
@@ -655,6 +662,9 @@ export function whoOf(s: string, names: string[]): Who | null {
 	if (/^(a scheme|1 scheme|any scheme)$/.test(s)) return 'scheme'
 	if (/^the main scheme$/.test(s)) return 'main'
 	if (/^(a side scheme)$/.test(s)) return 'side'
+	if (/^a s\.h\.i\.e\.l\.d\. support$/.test(s)) return 'shieldSupport'
+	if (s === 'a support') return 'aSupport'
+	if (s === 'each support you control') return 'mySupports'
 	if (/^each scheme$/.test(s)) return 'eachScheme'
 	if (/^each side scheme$/.test(s)) return 'eachSide'
 	if (/^(this scheme|here|this card|it)$/.test(s)) return 'thisCard'
@@ -689,7 +699,7 @@ export function whoOf(s: string, names: string[]): Who | null {
 	if (/^(a scheme in play|another scheme|a different scheme|a scheme with threat on it)$/.test(s)) return 'scheme'
 	if (/^(another side scheme|a different side scheme|a side scheme in play)$/.test(s)) return 'side'
 	if (/^(each scheme in play|each other scheme|all schemes)$/.test(s)) return 'eachScheme'
-	if (/^(?:each of )?(?:those|the chosen) (?:characters|enemies|minions|allies|heroes)$|^each chosen enemy$/.test(s)) return 'picks'
+	if (/^(?:each of )?(?:those|the chosen) (?:characters|enemies|minions|allies|heroes|supports)$|^each chosen enemy$/.test(s)) return 'picks'
 	if (/^(him|her|them)$/.test(s)) return 'that'
 	// a card named on the card: "Criminal Enterprise", "the Red House side scheme"
 	const bare = s.replace(/^the /, '').replace(/ (side scheme|environment|main scheme|minion|attachment|support|upgrade|ally|villain)$/, '')
@@ -1298,7 +1308,18 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	// ── Ultron's drones: the top card of a deck, facedown, as a 1/1/1 minion
 	if ((m = s.match(/^(each player|the first player|you|the engaged player|that player) puts? the top (\d+ )?cards? of (?:their|your|the) deck into play facedown, engaged with (?:them|you) as (?:a )?drone minions?$/i)))
 		return [{ k: 'drone', n: m[2] ? Number(m[2]) : 1, each: /each/i.test(m[1]), first: /first/i.test(m[1]) }]
-	if ((m = s.match(/^put the top (\d+ )?cards? of (?:your|the) deck into play facedown, engaged with you as (?:a )?drone minions?$/i))) return [{ k: 'drone', n: Number(m[1] ?? 1), each: false }]
+	if ((m = s.match(/^put the top (\d+ )?cards? of (?:your|the) deck into play facedown, engaged with you as (?:a )?(drone|controlled) minions?$/i))) return [{ k: 'drone', n: Number(m[1] ?? 1), each: false, ...(/controlled/i.test(m[2]) ? { controlled: true as const } : {}) }]
+	if (/^discard each controlled minion$/i.test(s)) return [{ k: 'dropControlled' }]
+	if ((m = s.match(/^(place .+) for each minion discarded this way$/i))) {
+		const st = sentence(m[1], names, villainNames)
+		if (st) return [{ k: 'perDropped', steps: st }]
+	}
+	if (/^move 1 all-purpose counter from a s\.h\.i\.e\.l\.d\. support to another s\.h\.i\.e\.l\.d\. support$/i.test(s)) return [{ k: 'counter', n: -1, who: 'shieldSupportFrom' }, { k: 'counter', n: 1, who: 'otherShieldSupport' }]
+	if ((m = s.match(/^(ready|choose) any number of s\.h\.i\.e\.l\.d\. supports with a combined printed cost of (\d+) or less$/i))) {
+		const ready = m[1].toLowerCase() === 'ready'
+		const pick: Step = { k: 'pickMany', who: ready ? 'tiredShieldSupports' : 'shieldSupports', max: 'budget', budget: Number(m[2]) }
+		return ready ? [pick, { k: 'ready', who: 'picks' }] : [pick]
+	}
 	// ── searches continue in the next sentence: "Put that minion into play engaged with you."
 	if ((m = s.match(/^(put|reveal) (?:that|the chosen) (minion|side scheme|card|attachment|environment)(?: into play)?(?: engaged with (you|the first player))?$/i)))
 		return [{ k: 'thatCard', then: m[1].toLowerCase() === 'reveal' ? 'reveal' : m[3]?.toLowerCase() === 'the first player' ? 'engageFirst' : m[2].toLowerCase() === 'minion' ? 'engage' : 'play' }]
@@ -1370,7 +1391,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	}
 	if ((m = s.match(/^remove (\d+|a|an|all) [\w'-]+ counters? from (.+)$/i))) {
 		const w = whoOf(m[2], names)
-		if (w) return [{ k: 'counter', n: m[1] === 'all' ? -99 : -(/^\d+$/.test(m[1]) ? Number(m[1]) : 1), who: w }]
+		if (w) return [{ k: 'counter', n: m[1] === 'all' ? -99 : -(/^\d+$/.test(m[1]) ? Number(m[1]) : 1), who: w === 'aSupport' ? 'ctrSupport' : w }]
 	}
 	if ((m = s.match(/^place (\d+(?:\s*\[per_hero\])?) (?:additional )?threat on each scheme(?: in play)?$/i))) return [{ k: 'threat', n: num(m[1]), on: 'eachScheme' }]
 	if (/^deal each player a facedown encounter card$/i.test(s)) return [{ k: 'dealEncounter', each: true }]
@@ -1708,7 +1729,8 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 	if (/^•/.test(t)) t = 'Choose one:\n' + t
 	const choose = t.match(/^([\s\S]*?)choose(?: one)?:\s*\n?([\s\S]*)$/i)
 	if (choose && /•/.test(choose[2])) {
-		const before = effect(choose[1], names, villainNames)
+		const each = /^for each s\.h\.i\.e\.l\.d\. support you control,\s*$/i.test(choose[1].replace(/\[\[|\]\]/g, ''))
+		const before = each ? [] : effect(choose[1], names, villainNames)
 		const options = choose[2]
 			.split('•')
 			.map((o) => o.trim())
@@ -1723,12 +1745,12 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 				}
 				return { label: o.replace(/\.$/, ''), steps: effect(o, names, villainNames) }
 			})
-		return [...before, { k: 'choose', options }]
+		return [...before, each ? { k: 'perSupport', steps: [{ k: 'choose', options }] } : { k: 'choose', options }]
 	}
 	const out: Step[] = []
 	// split into sentences (keep "e.g." safe enough) and also on " and " joins handled per sentence
 	const parts = t
-		.split(/(?<=\.)(?<!\b(?:Ms|Mr|Mrs|Dr)\.)\s+|(?<=!)\s+(?=[A-Z])|\n+/)
+		.split(/(?<=\.)(?<!\b(?:Ms|Mr|Mrs|Dr)\.)(?<!S\.H\.I\.E\.L\.D\.(?=\s+[a-z]))\s+|(?<=!)\s+(?=[A-Z])|\n+/)
 		.map((p) => p.trim())
 		.filter(Boolean)
 	let m2: RegExpMatchArray | null
