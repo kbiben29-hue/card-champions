@@ -5795,3 +5795,6 @@ div.textcard.f-bas {
 	color: #111;
 	font-weight: 700;
 }
+
+/* Spectrum: an energy form that is facedown */
+.tile.form-off img { filter: grayscale(1) brightness(0.45); }

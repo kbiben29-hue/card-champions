@@ -533,7 +533,7 @@ function readAct(text: string): Ban[] | null {
 		'take damage': ['damage'], 'take any damage': ['damage'], 'be dealt damage': ['damage'], 'be defeated': ['defeat'], ready: ['ready'], 'leave play': ['leave'], 'be discarded': ['discard'],
 		'be stunned': ['stun'], 'be confused': ['conf'], 'be canceled': ['cancel'], 'have upgrades attached': ['upgrades'], 'have player cards attached': ['playerCards'], 'be attacked': ['attacked'],
 		attack: ['attack'], thwart: ['thwart'], defend: ['defend'], recover: ['recover'], activate: ['activate'], 'make basic attacks': ['basicAttack'], 'play attack events': ['attackEvent'],
-		'change form': ['flip'], 'change mass form': ['mass'], 'change to alter-ego form': ['toAlter'], 'change to hero form': ['toHero'], 'change from hero form to alter-ego form': ['toAlter'],
+		'change form': ['flip'], 'change mass form': ['mass'], 'change energy forms': ['mass'], 'change to alter-ego form': ['toAlter'], 'change to hero form': ['toHero'], 'change from hero form to alter-ego form': ['toAlter'],
 	}
 	if (PLAIN[t]) return PLAIN[t].map((act) => ({ act }))
 	let m: RegExpMatchArray | null

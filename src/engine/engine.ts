@@ -260,6 +260,7 @@ export const kw = (g: Game, uid: number, k: string): number => {
 	const v = P(g, uid).keywords[k]
 	let n = v === undefined ? 0 : v === true ? 1 : v < 0 ? -v * perHero(g, I(g, uid).area) : v
 	if (I(g, uid).roundKw?.some((q) => q.kw === k && Object.values(g.insts).some((y) => y.zone === 'play' && face(y).n.toLowerCase() === q.while))) n = Math.max(n, 1)
+	if (k === 'retaliate') n += I(g, uid).bonus?.retaliate ?? 0
 	for (const a of attachments(g, uid)) {
 		if (textOf(a).grants.some((q) => q.kw?.some((w) => w[0].replace('basic:', '') === k))) continue
 		const t = (face(a).x ?? '').toLowerCase()
@@ -711,6 +712,8 @@ const passes = (g: Game, uid: number | undefined, what: Ignored, src: number, ba
 /** "If you are Angel, this thwart ignores the crisis icon and the patrol keyword" */
 function asForm(g: Game, what: Ignored, src: number) {
 	const x = g.insts[src]
+	const already = x && what === 'cri' && /already in (\w+ energy form), ignore crisis/i.exec(C(g, src).x ?? '')
+	if (already) return !x.shifted && hasTrait(g, x.ctrl >= 0 ? x.ctrl : x.owner, already[1])
 	const m = x && /If you are (\w+), this thwart ignores ([^.]*)/i.exec(C(g, src).x ?? '')
 	return !!m && formCard(g, x.ctrl >= 0 ? x.ctrl : x.owner).n.toLowerCase() === m[1].toLowerCase() && m[2].toLowerCase().includes(what === 'cri' ? 'crisis' : what)
 }
@@ -892,6 +895,8 @@ function bump(g: Game, uid: number, n: number) {
 
 function moveTo(g: Game, uid: number, zone: Zone, opts: { owner?: number; host?: number; quiet?: boolean } = {}) {
 	const i = I(g, uid)
+	// Photon Speed coming back to hand starts fresh
+	if (zone === 'hand') i.shifted = undefined
 	const gone = !opts.quiet && IN_GAME.has(i.zone) && !IN_GAME.has(zone) ? witnesses(g, { on: 'leaves', area: i.area, player: i.ctrl >= 0 ? i.ctrl : undefined, card: uid }) : null
 	// "When … is defeated, return it to your hand": it was still defeated
 	const fell = i.fall === 2 && !['play', 'engaged', 'side'].includes(zone) ? witnesses(g, { on: 'fell', area: i.area, player: i.zone === 'play' ? i.ctrl : (i.hit?.player ?? (i.ctrl >= 0 ? i.ctrl : undefined)), card: uid, hit: i.hit }) : null
@@ -1395,7 +1400,8 @@ export function newGame(s: Setup): Game {
 					if (u === undefined) continue
 					putIntoPlay(g, u, p.id)
 					if (s.ctr) I(g, u).ctr = s.ctr
-					log(g, `Setup: ${nameOf(g, u)} starts in play.`, p.id)
+					if (s.down) I(g, u).facedown = true
+					log(g, `Setup: ${C(g, u).n} starts in play.`, p.id)
 				}
 			}
 			// the other setups wait for their hero's job on the to-do list
@@ -2453,6 +2459,7 @@ function heal(g: Game, uid: number, n: number | 'all'): number {
 export function hasTrait(g: Game, p: number, trait: string): boolean {
 	const t = trait.toLowerCase()
 	const pl = g.players[p]
+	if (/ energy form$/.test(t)) return energyForms(g, p).some((x) => !x.facedown && card(x.code).n.toLowerCase() + ' energy form' === t)
 	if (/ (?:mass|suit) form$/.test(t)) return inMass(g, p, t.replace(/ (?:mass|suit) form$/, ''))
 	return (formCard(g, p).tr ?? '').toLowerCase().replace(/\./g, ' ').split(/\s+/).includes(t) || (pl.gained ?? []).includes(t) || grantedTraits(g, pl.ident).includes(plainTrait(t))
 }
@@ -4489,10 +4496,49 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return false
 		}
 		case 'resource': {
-			const from = s.on ? table(g, area).find((x) => x.ctrl === p && isWhat(g, x.uid, s.on!)) : undefined
+			const from = s.on === 'energy form' ? energyForms(g, p).find((x) => !x.facedown) : s.on ? table(g, area).find((x) => x.ctrl === p && isWhat(g, x.uid, s.on!)) : undefined
 			const r = s.r.repeat(s.n === undefined ? 1 : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)) + (from ? printedRes(g, from.uid) : '')
 			g.players[p].pool += r
 			log(g, `${srcName}: +${r.length} resource.`, p)
+			return next()
+		}
+		case 'phaseRetaliate': {
+			const x = I(g, g.players[p].ident)
+			x.bonus = { ...(x.bonus ?? {}), retaliate: (x.bonus?.retaliate ?? 0) + s.n }
+			log(g, `${heroName(g, p)} has retaliate ${s.n} until the end of the phase.`, p)
+			return next()
+		}
+		case 'energy': {
+			const mine = energyForms(g, p)
+			// so that Photon Speed knows whether the form was already Photon
+			const by = g.insts[src]
+			if (by && s.to) by.shifted = undefined
+			ctx.did = false
+			if (s.off) {
+				for (const x of mine) x.facedown = true
+				return next()
+			}
+			const can = mine.filter((x) => x.facedown && (!s.to || card(x.code).n.toLowerCase() === s.to))
+			if (!can.length) return next()
+			const no = banned(g, 'mass', g.players[p].ident)
+			if (no) {
+				log(g, `${g.players[p].name} can't change energy forms (${face(no).n}).`, p)
+				return next()
+			}
+			const pick = can.length === 1 ? can[0].uid : j.pick
+			if (pick === undefined || !can.some((x) => x.uid === pick)) {
+				ask(g, { who: p, kind: 'target', options: can.map((x) => x.uid), text: `${srcName}: choose your energy form.`, card: src })
+				return false
+			}
+			j.pick = undefined
+			for (const x of mine) x.facedown = true
+			const form = I(g, pick)
+			form.facedown = false
+			form.used = undefined
+			if (by && s.to) by.shifted = true
+			ctx.did = true
+			log(g, `${heroName(g, p)} changes to ${card(form.code).n} energy form.`, p)
+			emit(g, { on: 'flipped', area, player: p, card: pick })
 			return next()
 		}
 		case 'discardRandom': {
@@ -7567,6 +7613,8 @@ function turnMass(g: Game, p: number, to?: string, by?: number): boolean {
 	emit(g, { on: 'changing', ...ev })
 	return true
 }
+/** Spectrum's three energy form upgrades; only the faceup one does anything. */
+const energyForms = (g: Game, p: number): Inst[] => Object.values(g.insts).filter((x) => x.zone === 'play' && x.ctrl === p && /^energy form\./i.test(card(x.code).x ?? ''))
 const RES_NAME: Record<string, string> = { e: 'energy', m: 'mental', p: 'physical', w: 'wild' }
 /** "Play only if …", "Max 1 per …" and the like (null: nothing against it). */
 export function rulesProblem(g: Game, p: number, uid: number): string | null {

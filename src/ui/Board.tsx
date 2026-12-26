@@ -1065,16 +1065,18 @@ function Tile({ g, x, size, glow, selected, marked, label, ...rest }: { g: Game;
 	const thrMax = x.zone === 'main' ? threshold(g, x.area) : undefined
 	const land = isLandscape(x.code) && x.zone !== 'play'
 	const pr = parse(c)
+	// Spectrum's facedown energy forms show their card, greyed out
+	const energy = /^energy form\./i.test(c.x ?? '')
 	return (
 		<div
 			data-uid={x.uid}
-			className={`tile size-${size} ${land ? 'land' : ''} ${x.ex ? 'exhausted' : ''} ${glow ? 'glow' : ''} ${selected ? 'selected' : ''} ${marked ? 'marked' : ''} zone-${x.zone}`}
+			className={`tile size-${size} ${land ? 'land' : ''} ${x.ex ? 'exhausted' : ''} ${glow ? 'glow' : ''} ${selected ? 'selected' : ''} ${marked ? 'marked' : ''} ${x.facedown && energy ? 'form-off' : ''} zone-${x.zone}`}
 			title={cardTitle(x.code)}
 			style={{ ['--tilt' as string]: `${((x.uid * 37) % 7) - 3}deg` }}
 			{...rest}
 		>
-			{x.facedown ? <div className="drone-back">DRONE</div> : <CardImg code={x.code} />}
-			{label && <span className="tile-name">{x.facedown ? 'Drone' : c.n}</span>}
+			{x.facedown && !energy ? <div className="drone-back">DRONE</div> : <CardImg code={x.code} />}
+			{label && <span className="tile-name">{!x.facedown ? c.n : energy ? `${c.n} (off)` : 'Drone'}</span>}
 			<div className="badges">
 				{hp !== undefined && !isScheme && (
 					<span className="badge hp" title="Hit points left">

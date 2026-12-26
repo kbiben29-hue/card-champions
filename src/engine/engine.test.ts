@@ -6289,3 +6289,69 @@ test('Magik: Limbo goes under Ruler of Limbo and comes back; Belasco and Battle 
 	const b = settle(cause(a, parse(card('45058')).abilities[0].steps, a.areas[0].villain))
 	assert.ok(b.insts[b.players[0].ident].dmg > before, `${b.insts[imp].code} attacks`)
 })
+
+test('Spectrum: energy forms start facedown, are chosen on changing to hero, and their cards work', () => {
+	let g = ready(game('rhino', ['spectrum']))
+	const me = () => g.players[0]
+	const of = (n: string) => Object.values(g.insts).find((x) => x.zone === 'play' && x.ctrl === 0 && card(x.code).n === n)!
+	const up = () => ['Gamma', 'Photon', 'Pulsar'].filter((n) => !of(n).facedown)
+	assert.deepEqual(up(), [])
+	g = apply(g, { t: 'flip', player: 0 })
+	for (let n = 0; n < 8 && !(g.queue[0]?.kind === 'target' && g.queue[0].text.includes('energy form')); n++) g = apply(g, autoIntent(g)!)
+	const q = g.queue[0]
+	assert.equal(q.kind, 'target')
+	assert.equal(q.kind === 'target' && q.options.length, 3)
+	g = apply(g, { t: 'answer', player: 0, value: of('Gamma').uid })
+	assert.deepEqual(up(), ['Gamma'])
+	// Gamma's response
+	const hurt = () => g.insts[g.areas[0].villain].dmg
+	assert.equal(hurt(), 1)
+	assert.equal(stat(g, me().ident, 'atk'), 3)
+	const run = (code: string) => resolveSteps(g, parse(card(code)).abilities[0].steps, { area: 0, player: 0, src: me().ident })
+	g.queue = []
+	g.jobs = []
+	g = run('21010')
+	assert.equal(g.queue[0]?.kind, 'target')
+	g = apply(g, { t: 'answer', player: 0, value: of('Photon').uid })
+	assert.deepEqual(up(), ['Photon'])
+	// Gamma Blast: 7 damage from another form, and it turns Gamma on
+	g.queue = []
+	g.jobs = []
+	const before = hurt()
+	g = run('21007')
+	for (let n = 0; n < 4 && g.queue.length; n++) g = apply(g, autoIntent(g)!)
+	assert.deepEqual(up(), ['Gamma'])
+	assert.ok(hurt() >= before + 7)
+	// Pulsar Shield while already Pulsar gives retaliate 1
+	for (const x of ['Gamma', 'Photon', 'Pulsar']) of(x).facedown = x !== 'Pulsar'
+	g.queue = []
+	g.jobs = []
+	g = run('21009')
+	assert.equal(kw(g, me().ident, 'retaliate'), 1)
+	for (const code of ['21002', '21003', '21004']) assert.equal(parse(card(code)).abilities.length, 1, code)
+	for (const code of ['21001a', '21001b', '21005', '21006', '21007', '21008', '21009', '21010', '21029']) assert.ok(!JSON.stringify(parse(card(code)).abilities.map((a) => a.steps)).includes('"manual"'), code)
+})
+
+test('Spectrum: Photon Speed gets past a crisis icon only when already in Photon form, and Loss of Control stops changes', () => {
+	const g = ready(game('rhino', ['spectrum']))
+	g.players[0].form = 'hero'
+	g.insts[g.players[0].ident].code = '21001a'
+	const photon = Object.values(g.insts).find((x) => x.zone === 'play' && x.code === '21003')!
+	const crisis = g.areas[0].encDeck.pop()!
+	Object.assign(g.insts[crisis], { code: '21028', zone: 'side', thr: 9 })
+	const main = g.insts[g.areas[0].main]
+	main.thr = 6
+	g.insts[g.players[0].hand[0]].code = '21008'
+	const play = (from: typeof g) => {
+		let h = resolveSteps(from, parse(card('21008')).abilities[0].steps, { area: 0, player: 0, src: from.players[0].hand[0], how: 'thwart' })
+		for (let n = 0; n < 3 && h.queue[0]?.kind === 'target'; n++) h = apply(h, { t: 'answer', player: 0, value: h.queue[0].options[0] })
+		return h
+	}
+	assert.equal(play(g).insts[main.uid].thr, 6)
+	photon.facedown = false
+	assert.ok(play(g).insts[main.uid].thr < 6)
+	const lost = g.players[0].deck[0]
+	Object.assign(g.insts[lost], { code: '21026', zone: 'play', ctrl: 0, area: 0 })
+	const h = resolveSteps(g, [{ k: 'energy', to: 'gamma' }], { area: 0, player: 0, src: g.players[0].ident })
+	assert.equal(h.insts[photon.uid].facedown, false)
+})

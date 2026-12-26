@@ -32,7 +32,7 @@ New details about one scenario, set or feature go in docs/, with at most one ind
 | `docs/engine-events.md` | triggers: moments, your attacks and thwarts, enemy activations, damage / status / threat, cards, defeats |
 | `docs/engine-rules.md` | costs, printed-oddly abilities, always-true text, gained keywords, "cannot", "treat as", card limits |
 | `docs/heroes-1.md` | hero shared bits; special decks, Scarlet Witch, Guardians, X-Men, Ant-Man, Wasp, Daredevil, Phoenix, Vision, Shadowcat, Hercules |
-| `docs/heroes-2.md` | X-23, Falcon, Ms. Marvel, She-Hulk, Nick Fury, Gambit to Nightcrawler, Ghost-Spider, Quicksilver, Nebula, War Machine, Valkyrie, Iceman, Colossus, Luke Cage, Jessica Jones, Silk, Ironheart, Domino, Magik |
+| `docs/heroes-2.md` | X-23, Falcon, Ms. Marvel, She-Hulk, Nick Fury, Gambit to Nightcrawler, Ghost-Spider, Quicksilver, Nebula, War Machine, Valkyrie, Iceman, Colossus, Luke Cage, Jessica Jones, Silk, Ironheart, Domino, Magik, Spectrum |
 | `docs/ui.md` | starter decks, autoplay, new-game wizard, precons, rules panel, look, layouts, `App.tsx`, saves, pull to refresh, online play |
 | `docs/roadmap.md` | picking work beyond CARD-TODO.md, or unread card text (`npm run sim -- 120 --why`) |
 

@@ -34,3 +34,7 @@ Spider-Bride bites when a player card discards it (`silkDrop()`). Silk Sense is 
 **Ironheart**: step `version` swaps the identity to Version 2 / 3 (`Player.hero` and `alter`; counters, damage and statuses stay). `chooseDiff` = X different options one after another. `scan` / `Player.scan` = Sector Scan: `encTopShown()` for the rest of the round.
   **Domino**: `countedRes()` doubles her printed [wild] icons on cards discarded from her deck; `perRes` = steps per resource in `ctx.milled` (Luck Be a Lady); `tuckThat` = the discarded card goes facedown here (The Painted Lady).
   **Magik**: `deckTop` rules = top card faceup and played once per phase (`topShown()`, mark 99 on the identity); `playSelf` = Colossus; `tuckMilled` / `stashNamed` for Ruler of Limbo.
+
+## Spectrum
+
+Gamma / Photon / Pulsar are in play from setup (`bringIn` with `down`); `facedown` = switched off (Board shows the card greyed, `form-off`). Step `energy` (`to`, `off`) changes form and emits `flipped` for that card, which is what their "After you change to this form" answers; it is not a change of form for other cards. Loss of Control uses the `mass` ban. The cards that care whether you were "already in" a form branch with `ifTrait` "x energy form"; `Inst.shifted` keeps Photon Speed from ignoring crisis after a fresh change.

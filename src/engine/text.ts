@@ -82,6 +82,10 @@ export type Step =
 	| { k: 'nameRes'; r: string }
 	/** turn your mass form upgrade over (to: only to this side) */
 	| { k: 'mass'; to?: string }
+	/** Spectrum: turn another energy form upgrade faceup (to: that one), or all of them facedown */
+	| { k: 'energy'; to?: string; off?: true }
+	/** retaliate for your hero until the end of the phase (Pulsar Shield) */
+	| { k: 'phaseRetaliate'; n: number }
 	/** discard an attachment whose printed text has one of these abilities ("hero action") from that enemy, or from anything */
 	| { k: 'pry'; on: 'that' | 'any'; has: string[]; may?: true }
 	| { k: 'choose'; options: { label: string; steps: Step[] }[] }
@@ -335,7 +339,7 @@ export type Step =
 	| { k: 'attackMe' }
 	| { k: 'powerEnd'; if?: 'cleared' | 'hurt' | 'killed'; steps: Step[] }
 	/** a named card of yours starts in play (identity setup) */
-	| { k: 'bringIn'; name: string; /** with this many counters */ ctr?: number; /** this many copies */ n?: number }
+	| { k: 'bringIn'; name: string; /** facedown */ down?: true; /** with this many counters */ ctr?: number; /** this many copies */ n?: number }
 	/** play the event just chosen from your hand for free */
 	| { k: 'playThat'; gains?: 'piercing'[] }
 	/** take this much damage to resolve this attack again */
@@ -833,6 +837,10 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const st = sentence(m[1], names, villainNames)
 		if (st) return [...st, { k: 'surge' }]
 	}
+	// Spectrum: energy forms
+	if (/^change energy forms$/i.test(s)) return [{ k: 'energy' }]
+	if (/^change energy forms and draw 1 card$/i.test(s)) return [{ k: 'energy' }, { k: 'draw', n: 1 }]
+	if (/^generate the printed resource on your faceup energy form upgrade$/i.test(s)) return [{ k: 'resource', r: '', on: 'energy form' }]
 	// Vision, Shadowcat: the mass form upgrade
 	if (/^(?:change mass form by flipping|flip) your mass form upgrade(?: over)?$/i.test(s)) return [{ k: 'mass' }]
 	if ((m = s.match(/^(?:change|flip your mass form upgrade) to (dense|intangible|solid|phased|assault|stealth)(?: (?:mass|suit) form)?$/i))) return [{ k: 'mass', to: m[1].toLowerCase() }]
@@ -2489,6 +2497,7 @@ function readMoment(c: CardData, ab: Ability): Moment | null {
 	if (/^((when|after) your turn ends|at the end of your turn)$/.test(t)) return { on: 'turnEnds', who: 'you' }
 	// changing form
 	const ident = c.t === 'hero' || c.t === 'alter_ego'
+	if (/^energy form\./i.test(c.x ?? '') && /^after you change to this form$/.test(t)) return { on: 'flipped', who: 'self' }
 	if (ident && /^after you change to this form$/.test(t)) return { on: 'changed', who: 'you', to: c.t === 'hero' ? 'hero' : 'alter' }
 	if ((m = t.match(/^(when|after) you (?:change|flip)(?: to)? (form|hero form|alter-ego form)$/)))
 		return { on: m[1] === 'when' ? 'changing' : 'changed', who: 'you', ...(m[2] === 'form' ? {} : { to: m[2] === 'hero form' ? ('hero' as const) : ('alter' as const) }) }
@@ -2839,6 +2848,21 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	/** whole effects of single cards, as steps (the printed words stay in Ability.text) */
 	const known1 = (b: string) =>
 		b
+			// Spectrum: energy forms
+			.replace(/choose a facedown energy form upgrade → flip that card faceup to change to that energy form\./, () => `${D({ k: 'energy' })}.`)
+			.replace(/turn all your energy form upgrades facedown\./, () => `${D({ k: 'energy', off: true })}.`)
+			.replace(/Change to Gamma energy form and deal 7 damage to an enemy\. If you were already in Gamma energy form, this attack gains overkill\./, () => {
+				const go: Step[] = [{ k: 'energy', to: 'gamma' }, ...effect('Deal 7 damage to an enemy.', names, villainNames)]
+				return `${D({ k: 'ifTrait', trait: 'gamma energy form', yes: [{ k: 'attackGains', kw: 'overkill' }, ...go], no: go })}.`
+			})
+			.replace(/Change to Photon energy form and remove 4 threat from a scheme\. If you were already in Photon energy form, ignore crisis icon for this thwart\./, () => {
+				const go: Step[] = [{ k: 'energy', to: 'photon' }, ...effect('Remove 4 threat from a scheme.', names, villainNames)]
+				return `${D({ k: 'ifTrait', trait: 'photon energy form', yes: go, no: go })}.`
+			})
+			.replace(/change to Pulsar energy form and ready Spectrum\. If you were already in Pulsar energy form, she gains retaliate 1 until the end of the phase\./i, () => {
+				const go: Step[] = [{ k: 'energy', to: 'pulsar' }, ...effect('Ready your hero.', names, villainNames)]
+				return `${D({ k: 'ifTrait', trait: 'pulsar energy form', yes: [{ k: 'phaseRetaliate', n: 1 }, ...go], no: go })}.`
+			})
 			// Hercules: gifts and labors
 			.replace(/[Pp]ut the top card of the \[*gift\]* deck into play\./, () => `${D({ k: 'hercules', do: 'gift' })}.`)
 			.replace(/If there is no \[*labor\]* card in play, reveal the top card of the \[*labor\]* deck\./, () => `${D({ k: 'hercules', do: 'labor' })}.`)
@@ -3054,7 +3078,9 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		.replace(/(has boost icons equal to:)((?:\n- \d+\+?, .+)+)/i, (_w, q: string, l: string) => `${q} ${l.trim().split('\n').map((x) => x.replace(/^- |\.$/g, '')).join('; ')}.`)
 		// choices printed as plain lines
 		.replace(/(choose one)(?: of the following)?:\n(?!\s*[-–\[])([^•]+)$/i, (_w, q: string, l: string) => `${q}:\n${l.split('\n').filter((x) => x.trim()).map((x) => `• ${x.trim()}`).join('\n')}`)
-		.replace(/<b>(Forced (?:Interrupt|Response))<\/b> (?=When|After)/g, '<b>$1</b>: ')
+		.replace(/<b>(Forced (?:Interrupt|Response))<\/b> ?(?=When|After)/g, '<b>$1</b>: ')
+		// Radioactive Man: "Boost" printed twice
+		.replace(/(<b>Boost<\/b>: )\1/g, '$1')
 		.replace(/^Restricted\.? (?:<i>)?\(Max 2[^)]*\)\.?(?:<\/i>)?/gm, 'Restricted.')
 		.replace(/When Reveled/g, 'When Revealed')
 		// Dark Phoenix: always true, but it happens when she schemes
@@ -3209,6 +3235,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			if (timing === 'setup' && ident)
 				// Phoenix Force: "…, RESTRAINED side faceup. Place 4 power counters on it."
 				body = body.replace(/^put your (.+?) upgrade into play, \S+ side faceup\. place (\d+) [\w ]*?counters on it\.?$/i, (_w, x: string, n: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase(), ctr: Number(n) })}⟫`)
+			if (timing === 'setup' && ident) body = body.replace(/^put all 3 energy form upgrades into play, facedown\.?$/i, () => ['gamma', 'photon', 'pulsar'].map((name) => `⟪do ${JSON.stringify({ k: 'bringIn', name, down: true })}⟫`).join('. '))
 			// "Put your mass form upgrade into play, Intangible side faceup."
 			if (timing === 'setup' && ident) body = body.replace(/^put your (?:mass|suit) form upgrade into play, (\w+) side faceup\.?$/i, (_w, x: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: x.toLowerCase() })}⟫`)
 			if (timing === 'setup' && ident) body = body.replace(/^put your (\d+) psi-energy upgrades into play, psi-knife side faceup\.?$/i, (_w, n: string) => `⟪do ${JSON.stringify({ k: 'bringIn', name: 'psi-knife', n: Number(n) })}⟫`)

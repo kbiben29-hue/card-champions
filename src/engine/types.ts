@@ -64,7 +64,9 @@ export interface Inst {
 	/** … by an effect that lasts until the end of the round (Blizzard) or the phase */
 	hush?: true | 'phase'
 	/** temporary stat bonuses until the end of the phase */
-	bonus?: { /** ATK only while it attacks this player */ vs?: { p: number; n: number }[]; atk?: number; thw?: number; def?: number; sch?: number; shield?: number; /** these characters get +n ATK for basic attacks against it */ prey?: { by: string[]; n: number }[] }
+	/** an event that has just changed energy form (Photon Speed) */
+	shifted?: true
+	bonus?: { /** until the end of the phase (Pulsar Shield) */ retaliate?: number; /** ATK only while it attacks this player */ vs?: { p: number; n: number }[]; atk?: number; thw?: number; def?: number; sch?: number; shield?: number; /** these characters get +n ATK for basic attacks against it */ prey?: { by: string[]; n: number }[] }
 	/** stat bonuses until the end of the round */
 	roundBonus?: Partial<Record<'atk' | 'thw' | 'def' | 'sch', number>>
 	/** keywords until the end of the round, while the named card is in play */
