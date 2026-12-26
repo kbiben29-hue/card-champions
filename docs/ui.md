@@ -50,4 +50,6 @@ Moved from CLAUDE.md.
 - `src/ui/pullRefresh.ts` — pull down from the top of the screen to reload (iPhone/iPad; the browser's own is
   off via `overscroll-behavior: none`). Never starts on cards (`touch-action: none`), inputs, during a drag, or
   inside a scrolled-down list. Autosave brings the table back.
+- `src/ui/swipeClose.ts` — swipe right on a big window (card viewer, piles, rules, log, collection, "Your move") to
+  close it; it presses the window's own close button. New window → add a line to `WINDOWS` there.
 - `src/net/` — PeerJS online play copied from Argaia (`champions-<code>` peer ids; `?net=local` for tabs).

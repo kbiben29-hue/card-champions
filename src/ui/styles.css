@@ -5798,3 +5798,14 @@ div.textcard.f-bas {
 
 /* Spectrum: an energy form that is facedown */
 .tile.form-off img { filter: grayscale(1) brightness(0.45); }
+
+/* swipe right to close (swipeClose.ts): the browser only scrolls these up and down */
+.tray.prompt,
+.pile-view,
+.manual-pop-wrap,
+.modal.sheet,
+.viewer,
+.reference,
+.log.floating {
+	touch-action: pan-y;
+}
