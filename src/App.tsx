@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { apply, newGame, type Game, type Intent, type PlayerSetup, type Setup } from './engine/engine'
+import { AskGemini } from './ui/AskGemini'
 import { Board } from './ui/Board'
 import { Home, JoinScreen, NewGame, type SetupResult } from './ui/Screens'
 import { hostGame, joinGame, newGameCode, type Conn, type Host } from './net/transport'
@@ -82,6 +83,8 @@ function TheApp() {
 	const wrapRef = useRef<HTMLDivElement>(null)
 	const fit = useFit(wrapRef, !!session)
 	const g = session?.history[session.history.length - 1] ?? null
+	// the Ask window: which team has it open (null = closed), so it closes when the device changes hands in 1 v 1
+	const [askArea, setAskArea] = useState<number | null>(null)
 
 	// keep the last game when you go back to the menu or close the page, so Continue can pick it up
 	useEffect(() => {
@@ -97,7 +100,10 @@ function TheApp() {
 		const prev = lastActor.current
 		lastActor.current = a
 		setViewer(a)
-		if (g.mode === 'pvp' && prev !== null && g.players[prev]?.area !== g.players[a]?.area) setCover(a)
+		if (g.mode === 'pvp' && prev !== null && g.players[prev]?.area !== g.players[a]?.area) {
+			setCover(a)
+			setAskArea(null)
+		}
 	}, [g, session?.online])
 
 	const dispatch = useCallback(
@@ -292,16 +298,21 @@ function TheApp() {
 
 	const seat = session.online?.seat
 	const canControl = (p: number) => (seat === undefined ? true : p === seat)
+	const me = seat ?? viewer
+	const area = g.players[me].area
+	const ask = g.areas.map((a) => <AskGemini key={a.id} show={askArea === a.id && area === a.id && cover === null} close={() => setAskArea(null)} g={g} me={me} canControl={canControl} />)
 	const consoleLayout = g.mode === 'pvp' && !fit.phone && !fit.portrait
 	const board = (
 		<Board
 			g={g}
-			viewer={seat ?? viewer}
+			viewer={me}
 			setViewer={(p) => (seat === undefined ? setViewer(p) : undefined)}
 			layout={consoleLayout ? 'console' : 'table'}
 			dispatch={dispatch}
 			canControl={canControl}
+			onAsk={() => setAskArea(area)}
 			onMenu={() => {
+				setAskArea(null)
 				if (session.online) closeNet()
 				setSession(null)
 				setScreen({ k: 'home' })
@@ -325,6 +336,7 @@ function TheApp() {
 			<div className="tt-wrap" ref={wrapRef}>
 				{board}
 				{handoff}
+				{ask}
 			</div>
 		)
 	return (
@@ -333,6 +345,7 @@ function TheApp() {
 				{board}
 				{handoff}
 			</div>
+			{ask}
 		</div>
 	)
 }

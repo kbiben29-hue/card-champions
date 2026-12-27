@@ -6,6 +6,7 @@
 
 /** window → its close button ('' = tapping the window itself closes it). A nested window closes first. */
 const WINDOWS: [win: string, close: string][] = [
+	['.ask-win', '.ask-close'],
 	['.pv-big', ''], // one card, big, over the pile
 	['.pile-view', '.pv-close'],
 	['.manual-pop-wrap', '.mp-acts button:not(.primary)'], // "Use the table", never "Done"

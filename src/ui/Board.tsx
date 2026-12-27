@@ -67,6 +67,7 @@ export function Board({
 	dispatch,
 	onMenu,
 	onUndo,
+	onAsk,
 	canControl,
 	netBadge,
 	pocket = false,
@@ -80,6 +81,8 @@ export function Board({
 	dispatch: Dispatch
 	onMenu: () => void
 	onUndo?: () => void
+	/** Opens the Ask window (questions to Gemini, AskGemini.tsx). */
+	onAsk: () => void
 	canControl: (p: number) => boolean
 	netBadge?: React.ReactNode
 	pocket?: boolean
@@ -683,6 +686,11 @@ export function Board({
 					↶<span className="wide-only"> Undo</span>
 				</button>
 			)}
+			{layout === 'console' && (
+				<button className="ask-btn" onClick={onAsk}>
+					Ask
+				</button>
+			)}
 			<span className="phase">
 				Round {g.round} · {g.phase === 'player' ? `${g.players[g.active].name}'s turn` : g.phase === 'villain' ? 'Villain phase' : g.phase === 'over' ? 'Game over' : 'Setting up'}
 			</span>
@@ -731,7 +739,7 @@ export function Board({
 		</div>
 	)
 
-	const prompt = myPrompt && !hidePrompt && <PromptBox g={g} p={myPrompt} me={me} marked={marked} send={send} onHide={() => setHidePrompt(true)} onPile={setOpenPile} />
+	const prompt = myPrompt && !hidePrompt && <PromptBox g={g} p={myPrompt} me={me} marked={marked} send={send} onHide={() => setHidePrompt(true)} onPile={setOpenPile} onAsk={onAsk} />
 	const waiting = head && !myPrompt && <div className="tray waiting">Waiting for {g.players[head.who]?.name}…</div>
 	const aimBox = aim && (
 		<div className="tray aim">
@@ -947,6 +955,9 @@ export function Board({
 	const handbar = (
 		<section className="handbar">
 			<div className="dock">
+				<button className="ask-btn" onClick={onAsk} title="Ask about the game">
+					Ask
+				</button>
 				{myTurn && !aim && !ending && (
 					<span className="acts">
 						{idAct.map((a, k) => (
@@ -1217,7 +1228,7 @@ function LogPanel({ g, floating, onClose }: { g: Game; floating?: boolean; onClo
 	)
 }
 
-function PromptBox({ g, p, me, marked, send, onHide, onPile }: { onPile: (k: PileName) => void; g: Game; p: Prompt; me: number; marked: number[]; send: Dispatch; onHide: () => void }) {
+function PromptBox({ g, p, me, marked, send, onHide, onPile, onAsk }: { onAsk: () => void; onPile: (k: PileName) => void; g: Game; p: Prompt; me: number; marked: number[]; send: Dispatch; onHide: () => void }) {
 	const nm = (u: number) => (g.insts[u] ? nameOf(g, u) : '?')
 	const body = (() => {
 		switch (p.kind) {
@@ -1319,7 +1330,7 @@ function PromptBox({ g, p, me, marked, send, onHide, onPile }: { onPile: (k: Pil
 		}
 	})()
 	const rule = ruleForPrompt(p.kind, p.text)
-	if (p.kind === 'manual') return <ManualPop g={g} p={p} me={me} send={send} onHide={onHide} onPile={onPile} />
+	if (p.kind === 'manual') return <ManualPop g={g} p={p} me={me} send={send} onHide={onHide} onPile={onPile} onAsk={onAsk} />
 	return (
 		<div className={`tray prompt k-${p.kind}`}>
 			<div className="tray-head">
@@ -1336,7 +1347,7 @@ function PromptBox({ g, p, me, marked, send, onHide, onPile }: { onPile: (k: Pil
 }
 
 /** "Your move!": the game can't do this card text by itself yet, so the player does it with the table tools. */
-function ManualPop({ g, p, me, send, onHide, onPile }: { onPile: (k: PileName) => void; g: Game; p: Extract<Prompt, { kind: 'manual' }>; me: number; send: Dispatch; onHide: () => void }) {
+function ManualPop({ g, p, me, send, onHide, onPile, onAsk }: { onAsk: () => void; onPile: (k: PileName) => void; g: Game; p: Extract<Prompt, { kind: 'manual' }>; me: number; send: Dispatch; onHide: () => void }) {
 	const c = p.card !== undefined && g.insts[p.card] ? g.insts[p.card] : undefined
 	const name = c ? nameOf(g, c.uid) : (p.text ?? '').split(':')[0]
 	// the card talks about a deck or discard pile: put those piles right here
@@ -1379,6 +1390,9 @@ function ManualPop({ g, p, me, send, onHide, onPile }: { onPile: (k: PileName) =
 						Done
 					</button>
 					<button onClick={onHide}>Use the table</button>
+					<button className="ask-btn" onClick={onAsk}>
+						Ask
+					</button>
 				</div>
 			</div>
 		</div>,

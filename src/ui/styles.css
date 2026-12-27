@@ -5809,3 +5809,156 @@ div.textcard.f-bas {
 .log.floating {
 	touch-action: pan-y;
 }
+
+/* the Ask window (AskGemini.tsx): on the left, for a left thumb, over everything but the page effects */
+.ask-btn {
+	background: var(--gold);
+	color: #000;
+}
+.dock .ask-btn {
+	border-radius: 999px;
+	min-height: 40px;
+	padding: 0.3em 1.1em;
+	font-size: 1.1rem;
+}
+/* upright phones: beside End turn, so it takes no row of its own */
+@media (orientation: portrait) and (max-width: 600px) {
+	.dock:has(.acts > .end:last-child) {
+		position: relative;
+	}
+	.dock:has(.acts > .end:last-child) > .ask-btn {
+		position: absolute;
+		left: 4px;
+		bottom: 8px;
+	}
+}
+.ask-back {
+	position: fixed;
+	inset: 0;
+	z-index: 960;
+	background: rgba(0, 0, 0, 0.45);
+}
+.ask-win {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	width: min(calc(460px + env(safe-area-inset-left)), 100vw);
+	height: 100%;
+	padding: calc(10px + env(safe-area-inset-top)) 16px calc(10px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+	overflow: hidden;
+	background: #1a2440;
+	color: #eef1f7;
+	border-right: 3px solid #000;
+	box-shadow: 4px 0 0 var(--gold);
+	touch-action: pan-y;
+}
+@media (orientation: portrait) and (max-width: 600px) {
+	.ask-win {
+		padding-right: max(16px, env(safe-area-inset-right));
+		border-right: 0;
+		box-shadow: none;
+	}
+}
+/* the phone's keyboard is up: it covers the home bar */
+.ask-win.typing {
+	padding-bottom: 8px;
+}
+.ask-head {
+	flex: none;
+	display: flex;
+	gap: 8px;
+}
+.ask-head button,
+.ask-starters button,
+.ask-key button,
+.ask-form button {
+	min-height: 44px;
+	padding: 0.2em 0.9em;
+	font-size: 1.05rem;
+}
+.ask-talk,
+.ask-key {
+	flex: 1 1 0;
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+.ask-talk p,
+.ask-key p {
+	margin: 4px 0 10px;
+}
+.ask-key h3 {
+	margin: 0 0 6px;
+	font-size: 1.6rem;
+	font-weight: 400;
+	letter-spacing: 0.04em;
+	color: var(--gold);
+}
+.ask-key a {
+	color: var(--gold);
+}
+.ask-win .sub {
+	color: #b9c2d8;
+	font-size: 0.92rem;
+}
+.ask-starters {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 0 4px 6px 0;
+}
+.ask-starters button {
+	text-align: left;
+}
+.ask-talk .ask-q {
+	width: fit-content;
+	padding: 6px 12px;
+	border: 2px solid #000;
+	border-radius: 6px;
+	background: #fff6d5;
+	color: #111;
+	font-weight: 700;
+	overflow-wrap: anywhere;
+}
+.ask-talk .ask-a {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-size: 1.05rem;
+	line-height: 1.45;
+}
+.ask-win .ask-why {
+	color: #ffb3a8;
+	font-weight: 700;
+}
+.ask-form {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+/* 16px or more, or iOS zooms in when you type */
+.ask-form textarea,
+.ask-key input {
+	flex: 1;
+	min-width: 0;
+	min-height: 48px;
+	padding: 11px 12px;
+	border: 2px solid #000;
+	border-radius: 6px;
+	background: #fff;
+	color: #111;
+	font: inherit;
+	font-size: 16px;
+	resize: none;
+}
+.ask-key input {
+	display: block;
+	width: 100%;
+	margin: 10px 0;
+}
+.ask-keys {
+	display: flex;
+	gap: 10px;
+	margin-bottom: 10px;
+}
