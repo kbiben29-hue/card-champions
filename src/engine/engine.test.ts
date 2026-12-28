@@ -6606,3 +6606,45 @@ test('Wonder Man: Energy Siphon, Mr. Hollywood, Grim Reaper', () => {
 	b.players[0].hand = []
 	assert.ok(!attackTargets(b, 0).includes(reaper.uid))
 })
+
+test('Echo: events tuck under her, Photographic Reflexes plays them, and Kingpin is found', () => {
+	const g = settle(apply(ready(game('rhino', ['echo'])), { t: 'flip', player: 0 }))
+	const me = g.players[0].ident
+	const under = (x: Game) => Object.values(x.insts).filter((i) => i.zone === 'removed' && i.host === me)
+	const does = (x: Game, code: string, k = 0, src = put(x, code, 'play')) => resolveSteps(x, parse(card(code)).abilities[k].steps, { area: 0, player: 0, src })
+	const bin = (x: Game, code: string) => {
+		const u = put(x, code, 'play')
+		x.insts[u].zone = 'discard'
+		x.players[0].discard.push(u)
+		return u
+	}
+	// Watch and Learn: at most 3 stay
+	let x = g
+	for (let n = 0; n < 4; n++) {
+		const u = bin(x, '60041')
+		x = resolveSteps(x, [{ k: 'echo', do: 'tuck' }], { area: 0, player: 0, src: me, that: u })
+	}
+	if (x.queue.length) x = settle(apply(x, { t: 'answer', player: 0, value: (x.queue[0] as { options: number[] }).options[0] }))
+	assert.equal(under(x).length, 3)
+	// Study the Tape, then tuck a real event and play it with a Photographic Reflexes
+	const y = structuredClone(g)
+	const ev = bin(y, '60041')
+	const t = resolveSteps(y, [{ k: 'echo', do: 'tuck' }], { area: 0, player: 0, src: me, that: ev })
+	assert.deepEqual([under(t).length, asIfInHand(t, 0).length], [1, t.players[0].hand.some((u) => card(t.insts[u].code).n === 'Photographic Reflexes') ? 1 : 0])
+	const mirror = put(t, '60040a', 'hand')
+	assert.ok(asIfInHand(t, 0).includes(ev))
+	assert.match(playProblem(t, 0, mirror)!, /tucked under Echo/)
+	const played = settle(apply(t, { t: 'play', player: 0, uid: ev, pay: [] }))
+	assert.deepEqual([played.insts[ev].zone, under(played).length], ['discard', 0])
+	assert.ok(JSON.stringify(played.log).includes('discards Photographic Reflexes'))
+	// Muscle Memory and The Rez
+	const took = does(structuredClone(t), '60047')
+	assert.equal(took.insts[ev].zone === 'hand' || took.queue.length > 0, true)
+	const hurt = structuredClone(t)
+	hurt.insts[me].dmg = 5
+	assert.equal(does(hurt, '60042').insts[me].dmg, 5 - (card('60041').cost ?? 0))
+	// Raised by the Kingpin / Master Manipulator
+	const k = does(structuredClone(g), '60062', 0, put(g, '60062', 'side'))
+	assert.ok(Object.values(k.insts).some((i) => i.code === '60061' && i.zone === 'engaged' && i.ctrl === 0))
+	for (const c of ['60037a', '60040a', '60041', '60042', '60047', '60060', '60062']) assert.ok(!JSON.stringify(parse(card(c)).abilities).includes('"manual"'), c)
+})

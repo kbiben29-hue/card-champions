@@ -671,6 +671,8 @@ export function readConstant(sentence: string, c: CardData, known: (name: string
 	// "Living Legend — Reduce …"
 	s = s.replace(/^[A-Z][\w' !-]{1,30} [—-] (?=[A-Z])/, '')
 	const out: Constant = { mods: [], rules: [], rest: [] }
+	// Photographic Reflexes: asIfInHand(), costOf() and spend() in engine.ts
+	if (/you can discard this card from your hand to play an event tucked under Echo|^Reduce the cost to play that event by 2\.?$|^You cannot trigger Echo's "Watch and Learn" ability for that event\.?$/i.test(s)) return { ...out, rules: [{ k: 'fine' }] }
 	// printed "X" (-1 in the data) in the stat box: "X is equal to Titania's remaining hit points."
 	const px = (c.t === 'minion' || c.t === 'ally') && s.match(/^X is equal to (?:the number of )?(.+)$/)
 	const count = px && readCount(px[1])

@@ -47,3 +47,7 @@ Gamma / Photon / Pulsar are in play from setup (`bringIn` with `down`); `facedow
 
 **Wonder Man**: events tucked under Ionic Physiology are zone `removed` with `host` = that upgrade (`ionicUnder()`; `shownUnder()` draws them on
 his table). `ionic` step = tuck from discard (max 3) / take back / spend as a cost / clear; ATK bonus is in `stat()`.
+
+**Echo**: `echo` step (`echo()` in engine.ts). Events under her are zone `removed` with `host` = her identity (`echoUnder()`; another player's is
+`lend()`ed so it goes back to their discard pile). With a Photographic Reflexes in hand (hero form) they are in `asIfInHand()`, cost 2 less, and
+`spend()` discards the Reflexes and sets `Inst.noLearn` so Watch and Learn skips it. "Place that threat here" reads `Ev.dealt` of the thwart.

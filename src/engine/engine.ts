@@ -1152,8 +1152,90 @@ export const ionicUnder = (g: Game, p: number) => {
 	const u = physiology(g, p)
 	return u === undefined ? [] : stashed(g, u)
 }
+/** Echo: the events tucked under her identity (another player's is lent to her, and goes back when discarded) */
+export const echoUnder = (g: Game, p: number) => (I(g, g.players[p].ident).code.startsWith('60037') ? stashed(g, g.players[p].ident).filter((x) => x.owner === p) : [])
+/** The Photographic Reflexes to discard so that this tucked event can be played (not one of those paying for it). */
+function reflexes(g: Game, p: number, uid: number | undefined, not: number[]): number | undefined {
+	if (uid === undefined || !echoUnder(g, p).some((x) => x.uid === uid)) return undefined
+	return g.players[p].hand.filter((u) => !not.includes(u) && C(g, u).n === 'Photographic Reflexes').sort((a, b) => resourcesOf(g, a).length - resourcesOf(g, b).length)[0]
+}
+const keepReflexes = (g: Game, p: number, paidFor: number | undefined, exclude: number[]) => {
+	const u = reflexes(g, p, paidFor, exclude)
+	return u === undefined ? exclude : [...exclude, u]
+}
+function echo(g: Game, j: Extract<Job, { k: 'steps' }>, s: Extract<Step, { k: 'echo' }>, next: () => boolean): boolean {
+	const ctx = j.ctx
+	const p = ctx.player
+	const pl = g.players[p]
+	const srcName = nameOf(g, ctx.src)
+	const under = echoUnder(g, p).map((x) => x.uid)
+	const pick = (opts: number[], text: string) => {
+		const u = j.pick
+		if (u !== undefined && opts.includes(u)) {
+			j.pick = undefined
+			return u
+		}
+		ask(g, { who: p, kind: 'searchPick', options: opts, text: `${srcName}: ${text}`, card: ctx.src })
+		return undefined
+	}
+	switch (s.do) {
+		case 'tuck': {
+			const u = ctx.that
+			if (u !== undefined && g.players.some((q) => q.discard.includes(u))) {
+				moveTo(g, u, 'removed', { host: pl.ident })
+				lend(g, u, p)
+				log(g, `${nameOf(g, u)} is tucked under ${nameOf(g, pl.ident)}.`, p)
+			}
+			const now = echoUnder(g, p).map((x) => x.uid)
+			if (now.length <= 3) return next()
+			const out = pick(now, 'no more than 3 tucked cards. Choose one to discard.')
+			if (out === undefined) return false
+			moveTo(g, out, 'discard')
+			log(g, `${nameOf(g, out)} is discarded from under ${nameOf(g, pl.ident)}.`, p)
+			return false
+		}
+		case 'take':
+		case 'study': {
+			const opts =
+				s.do === 'take'
+					? under
+					: g.players.flatMap((q) => q.discard).filter((u) => (C(g, u).t === 'event' && (ASPECTS.includes(C(g, u).f) || C(g, u).f === 'basic')) || C(g, u).n === 'Photographic Reflexes')
+			if (!opts.length) {
+				log(g, `${srcName}: no card to take.`, p)
+				return next()
+			}
+			const u = pick(opts, 'choose a card to add to your hand.')
+			if (u === undefined) return false
+			lend(g, u, p)
+			moveTo(g, u, 'hand')
+			log(g, `${pl.name} adds ${nameOf(g, u)} to their hand.`, p)
+			return next()
+		}
+		case 'rez': {
+			const n = Math.max(0, ...under.map((u) => C(g, u).cost ?? 0))
+			next()
+			if (n) pushSteps(g, [{ k: 'heal', n, who: 'hero' }], ctx)
+			return false
+		}
+		case 'here':
+			if (s.n && g.insts[ctx.src]) {
+				I(g, ctx.src).thr += s.n
+				log(g, `${s.n} threat is placed on ${srcName}.`, p)
+			}
+			return next()
+		case 'boost': {
+			const x = g.insts[ctx.src]
+			next()
+			if (!x || !Object.values(g.insts).some((y) => y.area === ctx.area && IN_PLAY.includes(y.zone) && face(y).n.toLowerCase() === s.name)) return false
+			moveTo(g, x.uid, 'dealt')
+			x.ctrl = p
+			g.jobs.push({ k: 'reveal', area: ctx.area, player: p, uid: x.uid, step: 0, fromDeck: false })
+			return false
+		}
+	}
+}
 /** tucked cards a player's table shows faceup */
-export const shownUnder = (g: Game, p: number) => [...silkUnder(g, p), ...ionicUnder(g, p)]
+export const shownUnder = (g: Game, p: number) => [...silkUnder(g, p), ...ionicUnder(g, p), ...echoUnder(g, p)]
 function ionic(g: Game, j: Extract<Job, { k: 'steps' }>, s: Extract<Step, { k: 'ionic' }>, next: () => boolean): boolean {
 	const ctx = j.ctx
 	const p = ctx.player
@@ -3120,6 +3202,7 @@ function onEvent(g: Game, ev: Ev): { uid: number; k: number; ab: Ability; p: num
 			if (!m || !momentFits(g, x, m, ev)) return
 			if (x.zone === 'hand' && own !== (m.on === 'inHand')) return
 			if (ab.perAspect && x.used?.includes(aspectKey(C(g, ev.card!)))) return
+			if (ab.steps.some((s) => s.k === 'echo' && s.do === 'tuck') && (ev.card === undefined || g.insts[ev.card]?.noLearn || !g.players.some((q) => q.discard.includes(ev.card!)))) return
 			const p = ab.first ? first : x.owner >= 0 && h >= 0 ? h : (ev.player ?? (h >= 0 ? h : first))
 			if (!(own && x.zone === 'hand' ? !ab.form || ab.form === g.players[p].form : ready(g, p, x, k, ab, c))) return
 			out.push({ uid: x.uid, k, ab, p })
@@ -3369,7 +3452,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 				if (past('cri')) for (const x of schemes(g, j.area).map((u) => I(g, u))) if ((face(x).ic?.cri ?? 0) + kw(g, x.uid, 'icon:cri') > 0) told(x.uid, 'cri')
 			}
 		}
-		emit(g, { on: 'used', ...ev, form: massName(g, p), targets: j.targets, hurt: j.dealt > 0, cleared: j.cleared })
+		emit(g, { on: 'used', ...ev, ...(j.mode === 'thwart' ? { dealt: j.dealt } : {}), form: massName(g, p), targets: j.targets, hurt: j.dealt > 0, cleared: j.cleared })
 		return false
 	}
 	if (j.step === 4) {
@@ -3411,7 +3494,7 @@ function howItWent(g: Game, x: Inst, ev: Ev, steps: Step[]): Step[] {
 			})
 		return fill(steps)
 	}
-	if (ev.on === 'used') return steps.flatMap((s) => (s.k === 'choose' && /no "Preparation" ability was resolved/.test(s.options[0]?.label ?? '') ? (s.options[powerJob(g)?.prepared ? 1 : 0]?.steps ?? []) : s.k === 'choose' && /that thwart removed the last threat/.test(s.options[0]?.label ?? '') ? (s.options[ev.cleared ? 0 : 1]?.steps ?? []) : [s]))
+	if (ev.on === 'used') return steps.flatMap((s) => (s.k === 'echo' && s.do === 'here' ? [{ ...s, n: ev.dealt ?? 0 }] : s.k === 'choose' && /no "Preparation" ability was resolved/.test(s.options[0]?.label ?? '') ? (s.options[powerJob(g)?.prepared ? 1 : 0]?.steps ?? []) : s.k === 'choose' && /that thwart removed the last threat/.test(s.options[0]?.label ?? '') ? (s.options[ev.cleared ? 0 : 1]?.steps ?? []) : [s]))
 	if (!hit) return steps
 	return steps.flatMap((s): Step[] => {
 		if (s.k === 'heal' && typeof s.n === 'object' && 'count' in s.n && /excess damage/.test(s.n.count)) return [{ ...s, n: hit.excess * s.n.mul }]
@@ -3747,6 +3830,8 @@ function canDo(g: Game, p: number, src: number, s: Step, text: string, hand: num
 			return stashed(g, src).length < s.max
 		case 'silk':
 			return s.do !== 'spend' || silkUnder(g, p).length > 0
+		case 'echo':
+			return s.do !== 'take' || echoUnder(g, p).length > 0
 		case 'ionic':
 			return s.do !== 'drop' || ionicUnder(g, p).length >= (s.n ?? 1)
 		case 'returnNamed':
@@ -4128,6 +4213,7 @@ export function costOf(g: Game, p: number, uid: number): number {
 		}
 	}
 	for (const c of g.cheapNext ?? []) if (isNext(g, c, p, uid)) n -= c.n
+	if (echoUnder(g, p).some((y) => y.uid === uid)) n -= 2
 	if (deckTopFree(g, p) === uid) n -= deckTopRules(g, p).reduce((a, r) => a + (r.less ?? 0), 0)
 	return Math.max(0, n - (g.players[p].cheap ?? 0))
 }
@@ -4173,10 +4259,12 @@ function kinFor(g: Game, p: number, paidFor?: number): string {
 }
 /** Can the player pay `cost` from hand (without the `exclude` cards) and their resource pool? */
 export function affordable(g: Game, p: number, cost: number, exclude: number[], paidFor?: number) {
+	exclude = keepReflexes(g, p, paidFor, exclude)
 	return covers(g, poolFor(g, p, paidFor) + g.players[p].hand.filter((u) => !exclude.includes(u)).map((u) => resourcesOf(g, u, paidFor)).join(''), cost, paidFor)
 }
 /** A cheap way to pay: resource cards first, then the cards with the most resources. */
 export function autoPay(g: Game, p: number, cost: number, exclude: number[], paidFor?: number): number[] | null {
+	exclude = keepReflexes(g, p, paidFor, exclude)
 	const pool = poolFor(g, p, paidFor)
 	if (covers(g, pool, cost, paidFor)) return []
 	const gives = new Map(g.players[p].hand.filter((u) => !exclude.includes(u)).map((u) => [u, resourcesOf(g, u, paidFor)]))
@@ -4216,7 +4304,10 @@ function spend(g: Game, p: number, cost: number, pay: number[], paidFor: number)
 	const rs = cards.map((u) => resourcesOf(g, u, paidFor)).join('')
 	const worth = (s: string) => worthFor(g, s, paidFor)
 	const pool = pl.pool + kinFor(g, p, paidFor)
-	if (!covers(g, worth(pool) + rs, cost, paidFor)) return false
+	// Echo: playing what is tucked under her takes a Photographic Reflexes too
+	const tucked = echoUnder(g, p).some((x) => x.uid === paidFor)
+	const mirror = reflexes(g, p, paidFor, pay)
+	if ((tucked && mirror === undefined) || !covers(g, worth(pool) + rs, cost, paidFor)) return false
 	// the pool first, but only what is needed
 	let used = pool
 	for (let k = used.length - 1; k >= 0; k--) {
@@ -4233,6 +4324,11 @@ function spend(g: Game, p: number, cost: number, pay: number[], paidFor: number)
 		moveTo(g, u, 'discard')
 		g.spent = [...(g.spent ?? []), { card: u, player: p, paidFor }]
 	}
+	if (tucked) {
+		I(g, paidFor).noLearn = true
+		moveTo(g, mirror!, 'discard')
+		log(g, `${pl.name} discards Photographic Reflexes to play ${nameOf(g, paidFor)} from under ${nameOf(g, pl.ident)}.`, p)
+	} else if (pl.hand.includes(paidFor)) delete I(g, paidFor).noLearn
 	notePlay(g, p, paidFor)
 	return true
 }
@@ -6145,6 +6241,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return silk(g, j, s, next)
 		case 'ionic':
 			return ionic(g, j, s, next)
+		case 'echo':
+			return echo(g, j, s, next)
 		case 'untuck': {
 			const opts = stashed(g, src).map((x) => x.uid)
 			j.picks ??= []
@@ -7496,6 +7594,16 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			}
 			const from = x.zone
 			log(g, `${srcName}: ${nameOf(g, x.uid)} is found.`, p)
+			if (s.then === 'engage') {
+				if (from !== 'engaged') {
+					moveTo(g, x.uid, 'dealt')
+					if (from === 'encDeck') g.areas[area].encDeck = shuffle(g, g.areas[area].encDeck)
+				}
+				x.ctrl = p
+				j.i++
+				if (from !== 'engaged') encIntoPlay(g, x.uid, p)
+				return false
+			}
 			if (s.then === 'deal') {
 				if (IN_PLAY.includes(from)) for (const a of attachments(g, x.uid)) discard(g, a.uid, true)
 				if (from !== 'dealt') moveTo(g, x.uid, 'encDiscard')
@@ -7860,7 +7968,7 @@ export function asIfInHand(g: Game, p: number): number[] {
 	return Object.values(g.insts)
 		.filter((x) => x.zone === 'removed' && x.owner === p && x.host !== undefined && g.insts[x.host]?.zone === 'play' && g.insts[x.host].ctrl === p && /may play .+? attached to this card as if they were in your hand|^events attached to .+? may be played as if they were in your hand/im.test(C(g, x.host).x ?? ''))
 		.map((x) => x.uid)
-		.concat(senses, aside)
+		.concat(senses, aside, g.players[p]?.form === 'hero' && g.players[p].hand.some((u) => C(g, u).n === 'Photographic Reflexes') ? echoUnder(g, p).map((x) => x.uid) : [])
 }
 
 export function playProblem(g: Game, p: number, uid: number, free = false): string | null {
@@ -7870,6 +7978,7 @@ export function playProblem(g: Game, p: number, uid: number, free = false): stri
 	const c = face(i)
 	if (['treachery', 'minion', 'side_scheme', 'attachment', 'environment', 'obligation'].includes(c.t)) return 'an encounter card: discard it at the end of the player phase'
 	if (c.t === 'resource') return 'resource cards are only used to pay for other cards'
+	if (c.n === 'Photographic Reflexes') return 'discard it by playing an event tucked under Echo'
 	const pr = parse(c, card(pl.alter).n)
 	if (pr.formOnly && pr.formOnly !== pl.form) return `${pr.formOnly === 'hero' ? 'Hero' : 'Alter-ego'} form only`
 	if (c.t === 'event') {

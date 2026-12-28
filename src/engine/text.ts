@@ -200,6 +200,8 @@ export type Step =
 	| { k: 'tuck'; what: string; max?: number; on?: string; pile?: true }
 	| { k: 'untuck'; n: number; may?: true }
 	/** Wonder Man: events (res: resource cards too) with a printed [energy] tucked under Ionic Physiology (ionic() in engine.ts) */
+	/** Echo: what she tucks under herself (echo() in engine.ts); 'boost': reveal this card if `name` is in play */
+	| { k: 'echo'; do: 'tuck' | 'take' | 'study' | 'rez' | 'here' | 'boost'; n?: number; name?: string }
 	| { k: 'ionic'; do: 'tuck' | 'take' | 'drop' | 'clear'; res?: true; fill?: true; n?: number }
 	/** Silk: encounter cards tucked under her identity (silk() in engine.ts) */
 	| { k: 'silk'; do: SilkDo; stat?: 'atk' | 'thw' | 'def'; then?: Step[] }
@@ -454,7 +456,7 @@ export type Step =
 	/** an encounter card is shuffled into your deck (aside: it may also be set aside) */
 	| { k: 'encToDeck'; name: string; aside?: true }
 	/** find that encounter card and reveal it / deal it to you facedown */
-	| { k: 'findEnc'; name: string; then: 'reveal' | 'deal' }
+	| { k: 'findEnc'; name: string; then: 'reveal' | 'deal' | 'engage' }
 	/** a copy of this card on an enemy is discarded, or the minion it is on: "that enemy" is where it was */
 	| { k: 'dropOff'; name: string; what: 'card' | 'host' }
 	/** a copy of this card from your deck or discard pile is attached to an enemy */
@@ -740,6 +742,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^you may discard a copy of (.+?) from your hand to remove (\d+) threat from another scheme$/i))) return [{ k: 'moreFrom', card: m[1].toLowerCase(), n: Number(m[2]) }]
 	if ((m = s.match(/^discard each (\w+)(?: and (\w+))? event from your hand$/i))) return [{ k: 'dropHand', traits: [m[1], m[2]].filter(Boolean).map((x) => x.toLowerCase()) }]
 	if ((m = s.match(/^find (.+?) and reveal (?:him|her|it)$/i)) && NAMES.minions.has(m[1].toLowerCase())) return [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'reveal' }]
+	if ((m = s.match(/^find (.+?) and put (?:him|her|it) into play engaged with you$/i)) && NAMES.minions.has(m[1].toLowerCase())) return [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'engage' }]
 	if ((m = s.match(/^(?:the player who defeated this scheme|the defeating player) finds (.+?) and deals (?:him|her|it) to themself as a facedown encounter card$/i))) return [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'deal' }]
 	if ((m = s.match(/^deal this card to the (.+?) player as a facedown encounter card$/i)) && NAMES.identities.has(m[1].toLowerCase())) return [{ k: 'asPlayer', name: m[1].toLowerCase(), steps: [{ k: 'dealMe' }] }]
 	if ((m = s.match(/^deal (.+?) to the attacking player as a facedown encounter card$/i)) && names.some((n) => n.toLowerCase() === m![1].toLowerCase())) return [{ k: 'dealMe' }]
@@ -2946,6 +2949,13 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/shuffle a tucked Crane Daughter from under Davos into the encounter deck instead\./, () => `${D({ k: 'shieldTucked' })}.`)
 			.replace(/^After this activation, tuck this card under Davos\./, () => `${D({ k: 'atEnd', steps: [{ k: 'tuckUnder', name: 'davos' }] })}.`)
 			.replace(/discard a Crane Daughter tucked under him or defeat a Crane Daughter in play → Davos gets \+(\d+) ATK for this attack\./, (_w, n) => `${D({ k: 'tuckToll', name: 'crane daughter', n: Number(n) })}.`)
+			// Echo, and Kingpin
+			.replace(/tuck that event under here from that player's discard pile\. Then, if there are more than 3 tucked cards here, discard all but 3 of those cards\./, () => `${D({ k: 'echo', do: 'tuck' })}.`)
+			.replace(/add an event tucked under Echo to your hand\./, () => `${D({ k: 'echo', do: 'take' })}.`)
+			.replace(/heal X damage from Maya Lopez, where X is the highest cost among cards tucked under her\./, () => `${D({ k: 'echo', do: 'rez' })}.`)
+			.replace(/Search any player's discard pile for 1 aspect event, 1 basic event, or 1 copy of Photographic Reflexes and add that card to your hand\./, () => `${D({ k: 'echo', do: 'study' })}.`)
+			.replace(/place that threat here\.(?= If there is \d+ or more threat here)/, () => `${D({ k: 'echo', do: 'here' })}.`)
+			.replace(/^If Kingpin is in play, reveal this scheme\./, () => `${D({ k: 'echo', do: 'boost', name: 'kingpin' })}.`)
 			// Wonder Man: what he tucks under Ionic Physiology
 			.replace(/tuck that event from your discard pile under this card(?= →)/, () => `⟪cost ${JSON.stringify({ k: 'do', text: 'tuck that event under Ionic Physiology', steps: [{ k: 'tuckThat', max: 3 }] })}⟫`)
 			.replace(/[Dd]iscard (a|\d+) cards? tucked under Ionic Physiology/g, (w, n: string) => `⟪cost ${JSON.stringify({ k: 'do', text: w, steps: [{ k: 'ionic', do: 'drop', n: Number(n) || 1 }] })}⟫`)

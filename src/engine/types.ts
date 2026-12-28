@@ -55,6 +55,8 @@ export interface Inst {
 	/** counters named on the main scheme (knock counters…), apart from its acceleration tokens in ctr */
 	mctr?: number
 	host?: number
+	/** Echo: this event was last played from under her, so Watch and Learn leaves it alone */
+	noLearn?: boolean
 	/** treated as another kind of card for now (Beguiled, Mind Control): blank text, and SCH / THW trade places */
 	as?: { t: 'ally' | 'minion'; tr?: string }
 	/** stunned / confused only for as long as a card says so (White Queen) */
