@@ -6648,3 +6648,26 @@ test('Echo: events tuck under her, Photographic Reflexes plays them, and Kingpin
 	assert.ok(Object.values(k.insts).some((i) => i.code === '60061' && i.zone === 'engaged' && i.ctrl === 0))
 	for (const c of ['60037a', '60040a', '60041', '60042', '60047', '60060', '60062']) assert.ok(!JSON.stringify(parse(card(c)).abilities).includes('"manual"'), c)
 })
+
+test("Spider-Ham's nemesis set: the Gobbler attacks and is found, counters go, the Glider picks a minion", () => {
+	for (const c of ['30025', '30026', '30028']) assert.ok(!JSON.stringify(parse(card(c)).abilities).includes('"manual"'), c)
+	const g = ready(game('rhino', ['spiderham']))
+	const run = (t: Game, code: string, src: number) => {
+		return settle(resolveSteps(t, parse(card(code)).abilities[0].steps, { area: 0, player: 0, src }))
+	}
+	const trap = structuredClone(g)
+	const gob = Object.values(trap.insts).find((x) => x.code === '30026')!.uid // set aside with the nemesis set
+	const found = run(trap, '30025', put(trap, '30025', 'side'))
+	assert.equal(found.insts[gob].zone, 'engaged')
+	const me = g.players[0].ident
+	const t = structuredClone(g)
+	t.insts[me].ctr = 2
+	assert.equal(run(t, '30026', put(t, '30026', 'engaged')).insts[me].ctr, 0)
+	const c = structuredClone(g)
+	c.insts[me].conf = 1
+	const before = JSON.stringify(c.log).length
+	const after = run(c, '30028', put(c, '30028', 'side'))
+	assert.equal(after.insts[me].conf, 1)
+	assert.ok(JSON.stringify(after.log).length > before)
+	assert.equal(parse(card('30027')).attach, 'The Green Gobbler or else a minion')
+})

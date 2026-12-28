@@ -15,6 +15,10 @@ const FILE = new URL('../CARD-TODO.md', import.meta.url)
 
 /** Cards that are finished although the checker can't tell (special code in the engine, or truly a by-hand card): code → why. */
 const HANDLED: Record<string, string> = {
+	'30002': 'the silly action (high five, voice, tongue) can only be done by hand; the rest works by itself',
+	'30004': 'same',
+	'30005': 'same',
+	'30006': 'same',
 	'29001b': 'newGame() starts her as Version 1; the version step swaps in the others',
 	'52028': 'silkTuck() puts player-card tucks under it; the limit step offers to discard it',
 	'52031': 'silkDrop() deals the 2 damage when a player card discards it',

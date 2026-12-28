@@ -2410,6 +2410,11 @@ function attachHost(g: Game, area: number, what?: string): number | null {
 	if (it !== undefined) return it
 	if (/villain/.test(w) || NAMES.villains.has(w)) return ar.villain
 	if (/main scheme/.test(w)) return ar.main
+	const [first, other] = w.split(' or else ')
+	if (other) {
+		const u = named(g, area, first).find((u) => I(g, u).zone === 'engaged')
+		return u ?? (minions(g, area).length ? attachHost(g, area, other) : null)
+	}
 	if (/minion/.test(w)) {
 		// "Attach to a Mystic minion"
 		const tr = w.replace(/\[\[|\]\]/g, '').match(/^an? ([\w-]+) minion$/)?.[1]
@@ -4797,6 +4802,10 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			log(g, `${g.players[p].name} discards ${nameOf(g, j.pick)}.`, p)
 			discard(g, j.pick)
 			ctx.did = true
+			return next()
+		}
+		case 'loseCounters': {
+			for (const x of Object.values(g.insts)) if (x.ctrl === p && IN_PLAY.includes(x.zone) && x.ctr > 0) bump(g, x.uid, -x.ctr)
 			return next()
 		}
 		case 'nemesis': {

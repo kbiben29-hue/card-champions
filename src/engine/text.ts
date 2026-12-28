@@ -76,6 +76,8 @@ export type Step =
 	| { k: 'discardRandom'; n: number; each?: boolean }
 	| { k: 'discardControl'; kinds: string[] }
 	| { k: 'nemesis' }
+	/** The Green Gobbler: every counter on the cards you control is discarded */
+	| { k: 'loseCounters' }
 	| { k: 'dealEncounter'; each: boolean; first?: true }
 	| { k: 'bonus'; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number; who: Who; fight?: true; /** only while it attacks you */ vsMe?: true; /** until the end of the round */ round?: true }
 	| { k: 'noDamage'; steps: Step[] }
@@ -1832,7 +1834,7 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 		// "If X, Y. Otherwise, Z." → Z is the "No" answer of the question about X
 		const prev = out[out.length - 1]
 		// with or without "instead": the status card just given doesn't count
-		const already = p.match(/^if you (?:were|are) already (stunned|confused), (.+?)(?: instead)?\.?$/i)
+		const already = p.match(/^if you (?:(?:were|are) )?already (stunned|confused), (.+?)(?: instead)?\.?$/i)
 		if (already && prev?.k === 'status' && prev.who === 'hero') {
 			const alt = sentence(already[2], names, villainNames)
 			if (alt) {
@@ -3025,6 +3027,9 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/move 1 threat from a scheme to your suit form upgrade\./, () => `${D({ k: 'thwart', n: 1, from: 'scheme' })}. ${D({ k: 'ifDid', steps: [{ k: 'threat', n: 1, on: 'suit' }] })}.`)
 			.replace(/If there is no threat on your suit form upgrade, this card gains surge\. Otherwise, choose to either take 1 damage for each .+? In either case, discard this card\./, () => `${D({ k: 'ifSuit', no: [{ k: 'surge' }], yes: [{ k: 'choose', options: [{ label: 'Take 1 damage for each threat on your suit form upgrade', steps: [{ k: 'dmg', n: { mul: 1, count: 'threat on your suit form upgrade' }, to: 'hero' }] }, { label: 'Remove each threat from your suit form upgrade', steps: [{ k: 'allBut', n: 0, on: 'suit' }] }] }] })}. ${D({ k: 'discardSelf' })}.`)
 			.replace(/If ([A-Z][\w ]+) is not in play, find (?:him|her|it) and put (?:him|her|it) into play engaged with the ([A-Z][\w ]+) player\./, (_w, x: string, y: string) => `${D({ k: 'ifInPlay', name: x.toLowerCase(), not: true, steps: [{ k: 'asPlayer', name: y.toLowerCase(), steps: [{ k: 'encSearch', what: x, then: 'engage', discard: true }] }] })}.`)
+			.replace(/The Green Gobbler attacks the player who defeated this scheme\./, () => `${D({ k: 'enemyAttacks', who: 'named:the green gobbler' })}.`)
+			.replace(/If The Green Gobbler is not in play, search [^.]+ for him and put him into play [^.]+\./, () => `${D({ k: 'ifInPlay', name: 'the green gobbler', not: true, steps: [{ k: 'findEnc', name: 'the green gobbler', then: 'engage' }] })}.`)
+			.replace(/discard all counters from each card you control\./, () => `${D({ k: 'loseCounters' })}.`)
 			// X-23 and Honey Badger
 			.replace(/Shuffle either the (Honey Badger) ally or the (Sisterly Bond) event from your discard pile into your deck/, (w, x: string, y: string) => `⟪cost ${JSON.stringify({ k: 'do', text: w, steps: [{ k: 'search', what: `${x} or ${y}`.toLowerCase(), zone: 'discard', then: 'shuffle' }] })}⟫`)
 			.replace(/Until the end of the round, X-23 gets \+(\d+) ATK \(and her attacks gain overkill while Honey Badger is in play\)\./, (_w, n) => `${D({ k: 'bonus', stat: 'atk', n: Number(n), who: 'hero', round: true })}. ${D({ k: 'roundKw', kw: 'overkill', while: 'honey badger' })}.`)
@@ -3406,6 +3411,10 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			// attachHost() already falls back to the villain
 			const rest = line.slice(m[0].length).trim().replace(/^otherwise, attach to the villain\.?\s*/i, '')
 			if (/^hero form only/i.test(line)) out.formOnly = 'hero'
+			if (/^if you cannot, attach to a minion\.?$/i.test(rest)) {
+				out.attach = `${m[1]} or else a minion` // attachHost()
+				continue
+			}
 			if (!rest) continue
 			line = rest
 		}
