@@ -44,7 +44,7 @@ import {
 	type Intent,
 	type Prompt,
 	kw,
-	silkUnder,
+	shownUnder,
 } from '../engine/engine'
 import { parse } from '../engine/text'
 import { CardImg, isLandscape, RulesText, cardTitle } from './Card'
@@ -622,7 +622,7 @@ export function Board({
 							{attachments(g, x.uid).map((a) => tile(a, { size: 's' }))}
 						</div>
 					))}
-					{silkUnder(g, me).map((x) => (
+					{shownUnder(g, me).map((x) => (
 						<div className="attached-note" key={x.uid}>
 							{tile(x, { size: 's' })}
 							<small>tucked</small>
@@ -634,7 +634,7 @@ export function Board({
 							<small>on {nameOf(g, x.host!)}</small>
 						</div>
 					))}
-					{!playArea(g, me).length && !attachedElsewhere.length && !silkUnder(g, me).length && <div className="empty">Drag cards from your hand up here</div>}
+					{!playArea(g, me).length && !attachedElsewhere.length && !shownUnder(g, me).length && <div className="empty">Drag cards from your hand up here</div>}
 				</div>
 			</section>
 			<section className="cpanel p-deck">
@@ -925,7 +925,7 @@ export function Board({
 									{attachments(g, x.uid).map((a) => tile(a, { size: 's' }))}
 								</div>
 							))}
-							{silkUnder(g, me).map((x) => (
+							{shownUnder(g, me).map((x) => (
 								<div className="attached-note" key={x.uid}>
 									{tile(x, { size: 's' })}
 									<small>tucked</small>
@@ -937,7 +937,7 @@ export function Board({
 									<small>on {nameOf(g, x.host!)}</small>
 								</div>
 							))}
-							{!playArea(g, me).length && !attachedElsewhere.length && !silkUnder(g, me).length && <span className="zone-label">in play — drag cards up here</span>}
+							{!playArea(g, me).length && !attachedElsewhere.length && !shownUnder(g, me).length && <span className="zone-label">in play — drag cards up here</span>}
 						</div>
 						<div className="piles small">
 							{deckPile(true)}

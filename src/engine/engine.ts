@@ -342,6 +342,8 @@ export function stat(g: Game, uid: number, s: 'atk' | 'thw' | 'def' | 'sch' | 'r
 	let n = base + (i.bonus?.[s as 'atk'] ?? 0) + (i.roundBonus?.[s as 'atk'] ?? 0) + bonusOf(g, uid, s, base)
 	// Morlun grows with every encounter card tucked under an identity
 	if (i.code === '52029' && (s === 'atk' || s === 'sch')) n += g.players.reduce((a, q) => a + silkUnder(g, q.id).length, 0)
+	// Wonder Man: Power Recycling
+	if (s === 'atk' && c.c === '58001a') n += ionicUnder(g, i.owner).length
 	// encounter attachments print their modifier in the stat box: Charge "+3 ATK", Enhanced Ivory Horn "+1 ATK"
 	if (s === 'atk' || s === 'sch' || s === 'thw' || s === 'def')
 		for (const a of attachments(g, uid)) {
@@ -1143,6 +1145,52 @@ function silk(g: Game, j: Extract<Job, { k: 'steps' }>, s: Extract<Step, { k: 's
 
 /** Player cards lying facedown on this card (Highway Robbery): out of the game for now. */
 const stashed = (g: Game, uid: number) => Object.values(g.insts).filter((x) => x.zone === 'removed' && x.host === uid)
+
+/** Wonder Man's Ionic Physiology, and what is tucked under it */
+const physiology = (g: Game, p: number) => Object.values(g.insts).find((x) => x.zone === 'play' && x.ctrl === p && card(x.code).n === 'Ionic Physiology')?.uid
+export const ionicUnder = (g: Game, p: number) => {
+	const u = physiology(g, p)
+	return u === undefined ? [] : stashed(g, u)
+}
+/** tucked cards a player's table shows faceup */
+export const shownUnder = (g: Game, p: number) => [...silkUnder(g, p), ...ionicUnder(g, p)]
+function ionic(g: Game, j: Extract<Job, { k: 'steps' }>, s: Extract<Step, { k: 'ionic' }>, next: () => boolean): boolean {
+	const ctx = j.ctx
+	const p = ctx.player
+	const host = physiology(g, p)
+	const under = ionicUnder(g, p)
+	const srcName = nameOf(g, ctx.src)
+	if (host === undefined) return next()
+	if (s.do === 'clear') {
+		for (const x of under) moveTo(g, x.uid, 'discard')
+		if (under.length) log(g, `${srcName}: ${under.length} tucked card${under.length === 1 ? '' : 's'} discarded.`, p)
+		return next()
+	}
+	const opts =
+		s.do !== 'tuck'
+			? under.map((x) => x.uid)
+			: under.length >= 3
+				? []
+				: g.players[p].discard.filter((u) => (C(g, u).t === 'event' || (s.res && C(g, u).t === 'resource')) && printedRes(g, u).includes('e'))
+	j.picks ??= []
+	if (j.pick !== undefined && opts.includes(j.pick)) {
+		const u = j.pick
+		j.pick = undefined
+		j.picks.push(u)
+		if (s.do === 'tuck') moveTo(g, u, 'removed', { host })
+		else moveTo(g, u, s.do === 'take' ? 'hand' : 'discard')
+		log(g, `${g.players[p].name} ${s.do === 'tuck' ? 'tucks' : s.do === 'take' ? 'takes back' : 'discards'} ${nameOf(g, u)}.`, p)
+		const more = s.fill ? ionicUnder(g, p).length < 3 : j.picks.length < (s.n ?? 1)
+		if (more) return false
+	} else if (opts.length) {
+		const what = s.do === 'tuck' ? 'tuck under Ionic Physiology' : s.do === 'take' ? 'add to your hand' : 'discard from Ionic Physiology'
+		ask(g, { who: p, kind: 'searchPick', options: opts, ...(s.fill ? { skip: true } : {}), text: `${srcName}: choose a card to ${what}.`, card: ctx.src })
+		return false
+	} else if (!j.picks.length) log(g, `${srcName}: no card to ${s.do === 'tuck' ? 'tuck' : 'choose'}.`, p)
+	ctx.did = j.picks.length > 0
+	j.picks = undefined
+	return next()
+}
 
 /** Discard a card from play (and everything attached to it). */
 /** sure: the game itself takes it away (its host is gone, it is defeated). */
@@ -3696,6 +3744,8 @@ function canDo(g: Game, p: number, src: number, s: Step, text: string, hand: num
 			return stashed(g, src).length < s.max
 		case 'silk':
 			return s.do !== 'spend' || silkUnder(g, p).length > 0
+		case 'ionic':
+			return s.do !== 'drop' || ionicUnder(g, p).length >= (s.n ?? 1)
 		case 'returnNamed':
 			return Object.values(g.insts).some((x) => x.ctrl === p && x.zone === 'play' && face(x).n.toLowerCase() === s.name.toLowerCase())
 		case 'touch':
@@ -6082,6 +6132,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'silk':
 			return silk(g, j, s, next)
+		case 'ionic':
+			return ionic(g, j, s, next)
 		case 'untuck': {
 			const opts = stashed(g, src).map((x) => x.uid)
 			j.picks ??= []

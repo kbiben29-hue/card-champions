@@ -199,6 +199,8 @@ export type Step =
 	/** on: a named card in play instead of this one; pile: from your discard pile too */
 	| { k: 'tuck'; what: string; max?: number; on?: string; pile?: true }
 	| { k: 'untuck'; n: number; may?: true }
+	/** Wonder Man: events (res: resource cards too) with a printed [energy] tucked under Ionic Physiology (ionic() in engine.ts) */
+	| { k: 'ionic'; do: 'tuck' | 'take' | 'drop' | 'clear'; res?: true; fill?: true; n?: number }
 	/** Silk: encounter cards tucked under her identity (silk() in engine.ts) */
 	| { k: 'silk'; do: SilkDo; stat?: 'atk' | 'thw' | 'def'; then?: Step[] }
 	/** exhaust each ready card like this in play */
@@ -2938,6 +2940,13 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/shuffle a tucked Crane Daughter from under Davos into the encounter deck instead\./, () => `${D({ k: 'shieldTucked' })}.`)
 			.replace(/^After this activation, tuck this card under Davos\./, () => `${D({ k: 'atEnd', steps: [{ k: 'tuckUnder', name: 'davos' }] })}.`)
 			.replace(/discard a Crane Daughter tucked under him or defeat a Crane Daughter in play → Davos gets \+(\d+) ATK for this attack\./, (_w, n) => `${D({ k: 'tuckToll', name: 'crane daughter', n: Number(n) })}.`)
+			// Wonder Man: what he tucks under Ionic Physiology
+			.replace(/tuck that event from your discard pile under this card(?= →)/, () => `⟪cost ${JSON.stringify({ k: 'do', text: 'tuck that event under Ionic Physiology', steps: [{ k: 'tuckThat', max: 3 }] })}⟫`)
+			.replace(/[Dd]iscard (a|\d+) cards? tucked under Ionic Physiology/g, (w, n: string) => `⟪cost ${JSON.stringify({ k: 'do', text: w, steps: [{ k: 'ionic', do: 'drop', n: Number(n) || 1 }] })}⟫`)
+			.replace(/discard each card tucked under Ionic Physiology\./, () => `${D({ k: 'ionic', do: 'clear' })}.`)
+			.replace(/You may tuck events with a printed \[energy\] resource from your discard pile under Ionic Physiology until there are 3 cards tucked there\./, () => `${D({ k: 'ionic', do: 'tuck', fill: true })}.`)
+			.replace(/Tuck (?:1 event|an event( or resource card)?) with a printed \[energy\] resource from your discard pile under Ionic Physiology\./g, (_w, res?: string) => `${D({ k: 'ionic', do: 'tuck', ...(res ? { res: true as const } : {}) })}.`)
+			.replace(/Add a card tucked under Ionic Physiology to your hand\./, () => `${D({ k: 'ionic', do: 'take' })}.`)
 			// Silk: what she tucks under herself
 			.replace(/or resolve a treachery card, tuck that card under here from the encounter discard pile\./, () => `${D({ k: 'silk', do: 'sense' })}.`)
 			.replace(/[Dd]iscard a card tucked (?:here|under Silk)(?= →)/, () => `⟪cost ${JSON.stringify({ k: 'do', text: 'discard a card tucked under Silk', steps: [{ k: 'silk', do: 'spend' }] })}⟫`)

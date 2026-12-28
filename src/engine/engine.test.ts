@@ -6523,3 +6523,53 @@ test('Hulkling: one Shapeshift at a time, Alien Physiology, Strike, Skrull Busin
 	assert.deepEqual([after.insts[r.u].zone, after.insts[r.u].host], ['attached', skrull])
 	assert.ok(after.insts[me].dmg > f.insts[me].dmg)
 })
+
+test('Wonder Man: events tuck under Ionic Physiology, add ATK, and pay costs', () => {
+	const g = apply(ready(game('rhino', ['wonder_man'])), { t: 'flip', player: 0 })
+	const me = g.players[0].ident
+	const host = Object.values(g.insts).find((i) => i.zone === 'play' && i.code === '58002')!.uid
+	const under = (x: Game) => Object.values(x.insts).filter((i) => i.zone === 'removed' && i.host === host)
+	const drop = (x: Game, code: string) => {
+		const u = put(x, code, 'hand')
+		x.players[0].hand = x.players[0].hand.filter((c) => c !== u)
+		x.players[0].discard.push(u)
+		x.insts[u].zone = 'discard'
+		return u
+	}
+	const does = (x: Game, code: string, k = 0, src = put(x, code, 'play')) => resolveSteps(x, parse(card(code)).abilities[k].steps, { area: 0, player: 0, src })
+	// "What Are You?" fills it to three, never more
+	const events = ['58003', '58004', '58005', '58003'].map((c) => drop(g, c))
+	const atk = stat(g, me, 'atk')
+	let x = resolveSteps(g, [{ k: 'ionic', do: 'tuck', fill: true }], { area: 0, player: 0, src: me })
+	for (const u of events.slice(0, 3)) x = answer(x, u)
+	assert.equal(under(x).length, 3)
+	assert.equal(stat(x, me, 'atk'), atk + 3)
+	assert.equal(x.queue.length, 0)
+	// Sunglasses take one back; Jet Belt and Pacifism spend them
+	const t = answer(resolveSteps(x, [{ k: 'ionic', do: 'take' }], { area: 0, player: 0, src: me }), events[0])
+	assert.ok(t.players[0].hand.includes(events[0]))
+	const belt = put(t, '58008', 'play')
+	const used = apply(t, { t: 'ability', player: 0, uid: belt, ab: 1 })
+	const u = used.queue.length ? answer(used, events[1]) : used
+	assert.equal(under(u).length, 1)
+	assert.equal(u.players[0].pool, 'e')
+	// after a basic attack they all go
+	assert.equal(under(does(u, '58001a', 0, me)).length, 0)
+	// Pacifism: three tucked cards are one way to discard it
+	const p = structuredClone(x)
+	p.players[0].form = 'alter'
+	const pac = put(p, '58025', 'play')
+	let q = apply(p, { t: 'ability', player: 0, uid: pac, ab: 0 })
+	q = answer(q, 1)
+	for (const c of events.slice(0, 3)) if (q.queue.length) q = answer(q, c)
+	assert.equal(under(q).length, 0)
+	assert.equal(q.insts[pac].zone === 'play', false)
+	// Ionic Physiology: play an energy event, tuck it and heal 1
+	const h = structuredClone(g)
+	h.insts[me].dmg = 3
+	const ev = put(h, '58004', 'hand')
+	let y = play(h, ev, [put(h, '58004', 'hand')])
+	for (let n = 0; n < 6 && y.queue.length; n++) y = y.queue[0].kind === 'window' ? answer(y) : y.queue[0].kind === 'target' ? answer(y, y.areas[0].villain) : y
+	assert.deepEqual(under(y).map((i) => i.uid), [ev])
+	assert.equal(y.insts[me].dmg, 2)
+})

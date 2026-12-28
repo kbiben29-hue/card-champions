@@ -44,3 +44,6 @@ Gamma / Photon / Pulsar are in play from setup (`bringIn` with `down`); `facedow
 - Support counters are the card's `ctr`. `Who` values `shieldSupport`, `aSupport`, `ctrSupport`, … (`engine.ts`, `SUPPORT_PICK`) ask which support.
 - `pickMany` with `max: 'budget'`: pick by printed cost, Skip ends picking (On the Double, Reinforcements).
 - Controlled minions are facedown cards with `Inst.controlled` (trait `controlled`, not `drone`); `defeated()` adds the Controlled Innocents threat.
+
+**Wonder Man**: events tucked under Ionic Physiology are zone `removed` with `host` = that upgrade (`ionicUnder()`; `shownUnder()` draws them on
+his table). `ionic` step = tuck from discard (max 3) / take back / spend as a cost / clear; ATK bonus is in `stat()`.

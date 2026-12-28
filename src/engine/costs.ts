@@ -78,11 +78,16 @@ export function readCosts(text: string, names: string[], pron: 'this card' | 'yo
 		.replace(/^(exhaust your identity and discard a \w+ status card from) it$/i, '$1 your identity')
 	if (!s) return []
 	if ((all = s.match(/^each player exhausts their identity and takes (\d+) damage$/i))) return [{ k: 'do', text: s, steps: [{ k: 'forEachPlayer', steps: [{ k: 'exhaust', who: 'hero' }, { k: 'dmg', n: Number(all[1]), to: 'hero' }] }] }]
-	const either = s.match(/^choose to either (.+?) or ((?:exhaust|discard|spend|take|remove|deal) .+)$/i) ?? s.match(/^(exhaust [^,]+?) or (spend (?:\[\w+\]\s*)+)$/i) ?? s.match(/^(spend .+?) or ((?:exhaust |\d+ (?:\w+ )?resources|\[).+)$/i)
+	const either = s.match(/^choose to either (.+?) or ((?:exhaust|discard|spend|take|remove|deal) .+)$/i) ?? s.match(/^(exhaust [^,]+?) or (spend (?:\[\w+\]\s*)+)$/i) ?? s.match(/^(spend .+?) or ((?:exhaust |\d+ (?:\w+ )?resources|\[).+)$/i) ?? s.match(/^(exhaust [^,]+?) or (⟪cost .+⟫)$/i)
 	if (either) {
 		const b = /^(\d|\[)/.test(either[2]) ? `spend ${either[2]}` : either[2].replace(/^(spend (?:\[\w+\]\s*)+)$/i, (x) => `${x.trim()} resources`)
 		const a = /^spend (?:\[\w+\]\s*)+$/i.test(either[1]) ? `${either[1].trim()} resources` : either[1]
-		return [{ k: 'or', options: [a, b].map((t) => ({ label: t[0].toUpperCase() + t.slice(1), cost: readCosts(t, names, pron) })) }]
+		return [{ k: 'or', options: [a, b].map((t) => {
+			const cost = readCosts(t, names, pron)
+			// a cost already written as ⟪cost …⟫ is named by its own words
+			const said = t.startsWith('⟪') && cost[0]?.k === 'do' ? cost[0].text : t
+			return { label: said[0].toUpperCase() + said.slice(1), cost }
+		}) }]
 	}
 	// one idea in several words
 	if (/^(search |discard cards from)/i.test(s)) {
