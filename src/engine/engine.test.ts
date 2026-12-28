@@ -6400,3 +6400,65 @@ test('Maria Hill: counters move between S.H.I.E.L.D. supports, events pick them 
 	assert.ok(!Object.values(free.insts).some((x) => x.facedown && x.controlled))
 	assert.equal(free.insts[iliad].ctr, 2)
 })
+
+test('Tigra: Hunted takes guard away and brings a stunned minion; her nemesis cards play themselves', () => {
+	const { g, me } = fight('tigra')
+	assert.equal(g.players[0].form, 'hero')
+	const hunted = put(g, '56007', 'hand')
+	const inDeck = (x: Game, code: string) => {
+		const u = put(x, code, 'env', -1)
+		x.insts[u].zone = 'encDeck'
+		x.areas[0].encDeck.push(u)
+		return u
+	}
+	// Hydra Mercenary has guard; only minion to find
+	g.areas[0].encDeck = g.areas[0].encDeck.filter((u) => g.insts[u].code !== '01101')
+	const bare = structuredClone(g)
+	bare.areas[0].encDeck = []
+	bare.areas[0].encDiscard = []
+	assert.equal(playProblem(bare, 0, hunted), 'no minion to search for')
+	bare.areas[0].encDeck = []
+	const merc = inDeck(bare, '01101')
+	const after = settle(play(bare, hunted))
+	assert.equal(after.insts[merc].zone, 'engaged')
+	assert.equal(after.insts[hunted].host, merc)
+	assert.equal(after.insts[merc].stun, 1)
+	assert.equal(kw(after, merc, 'guard'), 0)
+
+	// Precinct HQ: 1, and 1 more for each minion engaged with you
+	const hq = put(g, '56003', 'play')
+	g.players[0].form = 'alter'
+	g.insts[me].code = g.players[0].alter
+	put(g, '01101', 'engaged')
+	g.insts[g.areas[0].main].thr = 6
+	const hqd = settle(apply(g, { t: 'ability', player: 0, uid: hq, ab: 0 }))
+	assert.equal(hqd.insts[hqd.areas[0].main].thr, 4)
+
+	// Madame Masque finds her side scheme; with it in play she puts 2 more threat on it
+	const masque = put(g, '56027', 'env', -1)
+	g.insts[masque].zone = 'dealt'
+	const scheme = inDeck(g, '56025')
+	const found = settle(reveal(g, '56027').g)
+	assert.equal(found.insts[scheme].zone, 'side')
+	const again = settle(reveal(found, '56027').g)
+	assert.equal(again.insts[scheme].thr, found.insts[scheme].thr + 2)
+	const steps = (code: string) => parse(card(code)).abilities.find((a) => a.timing === 'boost')!.steps
+	assert.deepEqual(steps('56026'), [{ k: 'attachSelf', who: 'named:the hood', or: 'villain' }])
+	assert.equal(steps('56027')[0].k, 'boostPlus')
+	// The Hood isn't here, so the boost card goes on the villain
+	const mantle = inDeck(g, '56026')
+	const worn = resolveSteps(g, steps('56026'), { area: 0, player: 0, src: mantle })
+	assert.equal(worn.insts[mantle].host, worn.areas[0].villain)
+	// In Too Deep: with no minion it surges
+	const deep = put(g, '56023', 'env', -1)
+	g.insts[deep].zone = 'dealt'
+	g.areas[0].encDeck = g.areas[0].encDeck.filter((u) => u !== deep)
+	g.areas[0].encDeck = g.areas[0].encDeck.filter((u) => g.insts[u].code !== '56023')
+	for (const x of Object.values(g.insts)) if (x.zone === 'engaged') x.zone = 'removed'
+	const r = reveal(g, '56023').g
+	const answer = (x: Game) => apply(x, { t: 'answer', player: 0, value: 1 })
+	const done = apply(r, { t: 'answer', player: 0, value: 1 })
+	assert.ok(done.log.some((l) => /^Surge: /.test(l.t)))
+	assert.deepEqual(parse(card('56023')).abilities[0].steps.filter((s) => s.k === 'manual'), [])
+	assert.equal(parse(card('56026')).notes.length, 0)
+})

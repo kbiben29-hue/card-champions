@@ -207,7 +207,9 @@ export type Step =
 	/** is there threat on your suit form upgrade? */
 	| { k: 'ifSuit'; yes: Step[]; no: Step[] }
 	| { k: 'shuffleIn' }
-	| { k: 'attachSelf'; who: Who }
+	| { k: 'attachSelf'; who: Who; /** where it goes when `who` isn't there */ or?: Who }
+	/** Hunted: a minion from the encounter deck or discard pile comes to you, stunned, with this card on it */
+	| { k: 'hunted' }
 	/** this card goes on an ally, who then changes sides (Beguiled); that: the ally just discarded from the deck */
 	| { k: 'attachAlly'; by: 'cost' | 'thw' | 'that'; low?: true; mine?: true; fresh?: true }
 	/** already done by turnSides() */
@@ -280,7 +282,7 @@ export type Step =
 	/** look at the top card of any player or encounter deck, chosen by its facedown top card */
 	| { k: 'peek' }
 	| { k: 'drawUp' }
-	| { k: 'boostPlus'; n: Num }
+	| { k: 'boostPlus'; n: Num; /** not while a card with this name is in play */ unless?: string }
 	| { k: 'ifControl'; what: string; steps: Step[] }
 	| { k: 'ifSolo'; yes: Step[]; no: Step[] }
 	| { k: 'advanceScheme' }
@@ -2885,6 +2887,15 @@ export function parse(c: CardData, alterName?: string): Parsed {
 				const go: Step[] = [{ k: 'energy', to: 'pulsar' }, ...effect('Ready your hero.', names, villainNames)]
 				return `${D({ k: 'ifTrait', trait: 'pulsar energy form', yes: [{ k: 'phaseRetaliate', n: 1 }, ...go], no: go })}.`
 			})
+			// Tigra and her nemesis set
+			.replace(/remove 1 threat from a scheme\. Remove 1 additional threat for each minion engaged with you\./, () => `${D({ k: 'thwart', n: { mul: 1, count: 'minion engaged with you', plus: 1 }, from: 'scheme' })}.`)
+			.replace(/Each minion engage3d with you activates against you\. If no minions activate this way, In Too Deep gains surge\./, () => `${D({ k: 'traitAttack', trait: '', mine: true, acts: true })}. ${D({ k: 'otherwise', steps: [{ k: 'surge' }] })}.`)
+			.replace(/^Attach to The Hood\. Otherwise, attach to the villain\./, () => `${D({ k: 'attachSelf', who: 'named:the hood', or: 'villain' })}.`)
+			// Madame Masque: When Revealed finds the scheme, her boost counts two more icons
+			.replace(/^Place 2 threat on the Criminal Under(?:wold|world) side scheme\. Otherwise, (find Criminal Underworld and reveal it\.|this card gains \[boost\]\[boost\]\.)/, (_w, or: string) => {
+				const here = D({ k: 'ifInPlay', name: 'criminal underworld', not: false, steps: [{ k: 'threat', n: 2, on: 'named:criminal underworld' }] })
+				return /^find/.test(or) ? `${here}. ${D({ k: 'otherwise', steps: [{ k: 'encSearch', what: 'Criminal Underworld', then: 'reveal', discard: true }] })}.` : `${D({ k: 'boostPlus', n: 2, unless: 'criminal underworld' })}. ${here}.`
+			})
 			// Hercules: gifts and labors
 			.replace(/[Pp]ut the top card of the \[*gift\]* deck into play\./, () => `${D({ k: 'hercules', do: 'gift' })}.`)
 			.replace(/If there is no \[*labor\]* card in play, reveal the top card of the \[*labor\]* deck\./, () => `${D({ k: 'hercules', do: 'labor' })}.`)
@@ -3353,7 +3364,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		}
 		if ((m = line.match(/^attach to (an? .+?|your identity|the villain|.+?)(?:\.|$)/i))) {
 			out.attach = m[1]
-			const rest = line.slice(m[0].length).trim()
+			// attachHost() already falls back to the villain
+			const rest = line.slice(m[0].length).trim().replace(/^otherwise, attach to the villain\.?\s*/i, '')
 			if (/^hero form only/i.test(line)) out.formOnly = 'hero'
 			if (!rest) continue
 			line = rest
@@ -3375,6 +3387,12 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			continue
 		}
 		constant(line)
+	}
+	// Hunted: the minion it asks for is chosen as it enters play
+	const hunt = out.notes.findIndex((n) => /^as an additional cost to play this upgrade, search the encounter deck and discard pile for a minion/i.test(n))
+	if (hunt >= 0) {
+		const text = out.notes.splice(hunt).join(' ')
+		out.abilities.push({ timing: 'forcedResponse', trigger: `After ${c.n} enters play`, window: windowOf(`After ${c.n} enters play`), cost: [], steps: [{ k: 'hunted' }], text })
 	}
 	for (const ab of out.abilities) ab.steps = massSteps(ab.steps)
 	// Wasp Sting: one action for each size, so it is one event that asks what size you are

@@ -571,6 +571,7 @@ function fitsEach(g: Game, x: Inst, t: Inst, e: Each, p: number): boolean {
 	const kind = { minion: t.zone === 'engaged', enemy, villain: t.zone === 'villain', ally, hero, identity: ident, heroOrAlly: hero || ally, friendly: ident || ally, character: ident || ally || enemy }[e.kind]
 	if (!kind || (e.mine && (ident ? t.owner : t.ctrl) !== p)) return false
 	if (e.trait && !hasAny(g, t.uid, [e.trait]) && plainTrait(face(t).n) !== e.trait) return false
+	if (e.holds && !holding(g, t.uid, e.holds)) return false
 	return !(e.tough && !t.tough) && !(e.left !== undefined && stat(g, t.uid, 'hp') - t.dmg !== e.left) && x.area === t.area
 }
 /** Does this card's bonus go to `t`? */
@@ -1994,7 +1995,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 		const ab = has(bc, 'boostS') && off !== 'both' ? P(g, b).abilities.find((a) => a.timing === 'boost') : undefined
 		for (const st of ab?.steps ?? []) {
 			if (st.k === 'attackGains') j.gains.push(st.kw)
-			else if (st.k === 'boostPlus') boost += nval(g, st.n, j.area, 0, j.target, b)
+			else if (st.k === 'boostPlus') boost += st.unless && named(g, j.area, st.unless).length ? 0 : nval(g, st.n, j.area, 0, j.target, b)
 			else if (st.k === 'extraBoost') {
 				for (let k = 0; k < st.n; k++) {
 					const nb = drawEncounter(g, j.area)
@@ -4176,6 +4177,7 @@ function spend(g: Game, p: number, cost: number, pay: number[], paidFor: number)
 // ───────── targets for effect steps ─────────
 
 /** is a card with this name (lower case) attached to it? */
+const huntable = (g: Game, area: number) => [...g.areas[area].encDeck, ...g.areas[area].encDiscard].filter((u) => C(g, u).t === 'minion')
 const holding = (g: Game, u: number, name: string) => attachments(g, u).some((a) => face(a).n.toLowerCase() === name)
 /** a copy of your set-aside card that isn't in play (made when first needed, so older saved games have them too) */
 function asideCopy(g: Game, p: number, name: string): number | undefined {
@@ -5051,6 +5053,31 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				reveal(u)
 				ar.encDeck = shuffle(g, ar.encDeck)
 			}
+			return false
+		}
+		case 'hunted': {
+			const ar = g.areas[area]
+			const opts = huntable(g, area)
+			if (!opts.length) return next()
+			const u = opts.length === 1 ? opts[0] : j.pick
+			if (u === undefined || !opts.includes(u)) {
+				ask(g, { who: p, kind: 'searchPick', options: opts, text: `${srcName}: choose a minion. It comes to you stunned.`, card: src })
+				return false
+			}
+			j.pick = undefined
+			j.i++
+			ar.encDeck = ar.encDeck.filter((x) => x !== u)
+			ar.encDiscard = ar.encDiscard.filter((x) => x !== u)
+			shuffle(g, ar.encDeck)
+			I(g, u).ctrl = p
+			encIntoPlay(g, u, p)
+			const x = g.insts[src]
+			if (x) {
+				x.host = u
+				tell(g, 'attachedTo', src, { host: u })
+			}
+			setStatus(g, u, 'stun')
+			entered(g, u)
 			return false
 		}
 		case 'redirectAttack': {
@@ -6416,7 +6443,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			return next()
 		}
 		case 'attachSelf': {
-			const t = fixedTargets(g, s.who, ctx) ?? targetsFor(g, s.who, ctx)
+			let t = fixedTargets(g, s.who, ctx) ?? targetsFor(g, s.who, ctx)
+			if (!t.length && s.or) t = fixedTargets(g, s.or, ctx) ?? targetsFor(g, s.or, ctx)
 			const x = g.insts[src]
 			if (x && t.length) {
 				g.areas[area].encDiscard = g.areas[area].encDiscard.filter((u) => u !== src)
@@ -7762,6 +7790,7 @@ export function playProblem(g: Game, p: number, uid: number, free = false): stri
 		const x = (['attack', 'thwart', 'defend'] as const).map((k) => (tag.includes(k === 'defend' ? 'defense' : k) ? banned(g, k, pl.ident) : undefined)).find(Boolean) ?? (tag.includes('attack') || traitWords(c).includes('attack') ? banned(g, 'attackEvent', pl.ident) : undefined)
 		if (x) return `${face(x).n} says you can't`
 	}
+	if (pr.abilities.some((a) => a.steps.some((s) => s.k === 'hunted')) && !huntable(g, g.players[p].area).length) return 'no minion to search for'
 	if (pr.attach && c.t !== 'event' && !attachTargets(g, p, pr.attach, uid).length) return 'nothing to attach it to'
 	const cost = costOf(g, p, uid)
 	if (!free && !affordable(g, p, cost, [uid], uid)) {

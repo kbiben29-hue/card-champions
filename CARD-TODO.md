@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**84 of 209 jobs done. 2717 of 4188 cards (65%) need nothing more.**
+**85 of 209 jobs done. 2723 of 4188 cards (65%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (65/71)
+## 2. Heroes (66/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -111,7 +111,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-magik** ~~Magik (Illyana Rasputin)~~
 - [x] **H-spectrum** ~~Spectrum (Monica Rambeau)~~
 - [x] **H-maria_hill** ~~Maria Hill (Maria Hill)~~
-- [ ] **H-tigra** Tigra (Greer Nelson) · 9
+- [x] **H-tigra** ~~Tigra (Greer Nelson)~~
 - [ ] **H-hulkling** Hulkling (Teddy Altman) · 9
 - [ ] **H-wonder_man** Wonder Man (Simon Williams) · 15
 - [ ] **H-echo** Echo (Maya Lopez) · 11

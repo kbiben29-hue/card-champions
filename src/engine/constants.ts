@@ -70,7 +70,7 @@ export type Whom = Subject | { scheme: 'main' | 'side' | 'other' | 'otherSide' }
 export type At = 'self' | 'attached' | 'villain' | 'minion' | 'side' | { hosting: string }
 
 export type Kind = 'minion' | 'enemy' | 'character' | 'friendly' | 'ally' | 'hero' | 'heroOrAlly' | 'identity' | 'villain'
-export interface Each { kind: Kind; trait?: string; /** controlled by the player this card belongs to */ mine?: true; tough?: true; /** exactly this many hit points left */ left?: number }
+export interface Each { kind: Kind; trait?: string; /** controlled by the player this card belongs to */ mine?: true; tough?: true; /** has a card with this name attached */ holds?: string; /** exactly this many hit points left */ left?: number }
 /** hero: the player's identity; attached: what this card is attached to; self: this card; or everyone who fits; or a name */
 export type Subject = 'hero' | 'attached' | 'villain' | 'self' | { each: Each } | { name: string } | { card: Some }
 /** encounter cards wherever they are (also while they are being revealed) */
@@ -387,6 +387,8 @@ export function readGrant(sentence: string, c: CardData, known: (name: string) =
 		const q = readGrant(`${w[1]}'s attacks ${w[3]}`, c, known, traits)
 		return q && [{ ...q[0], kw: [...q[0].kw!, [`lose:${w[2]}`, 1]], ...under }]
 	}
+	// Tigra: "Each minion with a copy of Hunted attached loses guard."
+	if ((w = s.match(/^each minion with a copy of (.+?) attached loses (guard)$/i))) return [{ who: { each: { kind: 'minion', holds: w[1].toLowerCase() } }, kw: [[`lose:${w[2].toLowerCase()}`, 1]], ...under }]
 	// somebody else's keywords or traits
 	if ((w = s.match(/^(.+?) gains (the printed keywords of each other .+ minion|the trait of each environment in play|each trait on your identity)$/i))) {
 		const who = readSubject(w[1], known, ident)
