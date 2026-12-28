@@ -6772,3 +6772,32 @@ test('Spider-Ham: "spend a resource" asks before it takes counters, and autoplay
 	assert.deepEqual(it, { t: 'counters', player: 0, n: 2 })
 	assert.equal(autoIntent(apply(auto.g, it))!.t, 'play')
 })
+
+test('SP//dr: the second card starts as the Suit, and swaps sides and exhaustion with the identity', () => {
+	let g = ready(game('rhino', ['spdr']))
+	const me = g.players[0].ident
+	const other = Object.values(g.insts).find((x) => x.code === '31001b')!.uid
+	assert.equal(g.insts[other].zone, 'play')
+	// Peni exhausts the Suit to draw, so it comes up exhausted as the hero
+	g.insts[other].ex = true
+	g = apply(g, { t: 'flip', player: 0 })
+	assert.deepEqual([g.insts[me].code, g.insts[other].code, g.insts[me].ex, g.insts[other].ex], ['31001a', '31002b', true, false])
+	g.players[0].flippedThisRound = false
+	g = apply(g, { t: 'flip', player: 0 })
+	assert.deepEqual([g.insts[me].code, g.insts[other].code, g.insts[me].ex, g.insts[other].ex], ['31002a', '31001b', false, true])
+	// an older save: the Suit as her alter-ego and no second card
+	delete g.insts[other]
+	g.players[0].alter = g.insts[me].code = '31001b'
+	g.players[0].flippedThisRound = false
+	g = apply(g, { t: 'flip', player: 0 })
+	assert.deepEqual([g.players[0].alter, g.insts[me].code], ['31002a', '31001a'])
+	assert.equal(Object.values(g.insts).filter((x) => x.code === '31002b' && x.zone === 'play').length, 1)
+})
+
+test("SP//dr: Peni's Maintenance exhausts the Suit and draws 2", () => {
+	const g = ready(game('rhino', ['spdr']))
+	const other = Object.values(g.insts).find((x) => x.code === '31001b')!.uid
+	const n = g.players[0].hand.length
+	const a = settle(apply(g, { t: 'ability', player: 0, uid: g.players[0].ident, ab: 1 }))
+	assert.deepEqual([a.insts[other].ex, a.players[0].hand.length], [true, n + 2])
+})

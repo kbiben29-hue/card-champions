@@ -1514,6 +1514,7 @@ export function newGame(s: Setup): Game {
 		log(g, `${sc.name}: ${card(ar.villainSeq[0]).n} (${card(ar.villainSeq[0]).stage ?? ''}) and ${mc.n}.`)
 	})
 	// identity setup: cards that start in play are there before the first hand is drawn, searches come after the mulligans
+	for (const p of g.players) if (p.set === 'spdr') make(g, '31001b', p.id, p.area, 'play')
 	for (const p of g.players)
 		for (const ab of parse(card(p.alter), card(p.hero).n).abilities.filter((a) => a.timing === 'setup')) {
 			const src = p.ident
@@ -7926,9 +7927,32 @@ function flip(g: Game, p: number, free = false, to = otherForms(g, p).find((c) =
 	const h = heroOf(g, p)
 	h.code = pl.form === 'hero' ? pl.hero : pl.alter
 	log(g, `${pl.name} flips to ${formName(g, p, to)}.`, p)
+	if (pl.set === 'spdr') flipSuit(g, p)
 	const ev = { area: pl.area, player: p, to: pl.form, old, card: h.uid }
 	emit(g, { on: 'changed', ...ev })
 	emit(g, { on: 'changing', ...ev })
+}
+
+/** SP//dr's second two-sided card: the Suit (inactive) beside Peni Parker, the SP//dr upgrade beside the active Suit. */
+function flipSuit(g: Game, p: number) {
+	const pl = g.players[p]
+	const h = heroOf(g, p)
+	const x = Object.values(g.insts).find((x) => x.ctrl === p && x.uid !== pl.ident && /^(31001b|31002b)$/.test(x.code))
+	if (!x) return
+	x.code = pl.form === 'hero' ? '31002b' : '31001b'
+	x.used = undefined
+	// ready or exhausted stays with the physical card, and the two swap places
+	;[h.ex, x.ex] = [x.ex, h.ex]
+}
+
+/** Older SP//dr saves had the inactive Suit as her alter-ego and no second card. */
+function mendSuit(g: Game) {
+	for (const p of g.players.filter((p) => p.alter === '31001b')) {
+		p.alter = '31002a'
+		const h = heroOf(g, p.id)
+		if (p.form === 'alter') h.code = '31002a'
+		make(g, p.form === 'hero' ? '31002b' : '31001b', p.id, p.area, 'play')
+	}
 }
 
 /** Which of a card's abilities playing it uses. Solar Beam has one for each mass form: the one that does something now. */
@@ -8119,6 +8143,7 @@ function lay(g: Game, p: number, uid: number, target?: number, via?: string) {
 export function apply(g0: Game, it: Intent): Game {
 	const g: Game = structuredClone(g0)
 	g.banner = undefined
+	mendSuit(g)
 	const p = it.player
 	const pl = g.players[p]
 	const ctx = (src: number): Ctx => ({ area: pl.area, player: p, src })

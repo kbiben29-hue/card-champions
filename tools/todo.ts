@@ -15,6 +15,9 @@ const FILE = new URL('../CARD-TODO.md', import.meta.url)
 
 /** Cards that are finished although the checker can't tell (special code in the engine, or truly a by-hand card): code → why. */
 const HANDLED: Record<string, string> = {
+	'31001b': 'flipSuit(): turns into the SP//dr upgrade and swaps ready / exhausted with the identity',
+	'31002a': 'newGame() puts the inactive Suit into play; the action works by itself',
+	'31002b': 'flipSuit(): turns back into the inactive Suit',
 	'30002': 'the silly action (high five, voice, tongue) can only be done by hand; the rest works by itself',
 	'30004': 'same',
 	'30005': 'same',

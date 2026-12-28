@@ -147,7 +147,8 @@ export function heroes(): HeroInfo[] {
 	const seen = new Set<string>()
 	for (const h of CARDS) {
 		if (h.t !== 'hero' || !h.st || !h.back || seen.has(h.st)) continue
-		const a = maybeCard(h.back)
+		// SP//dr is two two-sided cards: her alter-ego is Peni Parker, not the back of the Suit
+		const a = maybeCard(h.st === 'spdr' ? '31002a' : h.back)
 		if (!a) continue
 		seen.add(h.st)
 		const kit: [string, number][] = []

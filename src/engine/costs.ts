@@ -120,6 +120,8 @@ function one(p: string, names: string[]): Cost[] {
 	const isThis = (w: string) => whoOf(w, names) === 'thisCard' || /^this (?:card|ally|upgrade|support)$/i.test(w) || (!!names[2] && names[2].length > 3 && norm(w).startsWith(norm(names[2])))
 	const isHero = (w: string) => whoOf(w, names) === 'hero'
 	const onHero = event ? { hero: true as const } : {}
+	// Peni's "Exhaust SP//dr Suit" is the other card in play, not her own identity
+	if (/^exhaust sp\/\/dr suit$/i.test(p)) return [{ k: 'cards', act: 'exhaust', from: 'play', what: [{ kind: 'card', name: 'sp//dr suit' }], n: 1, text: p }]
 	if ((m = p.match(/^exhaust (.+)$/i))) {
 		if (isThis(m[1])) return [{ k: 'exhaust' }]
 		if (isHero(m[1])) return [{ k: 'exhaust', ...onHero }]

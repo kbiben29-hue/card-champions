@@ -54,3 +54,7 @@ his table). `ionic` step = tuck from discard (max 3) / take back / spend as a co
   **Spider-Ham**: rule `spendCtr` = toon counters are [wild] resources, never taken unasked. Intent `counters` (n = how many in all) moves them from the hero to `Player.pool` / `Player.toons` (`setAside()`); `spend()` / `payRes()` / `spendRes` use other pool resources first (`toonsSpent()`),
   and what is left goes back after the card is paid, at the end of the action or of the phase. `toonGap()` = how many more would make something payable: named in window and choice labels ("spends 1 toon counter", picking it is the yes), in `playProblem()`'s hint, and set aside by autoplay (`toonsToPlay()`).
   Hero form only. A When Revealed cost and additional costs to attack / flip count only counters already set aside. Board `Counters`: tap to spend, tap again to put back (dock, card viewer, questions).
+
+## SP//dr (`spdr`)
+
+Two two-sided cards: identity 31001a (Suit) / 31002a (Peni Parker, set in `heroes()`), plus a second Inst, 31001b (inactive Suit, beside Peni) / 31002b (SP//dr upgrade). `flipSuit()` swaps its side and swaps ready / exhausted with the identity; `mendSuit()` repairs older saves. Peni's "Exhaust SP//dr Suit" cost names the second card (`costs.ts`).
