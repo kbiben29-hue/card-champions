@@ -97,6 +97,8 @@ export type Rule =
 	| { k: 'only'; if: Cond }
 	| { k: 'max'; n: number; per: 'player' | 'host' | 'round' | 'phase'; trait?: string }
 	| { k: 'need'; r: string }
+	/** "You cannot have more than 1 Shapeshift upgrade in play": on your identity, checked by rulesProblem() */
+	| { k: 'cap'; n: number; trait: string }
 	| { k: 'spendIn'; form: 'hero' | 'alter' }
 	/** doesn't count against the ally limit / toward the hand size */
 	| { k: 'free'; if?: Cond[] }
@@ -446,6 +448,7 @@ function readRule(s: string): Rule[] | null {
 	if ((m = t.match(/^your (\S+) cards lose temporary$/))) return [{ k: 'keepTemp', trait: plainTrait(m[1]) }]
 	if (/^(?:while this card is not attached to the main scheme, (?:he|she|it) gains: ["“])?the first player gains control of (?:this card|him|her|it)$/.test(t)) return [{ k: 'firstPlayers' }]
 	if ((m = t.match(/^(?:max|limit) (\d+) per (player|ally|minion|enemy|character|identity|scheme|side scheme|encounter card|round|phase)$/))) return [{ k: 'max', n: Number(m[1]), per: m[2] === 'player' || m[2] === 'round' || m[2] === 'phase' ? m[2] : 'host' }]
+	if ((m = t.match(/^you cannot have more than (\d+) (\S+) upgrades? in play$/))) return [{ k: 'cap', n: Number(m[1]), trait: plainTrait(m[2]) }]
 	if ((m = t.match(/^max (\d+) (\S+) card per player$/))) return [{ k: 'max', n: Number(m[1]), per: 'player', trait: plainTrait(m[2]) }]
 	if ((m = t.match(/^requirement \(((?:\[(?:energy|mental|physical|wild)\]\s*)+)\)/))) return [{ k: 'need', r: [...m[1].matchAll(/\[(\w)/g)].map((x) => x[1]).join('') }]
 	if ((m = t.match(/^spend this card only in (hero|alter-ego) form$/))) return [{ k: 'spendIn', form: m[1] === 'hero' ? 'hero' : 'alter' }]

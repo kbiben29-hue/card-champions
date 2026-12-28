@@ -56,6 +56,10 @@ export type Step =
 	| { k: 'heal'; n: Num | 'all'; who: Who }
 	| { k: 'status'; s: 'stun' | 'conf' | 'tough'; who: Who }
 	| { k: 'ready'; who: Who }
+	/** your upgrades with this trait; other: not the one that just entered play */
+	| { k: 'myKind'; act: 'discard' | 'ready'; trait: string; other?: true }
+	/** Skrull Business: the card just discarded from a deck goes facedown under this scheme */
+	| { k: 'hoard' }
 	| { k: 'exhaust'; who: Who }
 	| { k: 'surge'; that?: true }
 	/** by: milled = when the step before discarded / exhausted no cards, whatever happened since */
@@ -68,7 +72,7 @@ export type Step =
 	/** Unleash Nova Force: until the end of the round, defeating an enemy or emptying a scheme readies you and draws 1 */
 	| { k: 'novaForce' }
 	/** on: plus whatever is printed on this card of yours (Storm's Crown) */
-	| { k: 'resource'; r: string; on?: string; n?: Num }
+	| { k: 'resource'; r: string; on?: string; n?: Num; kin?: number }
 	| { k: 'discardRandom'; n: number; each?: boolean }
 	| { k: 'discardControl'; kinds: string[] }
 	| { k: 'nemesis' }
@@ -1473,6 +1477,8 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const w = villainNames.some((v) => v.toLowerCase() === t) || t === 'the villain' || t === 'him' || t === 'her' ? 'villain' : whoOf(m[1], names)
 		return w ? [{ k: 'status', s: 'tough', who: w }] : null
 	}
+	if ((m = s.match(/^discard each (other )?(\w+) upgrades? you control$/i))) return [{ k: 'myKind', act: 'discard', trait: m[2].toLowerCase(), ...(m[1] ? { other: true as const } : {}) }]
+	if ((m = s.match(/^ready your (shapeshift) upgrade$/i))) return [{ k: 'myKind', act: 'ready', trait: m[1].toLowerCase() }]
 	if ((m = s.match(/^(ready|exhaust) (.+)$/i))) {
 		const w = whoOf(m[2], names)
 		return w ? [{ k: m[1].toLowerCase() === 'ready' ? 'ready' : 'exhaust', who: w } as Step] : null
@@ -2602,6 +2608,7 @@ function cardMoment(c: CardData, ab: Ability, t0: string): Moment | null {
 	if ((m = t.match(/^after (.+) is discarded from the top of your deck$/)) && mine(m[1])) return { on: 'milled', self: true }
 	if ((m = t.match(/^after an? (.+ minion) is discarded from the top of the encounter deck$/))) return { on: 'encMilled', what: m[1] }
 	if (/^after you discard a card from the top of the deck$/.test(t)) return { on: 'milled', ...you }
+	if (/^after any number of cards are discarded from the top of a player's deck$/.test(t)) return { on: 'milled' }
 	if (/^after (your deck runs out of cards|a player resets their deck)$/.test(t)) return { on: 'deckReset', ...(/your/.test(t) ? you : {}) }
 	if (/^after the encounter deck resets$/.test(t)) return { on: 'encReset' }
 	// counters
@@ -2650,6 +2657,7 @@ function cardBody(c: CardData, m: Moment, body: string): string {
 			.replace(/increase or decrease the number of boost icons on that card by 1 for this count/i, D({ k: 'choose', options: [{ label: '1 boost icon fewer', steps: [{ k: 'icons', n: -1 }] }, { label: '1 boost icon more', steps: [{ k: 'icons', n: 1 }] }] }))
 	if (m.on === 'playingAny') b = b.replace(/cancel (?:its effects|the effects of that event)(?: and discard it)?/i, D({ k: 'cancelPlay' })).replace(/⟫ and d/i, '⟫. D')
 	if (m.on === 'milled' && m.self) b = b.replace(/shuffle it back into your deck/i, D({ k: 'thatTo', to: 'deckShuffle' })).replace(/put (?:him|her|it) into play under your control/i, D({ k: 'putThat' })).replace(/add it to your hand/i, D({ k: 'thatTo', to: 'hand' }))
+	if (m.on === 'milled' && !m.self) b = b.replace(/place those cards facedown under this scheme/i, D({ k: 'hoard' }))
 	if (m.on === 'played' || m.on === 'spent') b = b.replace(/return that event to your hand(?: from your discard pile| after resolving its effects)?/i, D({ k: 'thatTo', to: 'hand' }))
 	if (m.on === 'spent') b = b.replace(/that event (?:deals|removes) (\d+) additional (?:damage|threat)/i, (_w, n) => D({ k: 'powerPlus', n: Number(n) })).replace(/place (\d+) all-purpose counters? on that support after it enters play/i, (_w, n) => D({ k: 'counter', n: Number(n), who: 'that' }))
 	if (m.on === 'dealing') b = b.replace(/remove 1 [\w ]*counter from here instead/i, D({ k: 'counter', n: -1, who: 'thisCard' }, { k: 'cancelDeal' }))
@@ -2921,6 +2929,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/^Move 1 chi counter from Iron Fist to this card\./, () => `⟪cost ${JSON.stringify({ k: 'counter', n: 1, hero: true })}⟫ → ${D({ k: 'counter', n: 1 })}.`)
 			.replace(/[Rr]emove (\d+) chi counters? from Iron Fist(?= →)/, (_w, n) => `⟪cost ${JSON.stringify({ k: 'counter', n: Number(n), hero: true })}⟫`)
 			.replace(/→ ready him\./, '→ ready your hero.')
+			.replace(/generate a \[wild\] resource \(\[wild\] \[wild\] resources instead if paying for a Hulkling card\)\./, () => `${D({ k: 'resource', r: 'w', kin: 1 })}.`)
+			.replace(/Find Super Skrull\. Put him into play engaged with you and attach Fantastic Powers to him\./, () => `${D({ k: 'encSearch', what: 'Super Skrull', then: 'engage', discard: true })}. ${D({ k: 'attachSelf', who: 'named:super skrull' })}.`)
 			.replace(/generate \[wild\]\[wild\] resources\./, () => `${D({ k: 'resource', r: 'ww' })}.`)
 			.replace(/^Move all chi counters from your identity to this card\./, () => `${D({ k: 'takeCounters' })}.`)
 			// … his nemesis, Davos, and the Crane Daughters tucked under him

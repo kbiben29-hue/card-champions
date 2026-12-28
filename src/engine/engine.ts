@@ -1677,6 +1677,7 @@ function endPlayerPhase(g: Game, area: number) {
 		const pl = g.players[p]
 		if (pl.out) continue
 		pl.pool = ''
+		pl.kin = undefined
 		pl.gained = pl.gainedRound
 		pl.tireless = undefined
 		for (const x of Object.values(g.insts)) if (x.area === area && x.hush === 'phase') x.hush = undefined
@@ -4110,7 +4111,13 @@ function covers(g: Game, rs: string, cost: number, paidFor?: number): boolean {
 	return !need || pays(rs, { k: 'res', n: need.r.length, r: need.r }, need.r.length)
 }
 /** the pool, as it counts for this card */
-const poolFor = (g: Game, p: number, paidFor?: number) => worthFor(g, g.players[p].pool, paidFor)
+const poolFor = (g: Game, p: number, paidFor?: number) => worthFor(g, g.players[p].pool + kinFor(g, p, paidFor), paidFor)
+/** the extra [wild] that are there only while you pay for one of your identity's own cards */
+function kinFor(g: Game, p: number, paidFor?: number): string {
+	const pl = g.players[p]
+	if (!pl.kin || paidFor === undefined || C(g, paidFor).f !== 'hero' || C(g, paidFor).st !== C(g, pl.ident).st) return ''
+	return 'w'.repeat(Math.min(pl.kin, [...pl.pool].filter((r) => r === 'w').length))
+}
 /** Can the player pay `cost` from hand (without the `exclude` cards) and their resource pool? */
 export function affordable(g: Game, p: number, cost: number, exclude: number[], paidFor?: number) {
 	return covers(g, poolFor(g, p, paidFor) + g.players[p].hand.filter((u) => !exclude.includes(u)).map((u) => resourcesOf(g, u, paidFor)).join(''), cost, paidFor)
@@ -4155,14 +4162,16 @@ function spend(g: Game, p: number, cost: number, pay: number[], paidFor: number)
 	const cards = pay.filter((u) => pl.hand.includes(u) && u !== paidFor)
 	const rs = cards.map((u) => resourcesOf(g, u, paidFor)).join('')
 	const worth = (s: string) => worthFor(g, s, paidFor)
-	if (!covers(g, worth(pl.pool) + rs, cost, paidFor)) return false
+	const pool = pl.pool + kinFor(g, p, paidFor)
+	if (!covers(g, worth(pool) + rs, cost, paidFor)) return false
 	// the pool first, but only what is needed
-	let used = pl.pool
+	let used = pool
 	for (let k = used.length - 1; k >= 0; k--) {
 		const less = used.slice(0, k) + used.slice(k + 1)
 		if (covers(g, worth(less) + rs, cost, paidFor)) used = less
 	}
 	for (const r of used) pl.pool = pl.pool.replace(r, '')
+	if (used) pl.kin = undefined
 	g.paid = worth(used) + rs
 	// "Limit once per card": the next card you pay for is another one
 	for (const x of Object.values(g.insts)) if (x.ctrl === p && x.used) x.used = x.used.filter((n) => n < 200 || n >= 300)
@@ -4532,7 +4541,27 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const from = s.on === 'energy form' ? energyForms(g, p).find((x) => !x.facedown) : s.on ? table(g, area).find((x) => x.ctrl === p && isWhat(g, x.uid, s.on!)) : undefined
 			const r = s.r.repeat(s.n === undefined ? 1 : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)) + (from ? printedRes(g, from.uid) : '')
 			g.players[p].pool += r
-			log(g, `${srcName}: +${r.length} resource.`, p)
+			if (s.kin) g.players[p].kin = (g.players[p].kin ?? 0) + s.kin
+			log(g, `${srcName}: +${r.length} resource${s.kin ? ` (${r.length + s.kin} for a ${heroName(g, p)} card)` : ''}.`, p)
+			return next()
+		}
+		case 'myKind': {
+			const mine = Object.values(g.insts).filter((x) => x.ctrl === p && x.zone === 'play' && face(x).t === 'upgrade' && traitWords(face(x)).includes(s.trait) && !(s.other && x.uid === ctx.that))
+			ctx.did = mine.length > 0
+			for (const x of mine)
+				if (s.act === 'ready') readyCard(g, x.uid, ctx)
+				else {
+					log(g, `${srcName}: ${nameOf(g, x.uid)} is discarded.`, p)
+					discard(g, x.uid)
+				}
+			return next()
+		}
+		case 'hoard': {
+			const u = ctx.that
+			if (u !== undefined && g.insts[u]?.zone === 'discard') {
+				log(g, `${nameOf(g, u)} goes facedown under ${srcName}.`, g.insts[u].owner)
+				moveTo(g, u, 'removed', { host: src })
+			}
 			return next()
 		}
 		case 'phaseRetaliate': {
@@ -7711,6 +7740,9 @@ const RES_NAME: Record<string, string> = { e: 'energy', m: 'mental', p: 'physica
 export function rulesProblem(g: Game, p: number, uid: number): string | null {
 	const x = I(g, uid)
 	const c = face(x)
+	for (const r of parse(formCard(g, p)).rules)
+		if (r.k === 'cap' && c.t === 'upgrade' && traitWords(c).includes(r.trait) && Object.values(g.insts).filter((y) => y.zone === 'play' && y.ctrl === p && traitWords(face(y)).includes(r.trait)).length >= r.n)
+			return `you can't have more than ${r.n} ${r.trait} upgrade in play`
 	for (const r of parse(c, card(g.players[p].alter).n).rules) {
 		if (r.k === 'only' && !standing(g, x, r.if, p)) return (c.x ?? '').replace(/<[^>]+>|\[\[|\]\]/g, '').match(/play only if (?:S\.H\.I\.E\.L\.D\.|[^.\n])+/i)?.[0].toLowerCase() ?? 'not now'
 		if (r.k === 'max' && r.per === 'player' && Object.values(g.insts).filter((y) => y.zone === 'play' && y.ctrl === p && (r.trait ? traitWords(face(y)).includes(r.trait) : face(y).n === c.n)).length >= r.n) return `max ${r.n} ${r.trait ? `${r.trait} card ` : ''}per player`

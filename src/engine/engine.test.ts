@@ -6462,3 +6462,64 @@ test('Tigra: Hunted takes guard away and brings a stunned minion; her nemesis ca
 	assert.deepEqual(parse(card('56023')).abilities[0].steps.filter((s) => s.k === 'manual'), [])
 	assert.equal(parse(card('56026')).notes.length, 0)
 })
+
+test('Hulkling: one Shapeshift at a time, Alien Physiology, Strike, Skrull Business, Fantastic Powers', () => {
+	const g = ready(game('rhino', ['hulkling']))
+	const me = g.players[0].ident
+	g.players[0].form = 'hero'
+	g.players[0].pool = 'wwwwww'
+	const run = (x: Game, s: Parameters<typeof resolveSteps>[1], src = me) => resolveSteps(x, s, { area: 0, player: 0, src })
+
+	// playing a second shape discards the first and readies Hulkling
+	const winged = put(g, '56032', 'play')
+	const hulk = put(g, '56033', 'hand')
+	g.insts[me].ex = true
+	const two = settle(play(g, hulk))
+	assert.equal(two.insts[winged].zone, 'discard')
+	assert.equal(two.insts[hulk].zone, 'play')
+	assert.equal(two.insts[me].ex, false)
+
+	// in alter-ego form a second one can't be played at all
+	const alter: Game = structuredClone(g)
+	alter.players[0].form = 'alter'
+	assert.match(playProblem(alter, 0, hulk)!, /more than 1 shapeshift/)
+
+	// Shapeshifter Strike readies the shape
+	two.insts[hulk].ex = true
+	const text = parse(card('56037')).abilities[0].steps.filter((s) => s.k === 'myKind')
+	assert.equal(run(two, text).insts[hulk].ex, false)
+
+	// Alien Physiology: 1 wild, 2 for a Hulkling card
+	const a: Game = structuredClone(g)
+	a.players[0].pool = ''
+	const alien = put(a, '56036', 'play')
+	const used = useIt(a, alien)
+	assert.equal(used.players[0].pool, 'w')
+	const own = put(used, '56034', 'hand')
+	assert.equal(costOf(used, 0, own), 2)
+	used.players[0].hand = [own]
+	assert.deepEqual(payFor(used, 0, own), [])
+	assert.equal(settle(play(used, own)).insts[own].zone, 'play')
+	const other = put(used, '01088', 'hand')
+	assert.equal(resourcesOf(used, other).length > 0, true)
+
+	// Skrull Business keeps what is discarded from the deck, until it is defeated
+	const sk: Game = structuredClone(g)
+	const scheme = put(sk, '56056', 'side')
+	sk.insts[scheme].thr = 5
+	const top = sk.players[0].deck.slice(0, 2)
+	const milled = settle(run(sk, [{ k: 'mill', n: 2 }]))
+	for (const u of top) assert.deepEqual([milled.insts[u].zone, milled.insts[u].host], ['removed', scheme])
+	discard(milled, scheme, true)
+	for (const u of top) assert.equal(milled.insts[u].zone, 'discard')
+
+	// Fantastic Powers brings Super Skrull, attaches to him, and he attacks a hero
+	const f: Game = structuredClone(g)
+	// (the nemesis set is already set aside by newGame)
+	const skrull = Object.values(f.insts).find((x) => x.code === '56055')!.uid
+	const r = reveal(f, '56057')
+	const after = settle(r.g)
+	assert.equal(after.insts[skrull].zone, 'engaged')
+	assert.deepEqual([after.insts[r.u].zone, after.insts[r.u].host], ['attached', skrull])
+	assert.ok(after.insts[me].dmg > f.insts[me].dmg)
+})
