@@ -57,7 +57,7 @@ export type Step =
 	| { k: 'status'; s: 'stun' | 'conf' | 'tough'; who: Who }
 	| { k: 'ready'; who: Who }
 	/** your upgrades with this trait; other: not the one that just entered play */
-	| { k: 'myKind'; act: 'discard' | 'ready'; trait: string; other?: true }
+	| { k: 'myKind'; act: 'discard' | 'ready' | 'exhaust' | 'readyOne'; trait: string; other?: true }
 	/** Skrull Business: the card just discarded from a deck goes facedown under this scheme */
 	| { k: 'hoard' }
 	| { k: 'exhaust'; who: Who }
@@ -168,7 +168,7 @@ export type Step =
 	| { k: 'fdBoost'; who: Who | 'thisEnemy'; n: number; discardSelf?: boolean }
 	| { k: 'pick'; who: Who }
 	| { k: 'putThat' }
-	| { k: 'addMilled'; res?: 'energy' | 'mental' | 'physical' | 'wild'; only?: 'resource' }
+	| { k: 'addMilled'; res?: 'energy' | 'mental' | 'physical' | 'wild'; only?: 'resource'; /** identity-specific cards only */ own?: true }
 	| { k: 'clearStatus'; who: Who; s?: 'stun' | 'conf' | 'tough'; all?: true }
 	| { k: 'discardEnvTrait'; trait: string }
 	| { k: 'encMill'; n: Num; until?: string }
@@ -1694,7 +1694,7 @@ function fallback(s: string, names: string[], villainNames: string[]): Step[] | 
 const RES: Record<string, string> = { energy: 'e', mental: 'm', physical: 'p', wild: 'w' }
 /** "Spend a [energy] resource", "Spend [physical][physical] resources" */
 function spendOf(cost: string): Step | null {
-	const m = cost.match(/^spend (?:an? |\d+ )?((?:\[(?:energy|mental|physical|wild)\]\s*)+) resources?\.?$/i)
+	const m = cost.match(/^spend (?:an? |\d+ )?((?:\[(?:energy|mental|physical|wild)\]\s*)+)(?: ?resources?)?\.?$/i)
 	if (!m) return null
 	const rs = [...m[1].matchAll(/\[(\w+)\]/g)].map((x) => RES[x[1].toLowerCase()])
 	return { k: 'spendRes', r: rs[0], n: rs.length }
@@ -3013,6 +3013,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/^Ready Elektra and give her 1 facedown boost card\./, () => `${D({ k: 'ready', who: 'hero' })}. ${D({ k: 'ninja', do: 'hold' })}.`)
 			.replace(/choose to either increase or reduce the damage that attack deals by 3\./, () => `${D({ k: 'choose', options: [{ label: 'That attack deals 3 more damage', steps: [{ k: 'swing', n: 3 }] }, { label: 'That attack deals 3 less damage', steps: [{ k: 'swing', n: -3 }] }] })}.`)
 			.replace(/Put Stealth Mastery on top of your deck\./, () => `${D({ k: 'selfTop' })}.`)
+			// SP//dr: Aunt May & Uncle Ben, Ejection Protocol, SP//dr Command
+			.replace(/discard the top 2 cards of your deck \(top 3 cards instead if you are in alter-ego form\)(?= →)/, () => `⟪cost ${JSON.stringify({ k: 'do', text: 'discard the top 2 cards of your deck (3 in alter-ego form)', steps: [{ k: 'branch', mode: 'form', rows: [{ cond: 'alter-ego form', steps: [{ k: 'mill', n: 3 }] }, { cond: 'hero form', steps: [{ k: 'mill', n: 2 }] }] }] })}⟫`)
+			.replace(/add each SP\/\/dr card discarded this way to your hand\./, () => `${D({ k: 'addMilled', own: true })}.`)
+			.replace(/exhaust each Interface upgrade you control, set your hit point dial to 6, give your identity a tough status card, and flip to alter-ego form\./, () => [{ k: 'myKind', act: 'exhaust', trait: 'interface' }, { k: 'setHp', who: 'hero', n: 6 }, { k: 'status', s: 'tough', who: 'hero' }, { k: 'toAlter', who: 'hero' }].map((s) => D(s as Step)).join('. ') + '.')
+			.replace(/→ ready an Interface upgrade\./, () => `→ ${D({ k: 'myKind', act: 'readyOne', trait: 'interface' })}.`)
 			// Jubilee: the more kinds of resource paid, the more enemies
 			.replace(/Choose X enemies, where X is the number of different resource types .*?used to pay for this event\. Stun and confuse each chosen enemy\./, () => `${D({ k: 'pickMany', who: 'enemy', max: 'types' })}. ${D({ k: 'status', s: 'stun', who: 'picks' })}. ${D({ k: 'status', s: 'conf', who: 'picks' })}.`)
 			.replace(/For each different resource type .*?used to pay for this card, choose an enemy and deal (\d+) damage to it\./, (_w, n) => `${D({ k: 'perType', steps: [{ k: 'dmg', n: Number(n), to: 'enemy' }] })}.`)

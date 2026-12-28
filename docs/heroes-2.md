@@ -57,4 +57,6 @@ his table). `ionic` step = tuck from discard (max 3) / take back / spend as a co
 
 ## SP//dr (`spdr`)
 
-Two two-sided cards: identity 31001a (Suit) / 31002a (Peni Parker, set in `heroes()`), plus a second Inst, 31001b (inactive Suit, beside Peni) / 31002b (SP//dr upgrade). `flipSuit()` swaps its side and swaps ready / exhausted with the identity; `mendSuit()` repairs older saves. Peni's "Exhaust SP//dr Suit" cost names the second card (`costs.ts`).
+Two two-sided cards: identity 31001a (Suit) / 31002a (Peni Parker, set in `heroes()`), plus a second Inst, 31001b (inactive Suit, beside Peni) / 31002b (SP//dr upgrade). `flipSuit()` swaps its side and swaps ready / exhausted with the identity; `mendSuit()` repairs older saves. Peni's "Exhaust SP//dr Suit" cost names the second card (`costs.ts`). Aunt May & Uncle Ben, Ejection Protocol and SP//dr Command are in `known1()`.
+
+Left for the next job (H-spdr), all about paying: Sync Ratio (31001a: exhaust an Interface upgrade, its resources go in the pool, remembered as Sync Ratio's so VEN#m 31003 counts them and Rapid Deployment / Web-Trap stop asking), M.O.R.B.I.U.S. (31027: damage for every resource generated) and Giant Monster Attack (31026: spend [energy] to thwart it).

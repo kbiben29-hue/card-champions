@@ -4767,8 +4767,20 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'myKind': {
 			const mine = Object.values(g.insts).filter((x) => x.ctrl === p && x.zone === 'play' && face(x).t === 'upgrade' && traitWords(face(x)).includes(s.trait) && !(s.other && x.uid === ctx.that))
 			ctx.did = mine.length > 0
+			if (s.act === 'readyOne') {
+				const tired = mine.filter((x) => x.ex).map((x) => x.uid)
+				if (tired.length > 1 && j.pick === undefined) {
+					ask(g, { who: p, kind: 'target', options: tired, text: `${srcName}: ready which upgrade?`, card: src, why: 'pick' })
+					return false
+				}
+				const u = j.pick ?? tired[0]
+				j.pick = undefined
+				if (u !== undefined) readyCard(g, u, ctx)
+				return next()
+			}
 			for (const x of mine)
 				if (s.act === 'ready') readyCard(g, x.uid, ctx)
+				else if (s.act === 'exhaust') x.ex = true
 				else {
 					log(g, `${srcName}: ${nameOf(g, x.uid)} is discarded.`, p)
 					discard(g, x.uid)
@@ -4983,6 +4995,10 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				if (q?.k === 'dmg' && q.to.startsWith('one:')) return targetsFor(g, q.to, ctx, attackTag).length > 0
 				if (q?.k === 'counter' && q.must) return !!fixedTargets(g, q.who!, ctx)?.some((u) => I(g, u).ctr >= (typeof q.n === 'number' && q.n < 0 ? -q.n : 1))
 				if (q?.k === 'payPlay') return payable(g, p, q).length > 0
+				if (q?.k === 'spendRes') {
+					const rs = g.players[p].pool + g.players[p].hand.map((u) => resourcesOf(g, u)).join('') + 'w'.repeat(toonsLeft(g, p))
+					return [...rs].filter((r) => q.r === 'any' || r === q.r || r === 'w').length >= q.n
+				}
 				return !(q?.k === 'attachSelf' && q.who.startsWith('named:') && !fixedTargets(g, q.who, ctx)?.length)
 			})
 			const can = real.length ? real : able.length ? able : s.options
@@ -5491,6 +5507,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				if (!pl.discard.includes(u)) continue
 				if (want && !resourcesOf(g, u).includes(want)) continue
 				if (s.only && C(g, u).t !== s.only) continue
+				if (s.own && C(g, u).f !== 'hero') continue
 				moveTo(g, u, 'hand')
 				log(g, `${srcName}: ${nameOf(g, u)} goes to ${pl.name}'s hand.`, p)
 			}

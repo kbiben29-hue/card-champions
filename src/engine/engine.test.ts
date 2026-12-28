@@ -6801,3 +6801,50 @@ test("SP//dr: Peni's Maintenance exhausts the Suit and draws 2", () => {
 	const a = settle(apply(g, { t: 'ability', player: 0, uid: g.players[0].ident, ab: 1 }))
 	assert.deepEqual([a.insts[other].ex, a.players[0].hand.length], [true, n + 2])
 })
+
+test('SP//dr: Aunt May & Uncle Ben, Ejection Protocol, SP//dr Command and Energy Drain', () => {
+	const start = () => ready(game('rhino', ['spdr']))
+	const use = (g: Game, uid: number, ab = 0) => apply(g, { t: 'ability', player: 0, uid, ab })
+	// May & Ben: 3 cards as Peni, 2 as the hero; only SP//dr cards come back
+	for (const hero of [false, true]) {
+		let g = start()
+		if (hero) g = apply(g, { t: 'flip', player: 0 })
+		const may = put(g, '31007', 'play')
+		const top = ['31004', '01088', '31006'].map((c) => put(g, c, 'hand'))
+		g.players[0].hand = g.players[0].hand.filter((u) => !top.includes(u))
+		for (const u of top) g.insts[u].zone = 'deck'
+		g.players[0].deck.unshift(...top)
+		g = use(g, may)
+		assert.deepEqual(top.map((u) => g.insts[u].zone), ['hand', 'discard', hero ? 'deck' : 'hand'])
+	}
+	let g = apply(start(), { t: 'flip', player: 0 })
+	const me = g.players[0].ident
+	const link = put(g, '31011', 'play')
+	const host = put(g, '31010', 'play')
+	const command = put(g, '31009', 'play')
+	// SP//dr Command: discard a card, then choose which Interface upgrade readies
+	g.insts[link].ex = g.insts[host].ex = true
+	g = use(g, command, 1)
+	g = answer(g, g.players[0].hand[0])
+	g = answer(g, link)
+	assert.deepEqual([g.insts[link].ex, g.insts[host].ex], [false, true])
+	// Ejection Protocol
+	const eject = put(g, '31008', 'play')
+	g.insts[me].dmg = 0
+	g = use(g, eject)
+	assert.equal(g.players[0].form, 'alter')
+	assert.equal(g.insts[me].tough, 1)
+	assert.equal(g.insts[link].ex, true)
+	assert.equal(g.insts[me].dmg, 8) // 14 hit points, dial at 6
+	// Energy Drain in hero form: 3 damage is a choice
+	g = apply(start(), { t: 'flip', player: 0 })
+	g = reveal(g, '31028').g
+	assert.equal(g.queue[0].kind, 'choose')
+	const hurt = answer(g, 1)
+	assert.equal(hurt.insts[hurt.players[0].ident].dmg, 3)
+	// with nothing to spend, spending isn't offered
+	const broke = apply(start(), { t: 'flip', player: 0 })
+	broke.players[0].hand = []
+	const q = reveal(broke, '31028').g.queue[0]
+	assert.ok(q.kind === 'choose' && q.options.length === 1)
+})

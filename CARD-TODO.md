@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**89 of 209 jobs done. 2759 of 4188 cards (66%) need nothing more.**
+**89 of 209 jobs done. 2763 of 4188 cards (66%) need nothing more.**
 
 For Claude, each time:
 
@@ -116,7 +116,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-wonder_man** ~~Wonder Man (Simon Williams)~~
 - [x] **H-echo** ~~Echo (Maya Lopez)~~
 - [x] **H-spiderham** ~~Spider-Ham (Peter Porker)~~
-- [ ] **H-spdr** SP//dr Suit (Peni Parker) · 9
+- [ ] **H-spdr** SP//dr Suit (Peni Parker) · 4
 
 ## 3. Aspect and basic cards (0/26)
 
