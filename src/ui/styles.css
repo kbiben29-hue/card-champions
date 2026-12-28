@@ -5962,3 +5962,36 @@ div.textcard.f-bas {
 	gap: 10px;
 	margin-bottom: 10px;
 }
+
+/* Spider-Ham's toon counters: tap to spend, tap again to put back */
+.toons {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	flex-basis: 100%;
+}
+.toons .toon.toon {
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border-radius: 50%;
+	border: 2.5px solid #000;
+	background: #f7a8c4;
+	color: #000;
+	font-size: 1.4rem;
+	line-height: 1;
+}
+.toons .toon.toon.on {
+	background: #ffd23f;
+	transform: translateY(-5px);
+	box-shadow: 0 0 0 3px #fff;
+}
+.toons small {
+	color: #fff;
+	background: rgba(6, 10, 22, 0.85);
+	border-radius: 8px;
+	padding: 2px 8px;
+}

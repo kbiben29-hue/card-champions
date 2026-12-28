@@ -51,3 +51,6 @@ his table). `ionic` step = tuck from discard (max 3) / take back / spend as a co
 **Echo**: `echo` step (`echo()` in engine.ts). Events under her are zone `removed` with `host` = her identity (`echoUnder()`; another player's is
 `lend()`ed so it goes back to their discard pile). With a Photographic Reflexes in hand (hero form) they are in `asIfInHand()`, cost 2 less, and
 `spend()` discards the Reflexes and sets `Inst.noLearn` so Watch and Learn skips it. "Place that threat here" reads `Ev.dealt` of the thwart.
+  **Spider-Ham**: rule `spendCtr` = toon counters are [wild] resources, never taken unasked. Intent `counters` (n = how many in all) moves them from the hero to `Player.pool` / `Player.toons` (`setAside()`); `spend()` / `payRes()` / `spendRes` use other pool resources first (`toonsSpent()`),
+  and what is left goes back after the card is paid, at the end of the action or of the phase. `toonGap()` = how many more would make something payable: named in window and choice labels ("spends 1 toon counter", picking it is the yes), in `playProblem()`'s hint, and set aside by autoplay (`toonsToPlay()`).
+  Hero form only. A When Revealed cost and additional costs to attack / flip count only counters already set aside. Board `Counters`: tap to spend, tap again to put back (dock, card viewer, questions).

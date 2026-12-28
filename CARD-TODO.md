@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**88 of 209 jobs done. 2755 of 4188 cards (66%) need nothing more.**
+**89 of 209 jobs done. 2756 of 4188 cards (66%) need nothing more.**
 
 For Claude, each time:
 
@@ -42,7 +42,7 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## 2. Heroes (69/71)
+## 2. Heroes (70/71)
 
 Most famous first. Each one covers the hero, their cards, obligation and nemesis.
 
@@ -115,7 +115,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-hulkling** ~~Hulkling (Teddy Altman)~~
 - [x] **H-wonder_man** ~~Wonder Man (Simon Williams)~~
 - [x] **H-echo** ~~Echo (Maya Lopez)~~
-- [ ] **H-spiderham** Spider-Ham (Peter Porker) · 1
+- [x] **H-spiderham** ~~Spider-Ham (Peter Porker)~~
 - [ ] **H-spdr** SP//dr Suit (SP//dr Suit) · 16
 
 ## 3. Aspect and basic cards (0/26)

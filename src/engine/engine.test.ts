@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios, setCards } from '../data/data'
-import { cardFilter, topShown, countOf, pileCards, actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, removeThreat, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
+import { cardFilter, topShown, countOf, pileCards, actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, toonsToPlay, removeThreat, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -6670,4 +6670,105 @@ test("Spider-Ham's nemesis set: the Gobbler attacks and is found, counters go, t
 	assert.equal(after.insts[me].conf, 1)
 	assert.ok(JSON.stringify(after.log).length > before)
 	assert.equal(parse(card('30027')).attach, 'The Green Gobbler or else a minion')
+})
+
+/** Spider-Ham in hero form with n toon counters and only these cards in hand */
+function ham(n: number, hand: string[]) {
+	const g = ready(game('rhino', ['spiderham']))
+	const pl = g.players[0]
+	pl.form = 'hero'
+	for (const u of pl.hand) g.insts[u].zone = 'deck'
+	pl.deck.push(...pl.hand)
+	pl.hand = []
+	Object.assign(g.insts[pl.ident], { code: '30001a', ctr: n })
+	const uids = hand.map((c) => put(g, c, 'hand'))
+	return { g, uids, me: pl.ident }
+}
+const setToons = (g: Game, n: number) => apply(g, { t: 'counters', player: 0, n })
+
+test('Spider-Ham: toon counters pay as wild resources, but only the ones set aside', () => {
+	const { g, uids: [hammer, spare], me } = ham(3, ['30010', '30011']) // costs 2; the other card is worth 1
+	assert.match(playProblem(g, 0, hammer)!, /Tap 1 of your toon counters/)
+	assert.equal(toonsToPlay(g, 0, hammer), 1)
+	assert.throws(() => apply(g, { t: 'play', player: 0, uid: hammer, pay: [] }))
+	const one = setToons(g, 1)
+	assert.deepEqual([one.insts[me].ctr, one.players[0].pool, one.players[0].toons], [2, 'w', 1])
+	assert.equal(playProblem(one, 0, hammer), null)
+	const done = settle(apply(one, { t: 'play', player: 0, uid: hammer, pay: [] }))
+	assert.deepEqual([done.insts[hammer].zone, done.insts[spare].zone, done.insts[me].ctr, done.players[0].pool], ['play', 'discard', 2, ''])
+	// all three aside: two are spent instead of the card, the third goes back
+	const more = settle(apply(setToons(g, 3), { t: 'play', player: 0, uid: hammer, pay: [] }))
+	assert.deepEqual([more.insts[spare].zone, more.insts[me].ctr, more.players[0].pool, more.players[0].toons], ['hand', 1, '', undefined])
+})
+
+test('Spider-Ham: counters are never spent without asking, and backing out loses nothing', () => {
+	const { g, uids: [hammer], me } = ham(2, ['30010', '30011', '30003'])
+	const paid = settle(apply(g, { t: 'play', player: 0, uid: hammer, pay: [] })) // enough cards
+	assert.deepEqual([paid.insts[me].ctr, paid.players[0].hand.length], [2, 0])
+	const back = setToons(setToons(g, 2), 0)
+	assert.deepEqual([back.insts[me].ctr, back.players[0].pool, back.players[0].toons, back.players[0].hand.length], [2, '', undefined, 3])
+	assert.throws(() => setToons(g, 3))
+	assert.throws(() => setToons(g, -1))
+	// changing form or ending the turn with counters set aside puts them back too
+	const flipped = settle(apply(setToons(g, 2), { t: 'flip', player: 0 }))
+	assert.deepEqual([flipped.insts[me].ctr, flipped.players[0].pool], [2, ''])
+	assert.throws(() => setToons(flipped, 1)) // the text is on his hero side only
+	const over = apply(setToons(g, 2), { t: 'endTurn', player: 0 })
+	assert.deepEqual([over.insts[me].ctr, over.players[0].pool], [2, ''])
+	// other heroes' counters aren't resources
+	const spidey = ready(game('rhino', ['spider_man']))
+	spidey.players[0].form = 'hero'
+	spidey.insts[spidey.players[0].ident].ctr = 2
+	assert.throws(() => setToons(spidey, 1))
+})
+
+test('Spider-Ham: counters set aside still count for what the card does and for its own counter cost', () => {
+	const { g, uids: [ham1, hog], me } = ham(2, ['30003', '30004'])
+	const main = g.areas[0].main
+	g.insts[main].thr = 5
+	let t = apply(setToons(g, 2), { t: 'play', player: 0, uid: ham1, pay: [] }) // cost 0: removes 1 threat per counter
+	t = settle(t)
+	assert.deepEqual([t.insts[main].thr, t.insts[me].ctr], [3, 2])
+	// Hogwashed: 1 counter as its cost, 1 as the resource
+	put(t, '01101', 'engaged')
+	const hogged = settle(apply(setToons(t, 1), { t: 'play', player: 0, uid: hog, pay: [] }))
+	assert.equal(hogged.insts[me].ctr, 0)
+	t.insts[me].ctr = 1
+	assert.equal(toonsToPlay(t, 0, hog), 0) // not enough for both
+	// Organic Webbing removes a counter, also when it was set aside
+	const web = put(t, '30011', 'play')
+	const readied = settle(apply(setToons(t, 1), { t: 'ability', player: 0, uid: web, ab: parse(card('30011')).abilities.findIndex((a) => a.timing === 'action') }))
+	assert.deepEqual([readied.insts[me].ctr, readied.players[0].pool], [0, ''])
+})
+
+test('Spider-Ham: at its moment, a card only counters can pay for is offered with what it takes', () => {
+	const { g, uids: [no], me } = ham(2, ['30005'])
+	const treachery = CARDS.find((c) => c.t === 'treachery' && c.p === 'core')!.c
+	const uid = put(g, treachery, 'side')
+	g.insts[uid].owner = -1
+	const asked = structuredClone(g)
+	asked.jobs.push({ k: 'reveal', area: 0, player: 0, uid, step: 0, fromDeck: true })
+	const q = setToons(asked, 0)
+	assert.equal(q.queue[0]?.kind, 'window')
+	const label = q.queue[0].kind === 'window' ? q.queue[0].options[0].label : ''
+	assert.match(label, /spends 1 toon counter\)/)
+	const declined = settle(apply(q, { t: 'answer', player: 0, value: null }))
+	assert.deepEqual([declined.insts[me].ctr, declined.insts[no].zone], [2, 'hand'])
+	const used = settle(apply(q, { t: 'answer', player: 0, value: 0 }))
+	assert.deepEqual([used.insts[me].ctr, used.insts[no].zone], [0, 'discard'])
+	const tapped = settle(apply(setToons(q, 1), { t: 'answer', player: 0, value: 0 }))
+	assert.deepEqual([tapped.insts[me].ctr, tapped.insts[no].zone], [0, 'discard'])
+})
+
+test('Spider-Ham: "spend a resource" asks before it takes counters, and autoplay sets aside what it needs', () => {
+	const { g, me } = ham(2, [])
+	const q = resolveSteps(g, [{ k: 'spendRes', r: 'e', n: 1 }], { area: 0, player: 0, src: me })
+	assert.equal(q.queue[0]?.kind, 'choose')
+	assert.equal(settle(apply(q, { t: 'answer', player: 0, value: 0 })).insts[me].ctr, 1)
+	assert.equal(settle(apply(q, { t: 'answer', player: 0, value: 1 })).insts[me].ctr, 2)
+	assert.equal(settle(setToons(q, 1)).insts[me].ctr, 1)
+	const auto = ham(2, ['30010'])
+	const it = autoIntent(auto.g)!
+	assert.deepEqual(it, { t: 'counters', player: 0, n: 2 })
+	assert.equal(autoIntent(apply(auto.g, it))!.t, 'play')
 })

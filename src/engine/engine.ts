@@ -1806,6 +1806,7 @@ function endPlayerPhase(g: Game, area: number) {
 	for (const p of g.areas[area].players) {
 		const pl = g.players[p]
 		if (pl.out) continue
+		setAside(g, p, 0)
 		pl.pool = ''
 		pl.over = undefined
 		pl.kin = undefined
@@ -2923,7 +2924,8 @@ function openWindow(g: Game, p: number, w: Window, ctx: Ctx) {
 				pushSteps(g, ab.steps, { ...ctx, src: u })
 				return
 			}
-			if (canPayCost(g, p, u, ab)) offers.push({ uid: u, ab: k, label: `${nameOf(g, u)}: ${ab.text.replace(/^[^:]*:\s*/, '')}` })
+			const n = toonGap(g, p, (h) => canPayCost(h, p, u, ab))
+			if (n !== undefined) offers.push({ uid: u, ab: k, label: `${nameOf(g, u)}: ${ab.text.replace(/^[^:]*:\s*/, '')}${toonNote(n)}` })
 		})
 	}
 	for (const u of muted(g, p) ? [] : [...pl.hand, ...asIfInHand(g, p)]) {
@@ -2933,7 +2935,8 @@ function openWindow(g: Game, p: number, w: Window, ctx: Ctx) {
 		abs.forEach((ab, k) => {
 			if (c.t === 'ally' && (!playsSelf(ab) || playProblem(g, p, u))) return
 			if (ab.window !== w || momentOf(c, ab) || (ab.form && ab.form !== pl.form) || !fits(ab) || labelOff(g, p, I(g, u), ab)) return
-			if (!rulesProblem(g, p, u) && payFor(g, p, u, ab)) offers.push({ uid: u, ab: k, label: `Play ${c.n} (cost ${costOf(g, p, u)}): ${ab.text.replace(/^[^:]*:\s*/, '')}` })
+			const n = rulesProblem(g, p, u) ? undefined : toonGap(g, p, (h) => !!payFor(h, p, u, ab))
+			if (n !== undefined) offers.push({ uid: u, ab: k, label: `Play ${c.n} (cost ${costOf(g, p, u)}): ${ab.text.replace(/^[^:]*:\s*/, '')}${toonNote(n)}` })
 		})
 	}
 	if (offers.length) {
@@ -2990,7 +2993,12 @@ const hushed = (g: Game, p: number) => g.phase === 'player' && g.active !== p &&
 /** "You cannot defend": no (defense) abilities of yours either; the same for (attack) and (thwart). Allies act for themselves. */
 const labelOff = (g: Game, p: number, x: Inst, ab: Ability) => x.owner >= 0 && face(x).t !== 'ally' && !!ab.tag && (['attack', 'thwart', 'defend'] as const).some((a) => ab.tag!.includes(a === 'defend' ? 'defense' : a) && banned(g, a, g.players[p].ident))
 const ready = (g: Game, p: number, x: Inst, k: number, ab: Ability, c: CardData) =>
-	!(x.owner >= 0 && hushed(g, p)) && !labelOff(g, p, x, ab) && (!ab.form || ab.form === g.players[p].form) && !usedUp(g, x.uid, k, ab) && (playsSelf(ab) ? held(g, x) && !playProblem(g, p, x.uid) : held(g, x) && !ab.when ? !(c.t === 'event' && muted(g, p)) && !rulesProblem(g, p, x.uid) && !!payFor(g, p, x.uid, ab) : canPayCost(g, p, x.uid, ab))
+	!(x.owner >= 0 && hushed(g, p)) && !labelOff(g, p, x, ab) && (!ab.form || ab.form === g.players[p].form) && !usedUp(g, x.uid, k, ab) && (playsSelf(ab) ? held(g, x) : held(g, x) && !ab.when ? !(c.t === 'event' && muted(g, p)) && !rulesProblem(g, p, x.uid) : true) && momentGap(g, p, x, ab) !== undefined
+/** counters this player still has to spend to use it at its moment (undefined: can't be paid). Forced abilities never take them. */
+const momentGap = (g: Game, p: number, x: Inst, ab: Ability) => {
+	const ok = (h: Game) => (playsSelf(ab) ? !playProblem(h, p, x.uid) : held(g, x) && !ab.when ? !!payFor(h, p, x.uid, ab) : canPayCost(h, p, x.uid, ab))
+	return /^forced/.test(ab.timing) ? (ok(g) ? 0 : undefined) : toonGap(g, p, ok)
+}
 
 /** Does this card fit "you", "an ally you control", "attached minion", "a Sentinel minion"…? `x` is the card with the text. */
 function nounFits(g: Game, x: Inst, n: Noun, uid: number | undefined): boolean {
@@ -3223,6 +3231,7 @@ function useOnEvent(g: Game, p: number, ev: Ev, uid: number, k: number) {
 	const ab = abs[k]
 	if (ab.perAspect) x.used = [...(x.used ?? []), aspectKey(C(g, ev.card!))]
 	const event = held(g, x) && ev.on !== 'inHand' && !ab.when
+	setAside(g, p, (g.players[p].toons ?? 0) + (momentGap(g, p, x, ab) ?? 0))
 	const payer = p
 	if (event) {
 		spend(g, p, costOf(g, p, uid), payFor(g, p, uid, ab) ?? [], uid)
@@ -3611,7 +3620,7 @@ function stepEvent(g: Game, j: Extract<Job, { k: 'event' }>): boolean {
 		text: `${momentText(g, j.ev)} Use a card?`.trim(),
 		options: mine.map((o) => {
 			const c = C(g, o.uid)
-			return { uid: o.uid, ab: o.k, label: `${held(g, I(g, o.uid)) && !o.ab.when ? `Play ${c.n} (cost ${costOf(g, o.p, o.uid)})` : c.n}: ${o.ab.text.replace(/^[^:]*:\s*/, '')}` }
+			return { uid: o.uid, ab: o.k, label: `${held(g, I(g, o.uid)) && !o.ab.when ? `Play ${c.n} (cost ${costOf(g, o.p, o.uid)})` : c.n}: ${o.ab.text.replace(/^[^:]*:\s*/, '')}${toonNote(momentGap(g, o.p, I(g, o.uid), o.ab))}` }
 		}),
 	})
 	return false
@@ -3744,6 +3753,7 @@ function payRes(g: Game, p: number, c: ResCost, n: number, pay: number[] = []): 
 		if (pays(less + rs, c, n)) used = less
 	}
 	for (const r of used) pl.pool = pl.pool.replace(r, '')
+	toonsSpent(g, p)
 	g.paid = used + rs
 	for (const u of cards) {
 		moveTo(g, u, 'discard')
@@ -3931,7 +3941,10 @@ function payable(g: Game, p: number, s: Extract<Step, { k: 'payPlay' }>): number
 /** The alter-egos Queen Ramonda can heal. */
 const restable = (g: Game, area: number, trait: string) =>
 	g.areas[area].players.map((q) => g.players[q]).filter((q) => !q.out && q.form === 'alter' && hasAny(g, q.ident, [trait]) && I(g, q.ident).dmg > 0).map((q) => q.ident)
+const takesRes = (c: Cost) => c.k === 'res' || c.k === 'or'
 const canPayCost = (g: Game, p: number, uid: number, ab: Ability) => {
+	// counters set aside are still there for what doesn't take resources ("remove 1 toon counter →")
+	if (g.players[p].toons && !ab.cost.some(takesRes)) g = withToons(g, p, -g.players[p].toons!)
 	if (noTarget(g, p, uid, ab)) return false
 	const by = aid(g, p, ab)
 	return canPay(by ? { ...g, players: g.players.map((q) => (q.id === p ? { ...q, pool: by.r + q.pool } : q)) } : g, p, uid, ab.cost)
@@ -4069,13 +4082,18 @@ function stepCost(g: Game, j: Extract<Job, { k: 'steps' }>, c: Cost, next: () =>
 			return true
 		}
 		case 'or': {
-			const can = c.options.filter((o) => canPay(g, p, src, o.cost))
+			const can = c.options.flatMap((o) => {
+				const n = toonGap(g, p, (h) => canPay(h, p, src, o.cost))
+				return n === undefined ? [] : [{ ...o, label: o.label + toonNote(n), n }]
+			})
 			if (!can.length) return next()
-			if (can.length > 1 && j.pick === undefined) {
+			if ((can.length > 1 || can[0].n) && j.pick === undefined) {
 				ask(g, { who: p, kind: 'choose', options: can.map((o) => o.label), text: `${name}: how do you pay?`, card: src })
 				return false
 			}
-			return swap(charge((can[can.length > 1 ? j.pick! : 0] ?? can[0]).cost))
+			const o = can[j.pick ?? 0] ?? can[0]
+			setAside(g, p, (pl.toons ?? 0) + o.n)
+			return swap(charge(o.cost))
 		}
 		case 'res': {
 			const n = askN(Math.min(mostRes(g, p, c), c.cap ? countOf(g, pl.area, p, c.cap, src) : Infinity), 'how many resources do you spend?')
@@ -4262,6 +4280,41 @@ function kinFor(g: Game, p: number, paidFor?: number): string {
 	if (!pl.kin || paidFor === undefined || C(g, paidFor).f !== 'hero' || C(g, paidFor).st !== C(g, pl.ident).st) return ''
 	return 'w'.repeat(Math.min(pl.kin, [...pl.pool].filter((r) => r === 'w').length))
 }
+/** Spider-Ham: counters on the hero that can still be spent as [wild] resources */
+export const toonsLeft = (g: Game, p: number): number =>
+	g.players[p]?.form === 'hero' && !heroOf(g, p).blank && parse(formCard(g, p)).rules.some((r) => r.k === 'spendCtr') ? heroOf(g, p).ctr : 0
+/** the game with n more of them set aside */
+const withToons = (g: Game, p: number, n: number): Game => {
+	const h: Game = { ...g, insts: { ...g.insts, [g.players[p].ident]: { ...heroOf(g, p) } }, players: g.players.map((q) => (q.id === p ? { ...q } : q)) }
+	setAside(h, p, (g.players[p].toons ?? 0) + n)
+	return h
+}
+/** Set exactly n counters aside in the pool as [wild]; what isn't spent goes back on the hero. */
+function setAside(g: Game, p: number, n: number) {
+	const pl = g.players[p]
+	for (let k = (pl.toons ?? 0) - n; k > 0; k--) pl.pool = pl.pool.replace(/w(?!.*w)/, '')
+	pl.pool += 'w'.repeat(Math.max(0, n - (pl.toons ?? 0)))
+	heroOf(g, p).ctr += (pl.toons ?? 0) - n
+	pl.toons = n || undefined
+}
+/** Something was paid from the pool: other resources went first, the counters no longer in it are gone. */
+function toonsSpent(g: Game, p: number) {
+	const pl = g.players[p]
+	const left = Math.min(pl.toons ?? 0, [...pl.pool].filter((r) => r === 'w').length)
+	const n = (pl.toons ?? 0) - left
+	if (n) log(g, `${pl.name} spends ${n} toon counter${n > 1 ? 's' : ''}.`, p)
+	pl.toons = left || undefined
+}
+/** How many more counters would have to be spent to make this possible? 0: none, undefined: it can't be paid. */
+function toonGap(g: Game, p: number, ok: (h: Game) => boolean): number | undefined {
+	if (ok(g)) return 0
+	for (let n = 1, max = toonsLeft(g, p); n <= max; n++) if (ok(withToons(g, p, n))) return n
+	return undefined
+}
+const toonNote = (n: number | undefined) => (n ? ` (spends ${n} toon counter${n > 1 ? 's' : ''})` : '')
+/** For the UI and autoplay: how many more counters make this card playable */
+export const toonsToPlay = (g: Game, p: number, uid: number) => toonGap(g, p, (h) => !playProblem(h, p, uid)) || 0
+
 /** Can the player pay `cost` from hand (without the `exclude` cards) and their resource pool? */
 export function affordable(g: Game, p: number, cost: number, exclude: number[], paidFor?: number) {
 	exclude = keepReflexes(g, p, paidFor, exclude)
@@ -4321,6 +4374,9 @@ function spend(g: Game, p: number, cost: number, pay: number[], paidFor: number)
 	}
 	for (const r of used) pl.pool = pl.pool.replace(r, '')
 	if (used) pl.kin = undefined
+	toonsSpent(g, p)
+	// counters that weren't needed are back before the card counts them, unless it asks for more resources itself
+	if (!parse(C(g, paidFor)).abilities.some((a) => a.cost.some(takesRes))) setAside(g, p, 0)
 	g.paid = worth(used) + rs + worth(pl.over ?? '')
 	pl.over = undefined
 	// "Limit once per card": the next card you pay for is another one
@@ -5088,6 +5144,14 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const pl = g.players[p]
 			let need = s.n
 			const fits = (r: string) => s.r === 'any' || r === s.r || r === 'w'
+			const short = need - [...pl.pool, ...pl.hand.flatMap((u) => [...resourcesOf(g, u)])].filter(fits).length
+			if (short > 0 && short <= toonsLeft(g, p)) {
+				if (j.pick === undefined) {
+					ask(g, { who: p, kind: 'choose', options: [`Spend ${short} toon counter${short > 1 ? 's' : ''}`, 'Keep them'], text: `${srcName}: spend toon counters to pay for it?`, card: src })
+					return false
+				}
+				if (j.pick === 0) setAside(g, p, (pl.toons ?? 0) + short)
+			}
 			const paid: string[] = []
 			for (let k = 0; k < pl.pool.length && need > 0; ) {
 				if (fits(pl.pool[k])) {
@@ -5096,6 +5160,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 					need--
 				} else k++
 			}
+			toonsSpent(g, p)
 			const cands = pl.hand
 				.filter((u) => [...resourcesOf(g, u)].some(fits))
 				.sort((a, b) => (C(g, a).t === 'resource' ? 0 : 1) - (C(g, b).t === 'resource' ? 0 : 1) || resourcesOf(g, a).length - resourcesOf(g, b).length)
@@ -5122,7 +5187,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'payOr': {
 			const pl = g.players[p]
-			const can = pl.pool.includes(s.r) || pl.hand.some((u) => resourcesOf(g, u).includes(s.r))
+			const can = pl.pool.includes(s.r) || pl.hand.some((u) => resourcesOf(g, u).includes(s.r)) || (s.r === 'w' && toonsLeft(g, p) > 0)
 			const word = ({ e: 'energy', m: 'mental', p: 'physical', w: 'wild' } as Record<string, string>)[s.r]
 			j.i++
 			pushSteps(g, can ? [{ k: 'choose', options: [{ label: `Spend a [${word}] resource`, steps: [{ k: 'spendRes', r: s.r, n: 1 }] }, { label: 'Do not spend it', steps: s.steps }] }] : s.steps, ctx)
@@ -8009,7 +8074,8 @@ export function playProblem(g: Game, p: number, uid: number, free = false): stri
 	if (!free && !affordable(g, p, cost, [uid], uid)) {
 		const need = pr.rules.find((r) => r.k === 'need')
 		const off = g.players[p].cheap === undefined ? cheaper(g, p) : undefined
-		const hint = off && affordable(discounted(g, p, off.n), p, Math.max(0, cost - off.n), [uid], uid) ? `. Tap it to play it for ${off.n} less` : ''
+		const toons = toonGap(g, p, (h) => affordable(h, p, cost, [uid], uid))
+		const hint = off && affordable(discounted(g, p, off.n), p, Math.max(0, cost - off.n), [uid], uid) ? `. Tap it to play it for ${off.n} less` : toons ? `. Tap ${toons} of your toon counters to pay with them` : ''
 		return `costs ${cost}${need ? ` (with ${[...need.r].map((r) => RES_NAME[r]).join(' + ')})` : ''}: not enough resources${hint}`
 	}
 	const ab = c.t === 'event' ? playedAbility(pr, g, p) : undefined
@@ -8100,6 +8166,7 @@ export function apply(g0: Game, it: Intent): Game {
 					if (held(g, x)) {
 						const c = face(x)
 						const ab = parse(c, card(pl.alter).n).abilities[o.ab]
+						setAside(g, p, (pl.toons ?? 0) + (momentGap(g, p, x, ab) ?? 0))
 						spend(g, p, costOf(g, p, o.uid), payFor(g, p, o.uid, ab) ?? [], o.uid)
 						noteDeckTop(g, p, o.uid)
 						log(g, `${pl.name} plays ${c.n}.`, p)
@@ -8108,6 +8175,7 @@ export function apply(g0: Game, it: Intent): Game {
 						use(g, p, o.uid, o.ab, ab, ab.steps, { ...wctx, player: p, src: o.uid }, undefined, true)
 					} else {
 						const ab = abilitiesOf(g, o.uid)[o.ab]
+						setAside(g, p, ab.cost.some(takesRes) ? (pl.toons ?? 0) + (momentGap(g, p, x, ab) ?? 0) : 0)
 						use(g, p, o.uid, o.ab, ab, ab.steps, { ...wctx, player: p, src: o.uid })
 					}
 				}
@@ -8160,6 +8228,7 @@ export function apply(g0: Game, it: Intent): Game {
 				break
 			}
 			if (pl.form !== 'hero') throw new Error(`${it.power} is a hero power`)
+			if (it.power !== 'attack' || !basicTolls(g, p, h.uid, 'attack').length) setAside(g, p, 0)
 			h.ex = true
 			startBasic(g, p, h.uid, it.power, it.target)
 			break
@@ -8216,6 +8285,7 @@ export function apply(g0: Game, it: Intent): Game {
 			if (usedUp(g, it.uid, it.ab, ab)) throw new Error('already used')
 			if (pinned(g, it.uid, ab)) throw new Error("it can't be discarded now")
 			if (!canPayCost(g, p, it.uid, ab)) throw new Error("you can't pay that cost")
+			if (ab.timing !== 'resource' && !ab.cost.some(takesRes)) setAside(g, p, 0)
 			log(g, `${pl.name} uses ${nameOf(g, it.uid)}.`, p)
 			use(g, p, it.uid, it.ab, ab, ab.steps, ctx(it.uid), it.target, false, it.pay ?? [])
 			void x
@@ -8223,6 +8293,7 @@ export function apply(g0: Game, it: Intent): Game {
 		}
 		case 'endTurn': {
 			if (!canAct(g, p)) throw new Error('not your turn')
+			setAside(g, p, 0)
 			g.jobs.push({ k: 'turnEnd', player: p, step: 0, discard: it.discard })
 			break
 		}
@@ -8233,6 +8304,15 @@ export function apply(g0: Game, it: Intent): Game {
 		case 'draw': {
 			draw(g, p, 1)
 			log(g, `${pl.name} draws a card (table tool).`, p)
+			break
+		}
+		case 'counters': {
+			if (g.phase === 'over' || pl.out) throw new Error('not now')
+			if (!Number.isInteger(it.n) || it.n < 0 || it.n > (pl.toons ?? 0) + toonsLeft(g, p)) throw new Error('not that many counters')
+			setAside(g, p, it.n)
+			// "how many resources do you spend?" and the like are asked again with what there is now
+			const top = g.jobs[g.jobs.length - 1]
+			if (head?.who === p && ((head.kind === 'choose' && top?.k === 'steps' && ['cost', 'spendRes'].includes(top.steps[top.i]?.k)) || (head.kind === 'window' && top?.k === 'event'))) g.queue.shift()
 			break
 		}
 		case 'concede': {
@@ -8249,6 +8329,9 @@ export function apply(g0: Game, it: Intent): Game {
 		arrived(g, head.card)
 	}
 	run(g)
+	// done paying: counters that weren't spent go back on the hero
+	const generates = it.t === 'ability' && abilitiesOf(g0, it.uid)[it.ab]?.timing === 'resource'
+	if (pl?.toons && !generates && !['counters', 'tool', 'draw'].includes(it.t) && !g.jobs.some((j) => j.k === 'steps' && j.cost)) setAside(g, p, 0)
 	return g
 }
 

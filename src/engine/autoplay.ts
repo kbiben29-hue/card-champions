@@ -1,7 +1,7 @@
 // A very simple player used by the tests and `npm run sim`: plays whatever it can afford,
 // thwarts when the main scheme is getting full, otherwise attacks, and answers every question
 // with the first sensible option. It is not a good player — it's there to shake out rule bugs.
-import { actionsFor, allies, asIfInHand, attackTargets, banned, canAct, limited, otherForms, playProblem, thwartTargets, threshold, type Game, type Intent } from './engine'
+import { actionsFor, allies, asIfInHand, attackTargets, banned, canAct, limited, otherForms, playProblem, thwartTargets, threshold, toonsToPlay, type Game, type Intent } from './engine'
 
 export function autoIntent(g: Game): Intent | null {
 	const q = g.queue[0]
@@ -33,6 +33,11 @@ export function autoIntent(g: Game): Intent | null {
 	for (const u of pl.hand) {
 		const a = actionsFor(g, p, u).find((a) => a.intent.t === 'play' && !a.why)
 		if (a) return a.intent
+	}
+	// Spider-Ham: set just enough counters aside for a card that needs them, then it is played above
+	for (const u of pl.hand) {
+		const n = toonsToPlay(g, p, u)
+		if (n) return { t: 'counters', player: p, n: (pl.toons ?? 0) + n }
 	}
 	const h = g.insts[pl.ident]
 	// something keeps the hero from it: do something else

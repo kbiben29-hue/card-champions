@@ -145,6 +145,8 @@ export interface Player {
 	over?: string
 	/** this many [wild] in the pool count twice for an identity-specific card (Alien Physiology) */
 	kin?: number
+	/** this many [wild] in the pool are counters set aside from the hero (Spider-Ham); what isn't spent goes back */
+	toons?: number
 	/** player has passed the turn this phase */
 	done: boolean
 	/** leader basic cards (competitive) */
@@ -444,6 +446,8 @@ export type Intent =
 	| { t: 'answer'; player: number; value: number | number[] | null }
 	| { t: 'tool'; player: number; uid: number; op: ToolOp }
 	| { t: 'draw'; player: number }
+	/** set exactly n of your hero's counters aside to spend as [wild] resources (Spider-Ham); 0 puts them all back */
+	| { t: 'counters'; player: number; n: number }
 	| { t: 'concede'; player: number }
 
 export type ToolOp =

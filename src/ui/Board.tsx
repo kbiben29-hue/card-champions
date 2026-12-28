@@ -32,6 +32,7 @@ import {
 	playArea,
 	asIfInHand,
 	playProblem,
+	toonsLeft,
 	forcedLeft,
 	pileCards,
 	peekLimit,
@@ -776,6 +777,7 @@ export function Board({
 			onClose={() => setSel(null)}
 			act={(it) => (it.t === 'basic' || it.t === 'ally' ? startAim(it) : send(it))}
 			play={(it) => send(it)}
+			send={send}
 			startAim={(a) => (setSel(null), setAim(a))}
 		/>
 	)
@@ -960,6 +962,7 @@ export function Board({
 				<button className="ask-btn" onClick={onAsk} title="Ask about the game">
 					Ask
 				</button>
+				{canControl(me) && !head && <Counters g={g} me={me} send={send} />}
 				{myTurn && !aim && !ending && (
 					<span className="acts">
 						{idAct.map((a, k) => (
@@ -1230,6 +1233,23 @@ function LogPanel({ g, floating, onClose }: { g: Game; floating?: boolean; onClo
 	)
 }
 
+/** Spider-Ham's toon counters: tap one to set it aside as a wild resource, tap it again to put it back. */
+function Counters({ g, me, send }: { g: Game; me: number; send: Dispatch }) {
+	const out = g.players[me].toons ?? 0
+	const all = out + toonsLeft(g, me)
+	if (!all) return null
+	return (
+		<div className="toons">
+			{Array.from({ length: all }, (_, k) => (
+				<button key={k} className={`toon ${k < out ? 'on' : ''}`} aria-pressed={k < out} aria-label={k < out ? 'Put this toon counter back' : 'Spend this toon counter'} onClick={() => send({ t: 'counters', player: me, n: k < out ? out - 1 : out + 1 })}>
+					✱
+				</button>
+			))}
+			<small>{out ? `${out} ready to spend · tap to put back` : 'Toon counters · tap to spend'}</small>
+		</div>
+	)
+}
+
 function PromptBox({ g, p, me, marked, send, onHide, onPile, onAsk }: { onAsk: () => void; onPile: (k: PileName) => void; g: Game; p: Prompt; me: number; marked: number[]; send: Dispatch; onHide: () => void }) {
 	const nm = (u: number) => (g.insts[u] ? nameOf(g, u) : '?')
 	const body = (() => {
@@ -1342,6 +1362,7 @@ function PromptBox({ g, p, me, marked, send, onHide, onPile, onAsk }: { onAsk: (
 					hide
 				</button>
 			</div>
+			{(p.kind === 'window' || p.kind === 'choose') && <Counters g={g} me={me} send={send} />}
 			{body}
 			{rule && <RuleNote r={rule} />}
 		</div>
@@ -1492,8 +1513,10 @@ function Viewer({
 	onClose,
 	act,
 	play,
+	send,
 	startAim,
 }: {
+	send: Dispatch
 	g: Game
 	uid: number
 	me: number
@@ -1561,6 +1584,7 @@ function Viewer({
 						</button>
 						{why && <small className="why">{why}</small>}
 						{!why && payInfo && payInfo.length > 0 && <small>Pays with: {payInfo.map((u) => nameOf(g, u)).join(', ')}</small>}
+						<Counters g={g} me={me} send={send} />
 						{needsTarget && !why && <small>Tip: drag it onto the card you want it to hit.</small>}
 					</div>
 				)}
