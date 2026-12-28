@@ -610,6 +610,7 @@ export function Board({
 						<b>{formCard(g, me).n}</b>
 						<span>{pl.name}</span>
 						{pl.pool && <span className="pool">Resources ready: {pl.pool.length}</span>}
+						{pl.over && <span className="pool">Overpay ready: {pl.over.length}</span>}
 					</div>
 				</div>
 			</section>
@@ -915,6 +916,7 @@ export function Board({
 							</span>
 						)}
 						{pl.pool && <span className="chip pool">+{pl.pool.length} resources</span>}
+						{pl.over && <span className="chip pool">+{pl.over.length} overpay</span>}
 					</div>
 					<div className="mat-body">
 						<div className="ident">{tile(ident, { size: 'v', mine: true })}</div>

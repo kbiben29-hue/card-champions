@@ -1725,6 +1725,7 @@ function endPlayerPhase(g: Game, area: number) {
 		const pl = g.players[p]
 		if (pl.out) continue
 		pl.pool = ''
+		pl.over = undefined
 		pl.kin = undefined
 		pl.gained = pl.gainedRound
 		pl.tireless = undefined
@@ -3342,6 +3343,8 @@ function stepPower(g: Game, j: PowerJob): boolean {
 	}
 	if (j.step === 2) {
 		j.step = 3
+		// "As an additional cost to attack Grim Reaper …": charged once the target is known
+		if (j.mode === 'attack') payTolls(g, p, j.targets.flatMap((t) => (g.insts[t] ? tolls(g, p, 'target', t) : [])))
 		if (j.mode === 'attack' && !j.gains.includes('ranged'))
 			for (const t of j.alive) {
 				const r = ['villain', 'engaged'].includes(g.insts[t]?.zone) ? kw(g, t, 'retaliate') : 0
@@ -4222,7 +4225,8 @@ function spend(g: Game, p: number, cost: number, pay: number[], paidFor: number)
 	}
 	for (const r of used) pl.pool = pl.pool.replace(r, '')
 	if (used) pl.kin = undefined
-	g.paid = worth(used) + rs
+	g.paid = worth(used) + rs + worth(pl.over ?? '')
+	pl.over = undefined
 	// "Limit once per card": the next card you pay for is another one
 	for (const x of Object.values(g.insts)) if (x.ctrl === p && x.used) x.used = x.used.filter((n) => n < 200 || n >= 300)
 	for (const u of cards) {
@@ -4276,7 +4280,7 @@ function targetsFor(g: Game, who: Who, ctx: Ctx, attackTag = false): number[] {
 		case 'enemy': {
 			// whoever attacks: the ally whose attack this is, else your hero
 			const by = g.insts[ctx.src]?.zone === 'play' && C(g, ctx.src).t === 'ally' ? ctx.src : g.players[p].ident
-			const es = enemies(g, ctx.area).filter((u) => !attackTag || (!banned(g, 'attacked', u) && !banned(g, 'attack', by, ctx, u)))
+			const es = enemies(g, ctx.area).filter((u) => !attackTag || (!banned(g, 'attacked', u) && !banned(g, 'attack', by, ctx, u) && canToll(g, p, tolls(g, p, 'target', u))))
 			if (attackTag && !ignores(g, by, 'guard') && engaged(g, p).some((m) => kw(g, m.uid, 'guard'))) return es.filter((u) => u !== ar.villain)
 			return es
 		}
@@ -4589,8 +4593,15 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'resource': {
 			const from = s.on === 'energy form' ? energyForms(g, p).find((x) => !x.facedown) : s.on ? table(g, area).find((x) => x.ctrl === p && isWhat(g, x.uid, s.on!)) : undefined
-			const r = s.r.repeat(s.n === undefined ? 1 : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)) + (from ? printedRes(g, from.uid) : '')
-			g.players[p].pool += r
+			let r = s.r.repeat(s.n === undefined ? 1 : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid)) + (from ? printedRes(g, from.uid) : '')
+			if (s.spendSelf) {
+				if (!g.players[p].hand.includes(src)) return next()
+				r = printedRes(g, src) + r
+				moveTo(g, src, 'discard')
+				g.spent = [...(g.spent ?? []), { card: src, player: p }]
+			}
+			if (s.over) g.players[p].over = (g.players[p].over ?? '') + r
+			else g.players[p].pool += r
 			if (s.kin) g.players[p].kin = (g.players[p].kin ?? 0) + s.kin
 			log(g, `${srcName}: +${r.length} resource${s.kin ? ` (${r.length + s.kin} for a ${heroName(g, p)} card)` : ''}.`, p)
 			return next()
@@ -7807,7 +7818,7 @@ export function rulesProblem(g: Game, p: number, uid: number): string | null {
 function tolls(g: Game, p: number, on: Extract<Rule, { k: 'toll' }>['on'], uid: number): { src: number; cost: Cost }[] {
 	return table(g, g.players[p].area).flatMap((x) =>
 		rulesOn(g, x, 'toll')
-			.filter((r) => r.on === on && (on === 'attack' ? x.uid === uid : on === 'basicAttack' ? I(g, uid).zone === 'identity' : youOf(g, x) === p))
+			.filter((r) => r.on === on && (on === 'target' ? face(I(g, uid)).n.toLowerCase() === r.who : on === 'attack' ? x.uid === uid : on === 'basicAttack' ? I(g, uid).zone === 'identity' : youOf(g, x) === p))
 			.map((r) => ({ src: x.uid, cost: r.cost })),
 	)
 }

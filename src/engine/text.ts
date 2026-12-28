@@ -72,7 +72,7 @@ export type Step =
 	/** Unleash Nova Force: until the end of the round, defeating an enemy or emptying a scheme readies you and draws 1 */
 	| { k: 'novaForce' }
 	/** on: plus whatever is printed on this card of yours (Storm's Crown) */
-	| { k: 'resource'; r: string; on?: string; n?: Num; kin?: number }
+	| { k: 'resource'; r: string; on?: string; n?: Num; kin?: number; /** only counts as paid beyond the cost (Mr. Hollywood) */ over?: true; /** used from hand: the card is spent too (Energy Siphon) */ spendSelf?: true }
 	| { k: 'discardRandom'; n: number; each?: boolean }
 	| { k: 'discardControl'; kinds: string[] }
 	| { k: 'nemesis' }
@@ -1887,6 +1887,12 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 			out.push({ k: 'otherwise', steps: [{ k: 'encSearch', what: name, then: 'reveal', discard: true }] })
 			continue
 		}
+		// "Grim Reaper activates against you. If Grim Reaper is not in play, find him and reveal him."
+		if (prev?.k === 'foeActivates' && prev.name && p.toLowerCase().startsWith(`if ${prev.name} is not in play, find `) && /find (?:him|her|it) and reveal (?:him|her|it)\.?$/i.test(p)) {
+			out[out.length - 1] = { k: 'ifInPlay', name: prev.name, not: false, steps: [prev] }
+			out.push({ k: 'otherwise', steps: [{ k: 'encSearch', what: prev.name, then: 'reveal', discard: true }] })
+			continue
+		}
 		if (prev?.k === 'playThat' && /^that attack gains piercing\.?$/i.test(p)) {
 			prev.gains = ['piercing']
 			continue
@@ -2947,6 +2953,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/You may tuck events with a printed \[energy\] resource from your discard pile under Ionic Physiology until there are 3 cards tucked there\./, () => `${D({ k: 'ionic', do: 'tuck', fill: true })}.`)
 			.replace(/Tuck (?:1 event|an event( or resource card)?) with a printed \[energy\] resource from your discard pile under Ionic Physiology\./g, (_w, res?: string) => `${D({ k: 'ionic', do: 'tuck', ...(res ? { res: true as const } : {}) })}.`)
 			.replace(/Add a card tucked under Ionic Physiology to your hand\./, () => `${D({ k: 'ionic', do: 'take' })}.`)
+			.replace(/this card generates 1 additional \[energy\] resource for each (?:damage taken this way|thing paid)\./, () => `${D({ k: 'resource', r: 'e', n: { mul: 1, count: 'thing paid' }, spendSelf: true })}.`)
+			.replace(/Generate a \[energy\] resource to overpay for a card\./, () => `${D({ k: 'resource', r: 'e', over: true })}.`)
 			// Silk: what she tucks under herself
 			.replace(/or resolve a treachery card, tuck that card under here from the encounter discard pile\./, () => `${D({ k: 'silk', do: 'sense' })}.`)
 			.replace(/[Dd]iscard a card tucked (?:here|under Silk)(?= →)/, () => `⟪cost ${JSON.stringify({ k: 'do', text: 'discard a card tucked under Silk', steps: [{ k: 'silk', do: 'spend' }] })}⟫`)
@@ -3354,6 +3362,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			if (plain && JSON.stringify(ab.steps).includes('⟪')) ab.steps = effect(plain, names, villainNames)
 			if (printed && /"text":"[^"]*(?:thing paid|place X|return that card)/.test(JSON.stringify(ab.steps))) ab.steps = effect(printed, names, villainNames)
 			for (const st of ab.steps) if (st.k === 'choose') for (const o of st.options) o.label = o.label.replace(/⟪plus (-?\d+)[^⟫]*⟫/g, (_w, n) => `${Number(n) > 0 ? '+' : ''}${n} for this use`).replace(/⟪[^⟫]*⟫/g, '')
+			// Energy Siphon: used from your hand, before you pay
+			if (ab.steps.some((st) => st.k === 'resource' && st.spendSelf)) Object.assign(ab, { timing: 'resource', when: [{ k: 'inHand' }], trigger: undefined })
 			if (gives) (out.gives ??= []).push({ to: gives, ability: ab })
 			else out.abilities.push(ab)
 			continue

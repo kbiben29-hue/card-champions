@@ -6573,3 +6573,36 @@ test('Wonder Man: events tuck under Ionic Physiology, add ATK, and pay costs', (
 	assert.deepEqual(under(y).map((i) => i.uid), [ev])
 	assert.equal(y.insts[me].dmg, 2)
 })
+
+test('Wonder Man: Energy Siphon, Mr. Hollywood, Grim Reaper', () => {
+	const g = apply(ready(game('rhino', ['wonder_man'])), { t: 'flip', player: 0 })
+	const me = g.players[0].ident
+	// Energy Siphon from hand: 1 printed + 1 per damage
+	const siphon = put(g, '58006', 'hand')
+	assert.ok(actionsFor(g, 0, siphon).some((a) => a.intent.t === 'ability' && !a.why))
+	let x = apply(g, { t: 'ability', player: 0, uid: siphon, ab: 0 })
+	x = answer(x, 1)
+	assert.equal(x.insts[me].dmg, g.insts[me].dmg + 2)
+	assert.equal(x.players[0].pool, 'eee')
+	assert.equal(x.insts[siphon].zone, 'discard')
+	// Mr. Hollywood: counts as paid, never towards the cost
+	const h = put(g, '58009', 'play')
+	const o = apply(g, { t: 'ability', player: 0, uid: h, ab: 0 })
+	assert.deepEqual([o.players[0].pool, o.players[0].over], ['', 'e'])
+	// Death Cannot Die brings Grim Reaper out
+	const d = reveal(g, '58029')
+	const after = settle(d.g)
+	const reaper = Object.values(after.insts).find((i) => i.code === '58026')!
+	assert.equal(reaper.zone, 'engaged')
+	// Brother vs. Brother: attacking him costs a card
+	const b = structuredClone(after)
+	put(b, '58027', 'side')
+	b.insts[me].ex = false
+	const hand = b.players[0].hand.length
+	assert.ok(hand > 0)
+	let q = apply(b, { t: 'basic', player: 0, power: 'attack', target: reaper.uid })
+	if (q.queue.length) q = answer(q, q.players[0].hand[0])
+	assert.equal(q.players[0].hand.length, hand - 1)
+	b.players[0].hand = []
+	assert.ok(!attackTargets(b, 0).includes(reaper.uid))
+})
