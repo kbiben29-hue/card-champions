@@ -7312,3 +7312,61 @@ test('Justice D-H (first part): Eros, Firebird, Husk, Dagger and Cloak, De-escal
 		assert.equal(r.insts[f.main].ctr, left)
 	}
 })
+
+test('Justice D-H (second part): Even the Odds, Everywhere All at Once, Grapnel Launcher, Ghost Rider', () => {
+	const ab = (code: string) => parse(card(code)).abilities[0]
+	const side = (g: Game, thr: number) => {
+		const u = put(g, '16026', 'side', -1)
+		g.insts[u].thr = thr
+		return u
+	}
+	const run = (f: ReturnType<typeof fight>, steps: Parameters<typeof resolveSteps>[1], src: number, that?: number) =>
+		resolveSteps(f.g, steps, { area: 0, player: 0, src, ...(that === undefined ? {} : { that }) })
+
+	// Even the Odds: 1 damage for each side scheme it empties
+	const a = fight()
+	side(a.g, 1)
+	const big = side(a.g, 5)
+	const before = a.g.insts[a.v].dmg
+	const r = settle(run(a, ab('30014').steps, put(a.g, '30014', 'play')))
+	assert.equal(r.insts[big].thr, 4)
+	assert.equal(r.insts[a.v].dmg - before, 1)
+
+	// Everywhere All at Once: 2 from each chosen scheme, 3 if overpaid; may stop early
+	assert.ok(ab('58018').cost.some((c) => c.k === 'res' && c.max === 'X'))
+	const spread = (paid: string, picks: number) => {
+		const f = fight()
+		const s = [side(f.g, 5), side(f.g, 5), side(f.g, 5)]
+		f.g.insts[f.main].thr = 0
+		f.g.paid = paid
+		const src = put(f.g, '58018', 'play')
+		let g = resolveSteps(f.g, ab('58018').steps, { area: 0, player: 0, src, paid: { n: paid.length, cards: [] } })
+		for (let k = 0; k < picks; k++) g = answer(g, s[k])
+		if (g.queue[0]?.why === 'pick') g = answer(g, null)
+		return s.map((u) => g.insts[u].thr)
+	}
+	assert.deepEqual(spread('pp', 2), [3, 3, 5])
+	assert.deepEqual(spread('pp', 1), [2, 5, 5])
+
+	// Grapnel Launcher: an exhausted hero still thwarts for +1, past a crisis icon
+	const c = fight()
+	c.g.insts[c.me].ex = true
+	c.g.insts[c.main].thr = 6
+	const crisis = put(c.g, '01108', 'side', -1)
+	c.g.insts[crisis].thr = 3
+	assert.ok(!thwartTargets(c.g, 0).includes(c.main))
+	let g = run(c, ab('61023').steps, put(c.g, '61023', 'play'))
+	const thw = stat(g, c.me, 'thw')
+	g = settle(answer(g, c.main))
+	assert.equal(g.insts[c.main].thr, 6 - thw - 1)
+
+	// Ghost Rider: 1 [energy] for a minion, 2 for the villain
+	const zap = (cards: string[], villain: boolean) => {
+		const f = fight()
+		for (const code of cards) put(f.g, code, 'hand')
+		const t = villain ? f.v : put(f.g, '01101', 'engaged')
+		return settle(run(f, ab('60022').steps, put(f.g, '60022', 'play'), t)).insts[t].conf
+	}
+	assert.equal(zap([], false), 0)
+	assert.equal(zap(['01088'], false), 1)
+})

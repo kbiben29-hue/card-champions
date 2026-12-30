@@ -281,7 +281,7 @@ export type Step =
 	| { k: 'gainTrait'; trait: string; round?: true }
 	| { k: 'ifTrait'; trait: string; yes: Step[]; no: Step[] }
 	| { k: 'ifFinal'; yes: Step[]; no: Step[] }
-	| { k: 'pickMany'; who: Who; max: number | 'X' | 'types' | 'mental' /* different resource types paid */ | 'tough' /* tough status cards on your hero */ | 'budget'; /** with max 'budget': the printed costs add up to this at most */ budget?: number }
+	| { k: 'pickMany'; who: Who; max: number | 'X' | 'types' | 'mental' /* different resource types paid */ | 'tough' /* tough status cards on your hero */ | 'budget'; /** with max 'budget': the printed costs add up to this at most */ budget?: number; /** that many or fewer: may stop after the first */ upTo?: true }
 	/** the steps once for each S.H.I.E.L.D. support you control */
 	| { k: 'perSupport'; steps: Step[] }
 	/** discard every Controlled minion; then the steps once for each */
@@ -321,6 +321,12 @@ export type Step =
 	| { k: 'version'; n: number }
 	/** look at the top card of any player or encounter deck, chosen by its facedown top card */
 	| { k: 'peek' }
+	/** remove n threat from each chosen scheme; over instead if more was spent than schemes chosen */
+	| { k: 'thwartPicks'; n: number; over: number }
+	/** your hero makes a basic thwart without exhausting, past patrol and crisis icons */
+	| { k: 'freeThwart'; plus: number }
+	/** spend 1 [energy] (2 against the villain) to confuse that enemy */
+	| { k: 'energyConfuse' }
 	| { k: 'drawUp' }
 	| { k: 'boostPlus'; n: Num; /** not while a card with this name is in play */ unless?: string }
 	| { k: 'ifControl'; what: string; steps: Step[] }
@@ -2946,6 +2952,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/Remove an acceleration token from play\./, () => `${D({ k: 'accel', n: -1 })}.`)
 			.replace(/Ready Husk after this use\./, () => `${D({ k: 'powerEnd', steps: [{ k: 'ready', who: 'thisCard' }] })}.`)
 			.replace(/if you overpaid for [^,]+, put (\d+) [\w ]+? counters? on (?:this card|her|him|it)\./, (_w, k: string) => `${D({ k: 'ifOverpaid', steps: [{ k: 'counter', n: Number(k) }] })}.`)
+			// justice D-H: Even the Odds, Everywhere All at Once, Grapnel Launcher, Ghost Rider
+			.replace(/Deal 1 damage to the villain for each side scheme defeated this way\./, () => `${D({ k: 'dmg', n: { expr: 'downed' }, to: 'villain' })}.`)
+			.replace(/Choose X schemes\. Remove 2 threat from each chosen scheme \(3 threat instead if you overpaid for this card\)\./, () => `⟪cost ${JSON.stringify({ k: 'res', n: 1, max: 'X' })}⟫ → ${D({ k: 'pickMany', who: 'scheme', max: 'X', upTo: true })}. ${D({ k: 'thwartPicks', n: 2, over: 3 })}.`)
+			.replace(/make a basic thwart without exhausting[^.]*\. For this thwart, your hero gets \+1 THW and ignores the patrol keyword and any crisis icons[^.]*\./, () => `${D({ k: 'freeThwart', plus: 1 })}.`)
+			.replace(/spend a \[energy\] resource \(\[energy\] \[energy\] resources instead if that enemy is the villain\) → confuse that enemy\./, () => `${D({ k: 'energyConfuse' })}.`)
 			// aggression A-C
 			.replace(/Deal (\d+) damage to the villain\. Deal X additional damage to the villain \(to a maximum of (\d+)\), where X is equal to the villain's stage number\./, (_w, n, max) => `${D({ k: 'dmg', n: { mul: 1, count: 'villain stage', plus: Number(n), cap: Number(n) + Number(max) }, to: 'villain' })}.`)
 			.replace(/search the top (\d+) cards of the encounter deck for a minion and put it into play engaged with you\. Shuffle the encounter deck\. If a minion was not put into play this way, discard Angela\./, (_w, n) => `${D({ k: 'digFoe', top: Number(n) })}.`)

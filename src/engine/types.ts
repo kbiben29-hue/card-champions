@@ -224,6 +224,8 @@ export interface Ctx {
 	final?: boolean
 	/** threat the last step (or the thwart that is over) removed; printed SCH of the enemy the attack defeated */
 	lifted?: number
+	/** side schemes the last thwart step emptied */
+	downed?: number
 	fallen?: number
 	/** players an enemy attacked because of this card (Hail Hydra!) */
 	attacked?: number[]

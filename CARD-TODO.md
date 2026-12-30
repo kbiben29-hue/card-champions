@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**96 of 209 jobs done. 2827 of 4188 cards (68%) need nothing more.**
+**96 of 209 jobs done. 2831 of 4188 cards (68%) need nothing more.**
 
 For Claude, each time:
 
@@ -128,7 +128,7 @@ The cards any hero can put in a deck.
 - [x] **A-aggression-q-s** ~~Aggression Q-S~~
 - [x] **A-aggression-t-z** ~~Aggression T-Z~~
 - [x] **A-justice-a-c** ~~Justice A-C~~
-- [ ] **A-justice-d-h** Justice D-H · 12
+- [ ] **A-justice-d-h** Justice D-H · 6
 - [ ] **A-justice-i-p** Justice I-P · 11
 - [ ] **A-justice-q-s** Justice Q-S · 16
 - [ ] **A-justice-t-z** Justice T-Z · 7

@@ -4700,7 +4700,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const t = refs(s.to)
 			if (!t) return false
 			if (dares(g, j, s, t)) return false
-			const n1 = nval(g, s.n, area, stat(g, g.players[p].ident, 'atk'), p, src, ctx.that, ctx.milled, ctx.paid)
+			const n1 = typeof s.n === 'object' && 'expr' in s.n && s.n.expr === 'downed' ? (ctx.downed ?? 0) : nval(g, s.n, area, stat(g, g.players[p].ident, 'atk'), p, src, ctx.that, ctx.milled, ctx.paid)
 			const nOf = (u: number) => (onIt(s.n) ? nval(g, s.n, area, 0, p, src, u) : n1)
 			let any = 0
 			const hard = s.thru && (s.thru === true || hasTrait(g, p, s.thru)) ? { ...ctx, thru: true as const } : ctx
@@ -4763,6 +4763,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (lift && t.length) lift.plus = 0
 			const had = t.filter((u) => I(g, u).thr > 0)
 			for (const u of t) any += lift ? liftThreat(g, lift, u, n + more, ctx) : removeThreat(g, u, n, ctx)
+			// side schemes this emptied ("for each side scheme defeated this way")
+			ctx.downed = had.filter((u) => I(g, u).zone === 'side' && I(g, u).thr <= 0).length
 			if (t.length) log(g, `${srcName}: removes ${n + more} threat from ${t.map((u) => (g.insts[u] ? nameOf(g, u) : 'a scheme')).join(', ')}.`, p)
 			if (t.length === 1 && ['scheme', 'side'].includes(s.from)) ctx.that = t[0]
 			ctx.did = any > 0
@@ -5809,7 +5811,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 					ctx.picks = all
 					return next()
 				}
-				ask(g, { who: p, kind: 'target', options: left, text: `${srcName}: choose ${ctx.picks.length ? 'another' : 'an'} ${s.who === 'anyFriendly' || s.who === 'tired' ? 'friendly character' : s.who} (${ctx.picks.length + 1} of ${max}).`, card: src, why: 'pick' })
+				const enough = !!s.upTo && ctx.picks.length > 0
+				ask(g, { who: p, kind: 'target', options: left, ...(enough ? { skip: true } : {}), text: `${srcName}: choose ${ctx.picks.length ? 'another' : 'an'} ${s.who === 'anyFriendly' || s.who === 'tired' ? 'friendly character' : s.who} (${ctx.picks.length + 1} of ${max}).${enough ? ' Skip when done.' : ''}`, card: src, why: 'pick' })
 				return false
 			}
 			return next()
@@ -7239,6 +7242,43 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const u = j.pick
 			j.pick = undefined
 			j.steps = [...j.steps.slice(0, j.i), { k: 'aimAt', uid: u }, { k: 'dmg', n: s.ns[0], to: 'that' }, { k: 'chain', ns: s.ns.slice(1), seen: [...seen, u], last: { uid: u, code: g.insts[u].code } }, ...j.steps.slice(j.i + 1)]
+			return false
+		}
+		case 'thwartPicks': {
+			// X is the number of schemes chosen: anything spent past that is overpaying
+			const n = (g.paid ?? '').length > (ctx.picks?.length ?? 0) ? s.over : s.n
+			j.steps = [...j.steps.slice(0, j.i), { k: 'thwart', n, from: 'picks' }, ...j.steps.slice(j.i + 1)]
+			return false
+		}
+		case 'freeThwart': {
+			const hero = g.players[p].ident
+			const opts = thwartTargets(g, p, hero, true)
+			// (confused: the status card goes instead, so no scheme is needed)
+			const lost = I(g, hero).conf
+			if (!lost && !opts.length) {
+				log(g, `${srcName}: no scheme to thwart.`, p)
+				return next()
+			}
+			if (!lost && (j.pick === undefined || !opts.includes(j.pick))) {
+				ask(g, { who: p, kind: 'target', options: opts, text: `${srcName}: choose a scheme to thwart.`, card: src, why: 'pick' })
+				return false
+			}
+			const target = j.pick
+			j.pick = undefined
+			j.i++
+			power(g, { area, player: p, uid: hero, mode: 'thwart', basic: true, ctx: { area, player: p, src: hero, how: 'thwart', basic: true }, pick: target, plus: s.plus })
+			return false
+		}
+		case 'energyConfuse': {
+			const t = ctx.that
+			if (t === undefined || !g.insts[t]) return next()
+			const n = t === g.areas[area].villain ? 2 : 1
+			const have = [...g.players[p].pool, ...g.players[p].hand.flatMap((u) => [...resourcesOf(g, u)])].filter((r) => r === 'e' || r === 'w').length
+			if (have < n) {
+				log(g, `${srcName}: not enough [energy] to confuse ${nameOf(g, t)}.`, p)
+				return next()
+			}
+			j.steps = [...j.steps.slice(0, j.i), { k: 'spendRes', r: 'e', n }, { k: 'status', s: 'conf', who: 'that' }, ...j.steps.slice(j.i + 1)]
 			return false
 		}
 		case 'split': {
@@ -8732,11 +8772,11 @@ function startBasic(g: Game, p: number, uid: number, mode: 'attack' | 'thwart', 
 }
 
 /** by: who thwarts (your hero unless told). */
-export function thwartTargets(g: Game, p: number, by = g.players[p].ident): number[] {
+export function thwartTargets(g: Game, p: number, by = g.players[p].ident, past = false): number[] {
 	const area = g.players[p].area
 	const ar = g.areas[area]
-	const patrol = engaged(g, p).some((m) => kw(g, m.uid, 'patrol')) && !ignores(g, by, 'patrol', true)
-	const icon = crisis(g, area) && !ignores(g, by, 'cri', true)
+	const patrol = !past && engaged(g, p).some((m) => kw(g, m.uid, 'patrol')) && !ignores(g, by, 'patrol', true)
+	const icon = !past && crisis(g, area) && !ignores(g, by, 'cri', true)
 	const ctx: Ctx = { area, player: p, src: by, how: 'thwart', basic: true }
 	const all = schemes(g, area).filter((u) => !(u === ar.main && (icon || patrol)) && !banned(g, 'threat', u, ctx) && !banned(g, 'thwart', by, ctx, u) && canToll(g, p, schemeTolls(g, p, [u])))
 	// "can only remove threat from the scheme with the most threat"
