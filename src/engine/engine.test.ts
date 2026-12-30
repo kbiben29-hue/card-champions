@@ -7259,3 +7259,56 @@ test('Justice A-C: Crisis Averted paid with [mental] gets past a crisis icon; Ag
 	assert.deepEqual(parse(card('17029')).abilities[0].steps, [{ k: 'split', of: 'thwart', n: 5 }])
 	assert.deepEqual(parse(card('63035')).abilities.find((a) => a.timing === 'boost')!.steps, [{ k: 'dmg', n: 2, to: 'that' }])
 })
+
+test('Justice D-H (first part): Eros, Firebird, Husk, Dagger and Cloak, De-escalation', () => {
+	// Eros: one minion for each [mental] spent
+	const confused = (paid: string) => {
+		const f = fight()
+		const a = put(f.g, '01101', 'engaged')
+		const b = put(f.g, '01101', 'engaged')
+		f.g.paid = paid
+		const r = settle(resolveSteps(f.g, parse(card('22011')).abilities[0].steps, { area: 0, player: 0, src: put(f.g, '22011', 'play') }))
+		return r.insts[a].conf + r.insts[b].conf
+	}
+	assert.equal(confused('pp'), 0)
+	assert.equal(confused('mp'), 1)
+	assert.equal(confused('mm'), 2)
+	// Firebird: a rebirth counter only if overpaid
+	const reborn = (paid: string) => {
+		const f = fight()
+		const bird = put(f.g, '58012', 'play')
+		f.g.paid = paid
+		const ab = parse(card('58012')).abilities.find((a) => a.timing === 'forcedResponse')!
+		return settle(resolveSteps(f.g, ab.steps, { area: 0, player: 0, src: bird })).insts[bird].ctr
+	}
+	assert.equal(reborn('pp'), 0)
+	assert.equal(reborn('ppp'), 1)
+	// … and by really playing her with more than her cost
+	const played = (cards: string[]) => {
+		const f = fight()
+		const bird = put(f.g, '58012', 'hand')
+		const pay = cards.map((c) => put(f.g, c, 'hand'))
+		return settle(apply(f.g, { t: 'play', player: 0, uid: bird, pay })).insts[bird].ctr
+	}
+	assert.equal(played(['01088']), 0)
+	assert.equal(played(['01088', '01089']), 1)
+	assert.ok(!JSON.stringify(parse(card('47012'))).includes('manual'))
+	// Dagger: with Cloak in play, no acceleration icon from him and 1 less damage to her
+	const pair = (cloak: boolean) => {
+		const f = fight()
+		const dagger = put(f.g, '60021', 'play')
+		if (cloak) put(f.g, '60020', 'play')
+		const foe = put(f.g, '01101', 'engaged')
+		const r = settle(apply(f.g, { t: 'ally', player: 0, uid: dagger, power: 'attack', target: foe }))
+		return { dmg: r.insts[dagger].dmg, acc: icons(r, 0, 'acc') }
+	}
+	assert.equal(pair(false).dmg - pair(true).dmg, 1)
+	assert.equal(pair(true).acc, pair(false).acc)
+	// De-escalation: one token off the main scheme, never below none
+	for (const [had, left] of [[2, 1], [0, 0]]) {
+		const f = fight()
+		f.g.insts[f.main].ctr = had
+		const r = settle(resolveSteps(f.g, parse(card('60024')).abilities[0].steps, { area: 0, player: 0, src: f.me }))
+		assert.equal(r.insts[f.main].ctr, left)
+	}
+})

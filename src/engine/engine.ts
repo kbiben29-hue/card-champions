@@ -287,8 +287,10 @@ export const kw = (g: Game, uid: number, k: string): number => {
 export function icons(g: Game, area: number, k: 'acc' | 'haz' | 'cri' | 'amp'): number {
 	const all = table(g, area)
 	const gained = all.some((x) => textOf(x).grants.some((q) => q.kw?.some((w) => w[0] === `icon:${k}`)))
+	// "Cloak loses each [acceleration] icon." (Dagger)
+	const taken = (x: Inst) => k === 'acc' && all.some((o) => face(o).x?.includes(`${face(x).n} loses each [acceleration] icon`))
 	const lost = (x: Inst) => textOf(x).grants.some((q) => q.kw?.some((w) => w[0] === `off:${k}`)) && kw(g, x.uid, `off:${k}`) > 0
-	return all.reduce((n, x) => n + (lost(x) ? 0 : (face(x).ic?.[k] ?? 0)) + (k === 'acc' ? (x.acc ?? 0) : 0) + (gained ? kw(g, x.uid, `icon:${k}`) : 0), 0)
+	return all.reduce((n, x) => n + (lost(x) || taken(x) ? 0 : (face(x).ic?.[k] ?? 0)) + (k === 'acc' ? (x.acc ?? 0) : 0) + (gained ? kw(g, x.uid, `icon:${k}`) : 0), 0)
 }
 /** What the cards in play (and the card itself) hand to this one right now. */
 function grantsTo(g: Game, uid: number, wanted: (q: Grant) => boolean): { x: Inst; q: Grant }[] {
@@ -727,6 +729,9 @@ function asForm(g: Game, what: Ignored, src: number) {
 }
 /** "takes -1 consequential damage after it attacks an enemy with Frostbite attached / a confused enemy / a minion, or thwarts a side scheme" */
 function eased(g: Game, j: PowerJob): number {
+	// Dagger: eased on any basic power while Cloak is in play
+	const pair = (C(g, j.uid).x ?? '').match(/If (.+?) is in play, .+? takes -(\d+) consequential damage after (?:it|he|she) uses a basic power/i)
+	if (pair) return table(g, I(g, j.uid).area).some((x) => face(x).n === pair[1]) ? Number(pair[2]) : 0
 	const m = (C(g, j.uid).x ?? '').match(/takes -(\d+) consequential damage(?: \(\[cost\]\))? after (?:it|he|she) ([^.]+)/i)
 	const t = j.pick!
 	if (!m || !g.insts[t]) return 0
@@ -5307,6 +5312,11 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			pushSteps(g, then, ctx)
 			return false
 		}
+		case 'ifOverpaid': {
+			j.i++
+			if ((g.paid ?? '').length > (C(g, src).cost ?? 0)) pushSteps(g, s.steps, ctx)
+			return false
+		}
 		case 'payOr': {
 			const pl = g.players[p]
 			const can = pl.pool.includes(s.r) || pl.hand.some((u) => resourcesOf(g, u).includes(s.r)) || (s.r === 'w' && toonsLeft(g, p) > 0)
@@ -5779,7 +5789,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'pickMany': {
 			const all = targetsFor(g, s.who, ctx, attackTag)
-			const max = s.max === 'X' ? (ctx.paid?.n ?? 0) : s.max === 'types' ? new Set(g.paid ?? '').size : s.max === 'tough' ? heroOf(g, p).tough : s.max
+			const max = s.max === 'X' ? (ctx.paid?.n ?? 0) : s.max === 'types' ? new Set(g.paid ?? '').size : s.max === 'mental' ? [...(g.paid ?? '')].filter((r) => r === 'm').length : s.max === 'tough' ? heroOf(g, p).tough : s.max
 			// (what paid for it isn't a choice)
 			ctx.picks = (ctx.picks ?? []).filter((u) => all.includes(u))
 			if (j.pick !== undefined && all.includes(j.pick) && !ctx.picks.includes(j.pick)) ctx.picks.push(j.pick)
@@ -6449,11 +6459,22 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			j.i++
 			for (const u of fixedTargets(g, s.who, ctx) ?? []) for (const a of attachments(g, u)) if (!kw(g, a.uid, 'permanent')) discard(g, a.uid)
 			return false
-		case 'accel':
-			I(g, g.areas[area].main).ctr += s.n
+		case 'accel': {
+			const main = I(g, g.areas[area].main)
+			// removing one: from the main scheme, else from whatever card holds one
+			if (s.n < 0) {
+				const at = main.ctr > 0 ? main : table(g, area).find((x) => (x.acc ?? 0) > 0)
+				if (at === main) main.ctr--
+				else if (at) at.acc!--
+				else ctx.did = false
+				if (at) log(g, `${srcName}: 1 acceleration token removed.`)
+				return next()
+			}
+			main.ctr += s.n
 			tell(g, 'accel', g.areas[area].main)
 			log(g, `${srcName}: +${s.n} acceleration on the main scheme.`)
 			return next()
+		}
 		case 'defeat': {
 			if (s.upgraded) {
 				const opts = upgradedMinions(g, area)

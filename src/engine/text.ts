@@ -69,6 +69,8 @@ export type Step =
 	| { k: 'syncRatio' }
 	/** r 'sync': paid with a Sync Ratio resource */
 	| { k: 'paidWith'; r: string; yes: Step[]; no: Step[] }
+	/** only if more was spent on this card than it costs */
+	| { k: 'ifOverpaid'; steps: Step[] }
 	/** you may spend that resource; if you don't (or can't), the steps happen */
 	| { k: 'payOr'; r: string; steps: Step[] }
 	/** Unleash Nova Force: until the end of the round, defeating an enemy or emptying a scheme readies you and draws 1 */
@@ -279,7 +281,7 @@ export type Step =
 	| { k: 'gainTrait'; trait: string; round?: true }
 	| { k: 'ifTrait'; trait: string; yes: Step[]; no: Step[] }
 	| { k: 'ifFinal'; yes: Step[]; no: Step[] }
-	| { k: 'pickMany'; who: Who; max: number | 'X' | 'types' /* different resource types paid */ | 'tough' /* tough status cards on your hero */ | 'budget'; /** with max 'budget': the printed costs add up to this at most */ budget?: number }
+	| { k: 'pickMany'; who: Who; max: number | 'X' | 'types' | 'mental' /* different resource types paid */ | 'tough' /* tough status cards on your hero */ | 'budget'; /** with max 'budget': the printed costs add up to this at most */ budget?: number }
 	/** the steps once for each S.H.I.E.L.D. support you control */
 	| { k: 'perSupport'; steps: Step[] }
 	/** discard every Controlled minion; then the steps once for each */
@@ -2939,6 +2941,11 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	/** whole effects of single cards, as steps (the printed words stay in Ability.text) */
 	const known1 = (b: string) =>
 		b
+			// justice D-H: Eros, De-escalation, Husk
+			.replace(/confuse a minion for each \[mental\] resource you used to pay for him\./, () => `${D({ k: 'pickMany', who: 'minion', max: 'mental' })}. ${D({ k: 'status', s: 'conf', who: 'picks' })}.`)
+			.replace(/Remove an acceleration token from play\./, () => `${D({ k: 'accel', n: -1 })}.`)
+			.replace(/Ready Husk after this use\./, () => `${D({ k: 'powerEnd', steps: [{ k: 'ready', who: 'thisCard' }] })}.`)
+			.replace(/if you overpaid for [^,]+, put (\d+) [\w ]+? counters? on (?:this card|her|him|it)\./, (_w, k: string) => `${D({ k: 'ifOverpaid', steps: [{ k: 'counter', n: Number(k) }] })}.`)
 			// aggression A-C
 			.replace(/Deal (\d+) damage to the villain\. Deal X additional damage to the villain \(to a maximum of (\d+)\), where X is equal to the villain's stage number\./, (_w, n, max) => `${D({ k: 'dmg', n: { mul: 1, count: 'villain stage', plus: Number(n), cap: Number(n) + Number(max) }, to: 'villain' })}.`)
 			.replace(/search the top (\d+) cards of the encounter deck for a minion and put it into play engaged with you\. Shuffle the encounter deck\. If a minion was not put into play this way, discard Angela\./, (_w, n) => `${D({ k: 'digFoe', top: Number(n) })}.`)
@@ -3281,6 +3288,8 @@ export function parse(c: CardData, alterName?: string): Parsed {
 		return out
 	}
 	for (let line of lines) {
+		// Firebird: asked as she is played, while what paid for her is still known
+		line = line.replace(/^If you overpaid for (.+?), put (\d+ [\w ]+? counters? on (?:her|him|it)\.)$/, 'Forced Response: After you play $1 from your hand, if you overpaid for $1, put $2')
 		let star = false
 		if (line.startsWith('[star]')) {
 			star = true
