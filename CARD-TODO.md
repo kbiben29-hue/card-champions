@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**94 of 214 jobs done. 2831 of 4188 cards (68%) need nothing more.** Kris's goal for now is 75%: 310 cards to go.
+**95 of 214 jobs done. 2831 of 4188 cards (68%) need nothing more.** Kris's goal for now is 75%: 310 cards to go.
 
 For Claude, each time:
 
@@ -43,12 +43,11 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## Fixes first (0/5)
+## Fixes first (1/5)
 
 Found by playing every villain, not by reading cards. These come before more cards.
 
-- [ ] **F1** Some villains are shuffled up with another box's cards of the same name
-  - setsNamed() in data.ts matches by name only: Loki also gets the whole Enchantress villain set (Trickster Takeover), Sinister Six gets Fear No Evil's Electro set, Enchantress also gets The Mad Titan's Shadow's Enchantress modular. Own-pack sets first; "named" villains in Contents are not sets. Test the sets of these three and that no other scenario changed
+- [x] **F1** ~~Some villains are shuffled up with another box's cards of the same name~~
 - [ ] **F2** Several villains at once, and the active counter
   - only the first villain is put into play, so beating that one wins the game: Wrecking Crew, Sinister Six, Four Horsemen, Tower Defense. Needs several villains per area, the active counter picking who activates, and winning only when the card says so. Split it; old saves must load. Mansion Attack (villain deck) and Kang belong to their own jobs
 - [ ] **F3** "When this scheme would be completed, … instead"
@@ -196,7 +195,7 @@ In release order, each with the sets it always uses and its recommended modular 
 - [ ] **S-sandman** Hapless Pedestrians (Sinister Motives) · 20
 - [ ] **S-venom** "Leave Us Alone!" (Sinister Motives) · 10
 - [ ] **S-mysterio** Maze of Mirrors (Sinister Motives) · 20
-- [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 46
+- [ ] **S-sinister_six** Sinister Synchronization (Sinister Motives) · 34
 - [ ] **S-sabretooth** Stalked by Sabretooth (Mutant Genesis) · 15
 - [ ] **S-project_wideawake** Night of the Sentinels (Mutant Genesis) · 19
 - [ ] **S-master_mold** The Sentinel Factory (Mutant Genesis) · 15
@@ -268,4 +267,4 @@ By the box they came in: whatever no villain above already covers.
 - [ ] **M-cw** Civil War · 66
 - [ ] **M-synthezoid** Synthezoid Smackdown · 14
 - [ ] **M-hercules** Hercules · 1
-- [ ] **M-fne** Fear No Evil · 128
+- [ ] **M-fne** Fear No Evil · 140

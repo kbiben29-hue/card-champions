@@ -193,7 +193,11 @@ const norm = (s: string) =>
 		.replace(/[^a-z0-9]+/g, ' ')
 		.trim()
 
-function setsNamed(text: string): string[] {
+/** encounter sets named in `text`; where two boxes share a name, the set from `pack` wins */
+function setsNamed(text: string, pack: string, set: string): string[] {
+	const own = (c: string) => CARDS.some((x) => x.st === c && x.p === pack)
+	// Sinister Six's "Electro" is one of its villains, not another box's set of that name
+	const villain = new Set(CARDS.filter((c) => c.t === 'villain' && c.st === set).map((c) => norm(c.n)))
 	const t = ' ' + norm(text) + ' '
 	const out: string[] = []
 	for (const s of SETS) {
@@ -204,7 +208,9 @@ function setsNamed(text: string): string[] {
 	}
 	// "Brotherhood" inside "Brotherhood of Badoon" is not its own set
 	const name = (c: string) => norm(setInfo(c)!.name)
-	return out.filter((c) => !out.some((o) => o !== c && name(o).length > name(c).length && name(o).includes(name(c))))
+	return out
+		.filter((c) => own(c) || (!villain.has(name(c)) && !out.some((o) => name(o) === name(c) && own(o))))
+		.filter((c, _, all) => !all.some((o) => o !== c && name(o).length > name(c).length && name(o).includes(name(c))))
 }
 
 const ROMAN = ['I', 'II', 'III', 'IV']
@@ -221,9 +227,9 @@ export function scenarios(): Scenario[] {
 		usedSets.add(set)
 		const text = ms.x ?? ''
 		const contents = (text.match(/Contents<\/b>:?([\s\S]*?)(?:<b>\s*Setup|$)/i)?.[1] ?? text.split('Setup')[0]).replace(/<[^>]+>/g, '')
-		const named = setsNamed(contents)
+		const named = setsNamed(contents, ms.p, set)
 		const recMatch = contents.match(/modular[^(]*\(([^)]*)\)/i)
-		const modular = recMatch ? setsNamed(recMatch[1]).filter((s) => setInfo(s)?.type === 'modular') : []
+		const modular = recMatch ? setsNamed(recMatch[1], ms.p, set).filter((s) => setInfo(s)?.type === 'modular') : []
 		const nMod = contents.match(/(One|Two|Three|Four|\d) modular/i)?.[1]?.toLowerCase()
 		const modularCount = nMod ? ({ one: 1, two: 2, three: 3, four: 4 } as Record<string, number>)[nMod] ?? Number(nMod) : modular.length
 		const sets = [set, ...named.filter((s) => s !== set && !modular.includes(s))]

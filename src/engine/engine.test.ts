@@ -7370,3 +7370,15 @@ test('Justice D-H (second part): Even the Odds, Everywhere All at Once, Grapnel 
 	assert.equal(zap([], false), 0)
 	assert.equal(zap(['01088'], false), 1)
 })
+
+test('a set name shared by two boxes means the one from the scenario own box', () => {
+	const sets = (id: string) => {
+		const s = scenarios().find((x) => x.id === id)!
+		return [s.sets, s.modular]
+	}
+	assert.deepEqual(sets('loki'), [['loki', 'infinity_gauntlet'], ['frost_giants', 'enchantress']])
+	assert.deepEqual(sets('sinister_six'), [['sinister_six', 'guerrilla_tactics'], []])
+	assert.deepEqual(sets('enchantress_villain'), [['enchantress_villain'], ['trickster_magic']])
+	assert.deepEqual(sets('taskmaster'), [['taskmaster', 'hydra_patrol'], ['weap_master']])
+	assert.deepEqual(sets('thunderbolts'), [['thunderbolts'], []])
+})
