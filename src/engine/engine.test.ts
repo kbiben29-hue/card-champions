@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { card, CARDS, heroes, scenarios, setCards } from '../data/data'
-import { cardFilter, topShown, countOf, pileCards, actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, toonsToPlay, removeThreat, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent } from './engine'
+import { cardFilter, topShown, countOf, pileCards, actionsFor, encTopShown, asIfInHand, discard, allyLimit, apply, attachTargets, attackTargets, costOf, handSize, named, payFor, newGame, resourcesOf, playProblem, toonsToPlay, removeThreat, resolveSteps, stat, thwartTargets, threshold, kw, hasTrait, icons, type Game, type Intent  } from './engine'
 import { autoIntent } from './autoplay'
 import { deckCodes, starterDeck } from './decks'
 import { parse } from './text'
@@ -6993,4 +6993,74 @@ test('aggression A-C: Browbeat, Angela, The Best Defense…, Bombshell, Training
 	}
 	const plain = hurt([])
 	assert.equal(hurt(['25020', '01088', '01088']), plain + 1)
+})
+
+test('Aggression D-H: Enraged, Dust, Get Over Here!, Follow Through, Deathlok, Firepower, prerequisite and discount', () => {
+	// Enraged: one more consequential damage
+	let f = fight()
+	let ally = put(f.g, '33012', 'play')
+	put(f.g, '03031', 'attached', 0, ally)
+	f.g = settle(apply(f.g, { t: 'ally', player: 0, uid: ally, power: 'attack', target: f.v }))
+	assert.equal(f.g.insts[ally].dmg, (card('33012').ac ?? 0) + 1)
+	// Dust: both minions take the hit
+	f = fight()
+	const a = put(f.g, '01101', 'engaged')
+	const b = put(f.g, '01101', 'engaged')
+	ally = put(f.g, '33012', 'play')
+	f.g = apply(f.g, { t: 'ally', player: 0, uid: ally, power: 'attack', target: a })
+	while (f.g.queue.length) f.g = answer(f.g, 0)
+	const atk = card('33012').atk!
+	for (const m of [a, b]) assert.equal(f.g.insts[m].zone === 'engaged' ? f.g.insts[m].dmg : atk, atk)
+	// Get Over Here!: with Aerial, the minion comes to you
+	assert.equal(parse(card('06014')).abilities[0].steps.at(-1)!.k, 'ifTrait')
+	// Follow Through: 1 more excess damage spills over with overkill
+	f = fight()
+	put(f.g, '16045', 'play')
+	const weak = put(f.g, '01101', 'engaged')
+	const left = stat(f.g, weak, 'hp')
+	f.g.insts[f.g.players[0].ident].bonus = { atk: 10 }
+
+	f.g.players[0].form = 'hero'
+	put(f.g, '54020', 'play')
+	f.g.insts[f.g.players[0].ident].roundKw = [{ kw: 'overkill', while: 's.h.i.e.l.d. sidearm' }]
+	f.g.insts[weak].tough = 0
+	const hits = stat(f.g, f.g.players[0].ident, 'atk')
+	f.g = settle(hit(f.g, weak))
+	assert.equal(f.g.insts[weak]?.zone === 'engaged', false)
+	assert.ok(hits > left)
+	assert.equal(f.g.insts[f.v].dmg, hits - left + 1)
+	// Firepower: each weapon exhausted picks an enemy for 3
+	f = fight()
+	const gun1 = CARDS.find((c) => c.n === 'S.H.I.E.L.D. Sidearm')!.c
+	const guns = [put(f.g, gun1, 'play'), put(f.g, gun1, 'play')]
+	const fire = put(f.g, '54014', 'hand')
+	f.g = play(f.g, fire, ['01088', '01089', '01090'].map((c) => put(f.g, c, 'hand')))
+	while (f.g.queue.length) f.g = answer(f.g, (f.g.queue[0] as { options?: number[] }).options?.[0] ?? 0)
+	assert.ok(guns.every((u) => f.g.insts[u].ex))
+	assert.equal(f.g.insts[f.v].dmg, 6)
+	// Get Over Here!: the other player's minion engages the Aerial hero
+	f = fight()
+	const far = put(f.g, '01101', 'engaged')
+	f.g.insts[far].ctrl = 1
+	f.g = settle(resolveSteps(f.g, parse(card('06014')).abilities[0].steps.slice(1).map((x) => (x.k === 'ifTrait' ? x.yes[0] : x)), { area: 0, player: 0, src: f.g.players[0].ident, that: far }))
+	assert.equal(f.g.insts[far].ctrl, 0)
+	// Deathlok fetches his Sidearm
+	f = fight()
+	const side = CARDS.find((c) => c.n === 'S.H.I.E.L.D. Sidearm')!.c
+	const gun = put(f.g, side, 'hand')
+	f.g.players[0].hand = f.g.players[0].hand.filter((u) => u !== gun)
+	f.g.players[0].discard.push(gun)
+	f.g.insts[gun].zone = 'discard'
+	const lok = put(f.g, '54013', 'hand')
+	f.g = play(f.g, lok, ['01088', '01089', '01090'].map((c) => put(f.g, c, 'hand')))
+	while (f.g.queue.length) f.g = answer(f.g, (f.g.queue[0] as { options?: number[] }).options?.[0] ?? 0)
+	const got = Object.values(f.g.insts).find((x) => x.code === side && x.host === lok)
+	assert.equal(got?.zone, 'attached')
+	assert.equal(got?.ctr, 3)
+	// Prerequisite and Discount
+	f = fight()
+	const flow = put(f.g, '63020', 'hand')
+	assert.equal(parse(card('63020')).needs, 'martial artist')
+	assert.match(playProblem(f.g, 0, flow) ?? '', /Martial Artist/)
+	assert.deepEqual(parse(card('64030')).discount, { n: 1, traits: ['martial artist', 'soldier'] })
 })

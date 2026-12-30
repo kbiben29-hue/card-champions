@@ -99,7 +99,13 @@ export type Step =
 	/** discard an attachment whose printed text has one of these abilities ("hero action") from that enemy, or from anything */
 	| { k: 'pry'; on: 'that' | 'any'; has: string[]; may?: true }
 	| { k: 'choose'; options: { label: string; steps: Step[] }[] }
-	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'bottom' | 'shuffle' | 'under'; top?: number; may?: boolean; /** up to this many, one after the other */ upTo?: number }
+	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'bottom' | 'shuffle' | 'under' | 'host'; top?: number; may?: boolean; /** up to this many, one after the other */ upTo?: number }
+	/** Get Over Here!: the minion just hit engages you */
+	| { k: 'engageThat' }
+	/** Dust: this attack also hits every other minion */
+	| { k: 'sweep' }
+	/** Firepower: once for each card exhausted as the cost */
+	| { k: 'perPaid'; steps: Step[] }
 	| { k: 'deckUntil'; what: string; then?: 'hand' | 'play' }
 	| { k: 'branch'; mode: 'res' | 'aspect' | 'form' | 'ask' | 'name'; rows: { cond: string; steps: Step[] }[] }
 	| { k: 'later'; when: 'phase' | 'round' | 'turn'; steps: Step[] }
@@ -605,6 +611,10 @@ export interface Parsed {
 	/** Teamwork (this trait) */
 	team?: string
 	formOnly?: 'hero' | 'alter'
+	/** "Prerequisite (Martial Artist)": your identity needs the trait to play it */
+	needs?: string
+	/** "Discount 1 (Martial Artist or Soldier)": that much cheaper with one of the traits */
+	discount?: { n: number; traits: string[] }
 	/** abilities it gives to each minion, or to each encounter card without a Preparation ability of its own */
 	gives?: { to: 'minion' | 'unprepared'; ability: Ability }[]
 }
@@ -1069,6 +1079,9 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		const st = m[2].split('; ').map((x) => sentence(x, names, villainNames))
 		if (st.every(Boolean)) return [{ k: 'ifTrait', trait: m[1], yes: st.flat() as Step[], no: [] }]
 	}
+	if (/^engage that (?:enemy|minion)$/i.test(s)) return [{ k: 'engageThat' }]
+	if (/^(?:he|she) attacks each minion in play$/i.test(s)) return [{ k: 'sweep' }]
+	if ((m = s.match(/^for each thing paid, (.+)$/i)) && /^choose an enemy and deal \d+ damage to it$/i.test(m[1])) return [{ k: 'perPaid', steps: [{ k: 'dmg', n: Number(m[1].match(/\d+/)![0]), to: 'enemy' }] }]
 	if (/^draw up to your (?:printed )?hand size$/i.test(s)) return [{ k: 'drawUp' }]
 	if ((m = s.match(/^put (?:a|an|1) (.+?) from your discard pile on top of your deck$/i))) return [{ k: 'search', what: m[1], zone: 'discard', then: 'top' }]
 	if (/^look at the top card of the encounter deck$/i.test(s)) return [{ k: 'lookEnc' }]
@@ -2946,6 +2959,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/(Each minion attacks the player it is engaged with)[^.]*\.\s*If no minion activates this way, .+$/, () => `${D({ k: 'traitAttack', trait: '', mine: false, acts: true, attack: true })}. ${D({ k: 'otherwise', steps: [{ k: 'encMill', n: 99, until: 'minion' }, { k: 'thatCard', then: 'reveal' }] })}.`)
 			// Iron Fist: chi counters on his identity
 			.replace(/remove all but (\d+) chi counters from here and heal 1 damage for each chi counter removed this way\./, (_w, n) => `${D({ k: 'trimCounters', keep: Number(n) })}.`)
+			.replace(/search your deck and discard pile for a copy of S\.H\.I\.E\.L\.D\. Sidearm and attach it to him\./i, () => `${D({ k: 'search', what: 's.h.i.e.l.d. sidearm', zone: 'deckDiscard', then: 'host' }).replace(/\./g, '\\u002e')}.`)
 			.replace(/Search your deck and discard pile for a (?:\[\[)?Technique(?:\]\])? card\. Put that card into play\./, () => `${D({ k: 'search', what: 'technique card', zone: 'deckDiscard', then: 'play' })}.`)
 			.replace(/^(Deal (\d+) damage to an enemy)\. You may remove up to (\d+) chi counters from your identity to deal (\d+) additional damage for each chi counter removed this way\. If you removed at least (\d+) counters, also stun that enemy\./, (_w, _hit, hit: string, max: string, more: string, stun: string) => {
 				const spend = Array.from({ length: Number(max) }, (_, k) => k + 1).map((k) => ({ label: `Remove ${k} chi: ${Number(hit) + k * Number(more)} damage${k >= Number(stun) ? ' and stun' : ''}`, steps: [{ k: 'counter', n: -k, who: 'hero', must: true }, { k: 'dmg', n: Number(hit) + k * Number(more), to: 'enemy' }, ...(k >= Number(stun) ? [{ k: 'status', s: 'stun', who: 'that' }] : [])] as Step[] }))
@@ -3458,8 +3472,21 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			out.notes.push(line)
 			continue
 		}
+		const pre = line.match(/^prerequisite \(\[*([\w .'-]+?)\]*\)\.?$/i)
+		if (pre) {
+			out.needs = pre[1].toLowerCase()
+			continue
+		}
+		const off = line.match(/^(?:\[star\] )?discount (\d+) \((.+)\)\.?$/i)
+		if (off) {
+			out.discount = { n: Number(off[1]), traits: off[2].replace(/[[\]]/g, '').toLowerCase().split(' or ') }
+			continue
+		}
 		constant(line)
 	}
+	// "… Limit 1 per character. Uses (3 ammo counters)." printed on one line (S.H.I.E.L.D. Sidearm)
+	const late = out.uses === undefined ? (c.x ?? '').match(/\. Uses \((\d+) [^)]*\)/) : null
+	if (late) out.uses = Number(late[1])
 	// Hunted: the minion it asks for is chosen as it enters play
 	const hunt = out.notes.findIndex((n) => /^as an additional cost to play this upgrade, search the encounter deck and discard pile for a minion/i.test(n))
 	if (hunt >= 0) {

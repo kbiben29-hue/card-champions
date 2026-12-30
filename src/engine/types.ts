@@ -333,6 +333,8 @@ export interface PowerJob {
 	hits?: Record<number, number>
 	over?: Record<number, number>
 	cons: number | 'none'
+	/** Dust: every other minion takes the attack too */
+	sweep?: true
 	after: { if?: 'cleared' | 'hurt' | 'killed'; steps: Step[]; ctx: Ctx }[]
 }
 

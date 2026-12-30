@@ -3341,11 +3341,14 @@ function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
 	const left = Math.max(0, stat(g, t, 'hp') - x.dmg)
 	const minion = x.zone === 'engaged'
 	const dealt = damage(g, t, n, ctx)
+	// Follow Through: your hero's excess damage is 1 higher
+	const more = dealt > left && g.insts[pj.uid]?.zone === 'identity' ? table(g, pj.area).filter((u) => u.code === '16045' && u.zone === 'play' && youOf(g, u) === pj.player).length : 0
+	if (more && x.hit) x.hit.excess += more
 	const dead = !!g.insts[t] && x.dmg >= stat(g, t, 'hp')
 	if (!pj.targets.includes(t)) pj.targets.push(t)
 	pj.dealt += dealt
 	pj.hits = { ...(pj.hits ?? {}), [t]: (pj.hits?.[t] ?? 0) + dealt }
-	pj.over = { ...(pj.over ?? {}), [t]: Math.max(0, dealt - left) }
+	pj.over = { ...(pj.over ?? {}), [t]: dealt > left ? dealt - left + more : 0 }
 	pj.alive = pj.alive.filter((u) => u !== t)
 	if (dead) {
 		pj.killed = true
@@ -3353,8 +3356,8 @@ function hitFoe(g: Game, pj: PowerJob, t: number, n: number, ctx: Ctx): number {
 	}
 	else pj.alive.push(t)
 	if (minion && dead && dealt > left && gains.includes('overkill')) {
-		strike(g, g.areas[pj.area].villain, dealt - left, ctx)
-		log(g, `Overkill: ${dealt - left} damage to ${nameOf(g, g.areas[pj.area].villain)}.`, pj.player)
+		strike(g, g.areas[pj.area].villain, dealt - left + more, ctx)
+		log(g, `Overkill: ${dealt - left + more} damage to ${nameOf(g, g.areas[pj.area].villain)}.`, pj.player)
 	}
 	return dealt
 }
@@ -3380,6 +3383,9 @@ function dares(g: Game, j: Extract<Job, { k: 'steps' }>, s: Extract<Step, { k: '
 const divides = (g: Game, uid: number, mode: 'attack' | 'thwart') => (mode === 'attack' ? /basic attack power \(ATK\) can be divided among enemies/i : /basic thwart power \(THW\) can be divided among schemes/i).test(C(g, uid).x ?? '')
 const upgradedMinions = (g: Game, area: number) => minions(g, area).map((m) => m.uid).filter((u) => !hasAny(g, u, ['elite']) && attachments(g, u).some((a) => face(a).t === 'upgrade'))
 const splitTargets = (g: Game, of: 'dmg' | 'thwart' | 'heal', ctx: Ctx) => (of === 'heal' ? [g.players[ctx.player].ident, ...allies(g, ctx.player).filter((a) => face(a).n === 'Honey Badger').map((a) => a.uid)].filter((u) => I(g, u).dmg > 0) : of === 'dmg' ? targetsFor(g, 'enemy', ctx, ctx.how === 'attack') : ctx.basic ? thwartTargets(g, ctx.player) : targetsFor(g, 'scheme', ctx)).filter((u) => of !== 'thwart' || I(g, u).thr > 0)
+
+/** Enraged: "Attached ally … takes +1 consequential damage after it attacks." */
+const enraged = (g: Game, uid: number) => attachments(g, uid).reduce((n, a) => n + Number(C(g, a.uid).x?.match(/Attached ally .*takes \+(\d+) consequential damage after it attacks/i)?.[1] ?? 0), 0)
 
 /** "When … attacks" → the attack → retaliate → "After … attacks" → consequential damage. */
 function stepPower(g: Game, j: PowerJob): boolean {
@@ -3449,6 +3455,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 			log(g, `${who} attacks ${nameOf(g, t)} for ${n}.`, p)
 			hitFoe(g, j, t, n, j.ctx)
 			if (!j.targets.includes(t)) j.targets.push(t)
+			if (j.sweep) for (const m of minions(g, j.area)) if (m.uid !== t && !j.targets.includes(m.uid)) hitFoe(g, j, m.uid, n, j.ctx)
 		} else {
 			if (kw(g, t, 'assault')) j.assault = true
 			const n = Math.max(0, stat(g, j.uid, j.assault ? 'atk' : 'thw') + j.plus)
@@ -3495,7 +3502,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 	}
 	if (j.basic && a?.zone === 'play' && j.cons !== 'none') {
 		const c = face(a)
-		const n = ((j.mode === 'attack' || j.assault ? c.ac : c.tc) ?? 0) + j.cons
+		const n = ((j.mode === 'attack' || j.assault ? c.ac : c.tc) ?? 0) + j.cons + (j.mode === 'attack' ? enraged(g, j.uid) : 0)
 		if (n > 0) strike(g, j.uid, n, { area: j.area, player: p, src: j.uid, how: 'cons' })
 	}
 	return true
@@ -4246,8 +4253,10 @@ const wilds = (g: Game, uid: number) => parse(C(g, uid)).rules.some((r) => r.k =
 export function costOf(g: Game, p: number, uid: number): number {
 	const x = I(g, uid)
 	const c = face(x)
-	const rules = parse(c, card(g.players[p].alter).n).rules
+	const pr = parse(c, card(g.players[p].alter).n)
+	const rules = pr.rules
 	let n = Math.max(0, c.cost ?? 0) // X is part of the ability's own cost
+	if (pr.discount?.traits.some((t) => hasTrait(g, p, t))) n -= pr.discount.n
 	for (const r of rules) if (r.k === 'price' && (!r.if || r.if.every((q) => standing(g, x, q, p)))) n += r.n * (r.per ? tally(g, x, p, r.per) : 1)
 	for (const y of table(g, g.players[p].area)) {
 		const you = youOf(g, y)
@@ -5891,6 +5900,23 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				log(g, `${srcName} returns to ${g.players[p].name}'s hand.`, p)
 			}
 			return next()
+		case 'engageThat': {
+			const h = ctx.that === undefined ? undefined : g.insts[ctx.that]
+			if (h?.zone === 'engaged' && h.ctrl !== p) {
+				h.ctrl = p
+				log(g, `${nameOf(g, h.uid)} engages ${g.players[p].name}.`, p)
+				tell(g, 'engages', h.uid)
+			}
+			return next()
+		}
+		case 'sweep': {
+			const pj = powerJob(g)
+			if (pj) pj.sweep = true
+			return next()
+		}
+		case 'perPaid':
+			j.steps = [...j.steps.slice(0, j.i), ...Array.from({ length: ctx.paid?.n ?? 0 }, () => s.steps).flat(), ...j.steps.slice(j.i + 1)]
+			return j.i >= j.steps.length
 		case 'engageHost': {
 			const h = g.insts[g.insts[src]?.host ?? -1]
 			if (h?.zone === 'engaged' && h.ctrl !== p) {
@@ -6961,7 +6987,14 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const u = j.pick
 			ctx.that = u
 			if (s.then === 'play') putIntoPlay(g, u, p)
-			else if (s.then === 'top') {
+			else if (s.then === 'host') {
+				if (g.insts[src] && IN_PLAY.includes(g.insts[src].zone)) {
+					moveTo(g, u, 'attached', { host: src })
+					I(g, u).ctrl = p
+					I(g, u).ctr = countersOn(C(g, u))
+					entered(g, u)
+				}
+			} else if (s.then === 'top') {
 				moveTo(g, u, 'deck')
 			} else if (s.then === 'bottom') {
 				moveTo(g, u, 'deck')
@@ -8231,6 +8264,7 @@ export function playProblem(g: Game, p: number, uid: number, free = false): stri
 	if (c.n === 'Photographic Reflexes') return 'discard it by playing an event tucked under Echo'
 	const pr = parse(c, card(pl.alter).n)
 	if (pr.formOnly && pr.formOnly !== pl.form) return `${pr.formOnly === 'hero' ? 'Hero' : 'Alter-ego'} form only`
+	if (pr.needs && !hasTrait(g, p, pr.needs)) return `needs the ${pr.needs.replace(/\b\w/g, (l) => l.toUpperCase())} trait`
 	if (c.t === 'event') {
 		const ab = playedAbility(pr, g, p)
 		if (ab?.form && ab.form !== pl.form) return `${ab.form === 'hero' ? 'Hero' : 'Alter-Ego'} only`
@@ -8733,7 +8767,7 @@ export function actionsFor(g: Game, p: number, uid: number): { label: string; in
 		for (const to of forms) out.push({ label: `Flip to ${formName(g, p, to).replace(/^.+ \((Giant|Tiny)\)$/, '$1')}`, intent: { t: 'flip', player: p, ...(forms.length > 1 ? { to } : {}) }, why: !my ? 'not your turn' : pl.flippedThisRound ? 'already flipped this round' : cannotFlip(g, p, to) ? `can't (${cannotFlip(g, p, to)})` : !canToll(g, p, flipTolls(g, p)) ? "can't pay the additional cost" : undefined })
 	}
 	if (x.zone === 'play' && x.ctrl === p && face(x).t === 'ally') {
-		out.push({ label: `Attack (${stat(g, uid, 'atk')})${face(x).ac ? ` · takes ${face(x).ac}` : ''}`, intent: { t: 'ally', player: p, uid, power: 'attack' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : cannotBasic(g, uid, 'attack') ? `can't (${cannotBasic(g, uid, 'attack')})` : !canToll(g, p, basicTolls(g, p, uid, 'attack')) ? "can't pay the additional cost" : undefined })
+		out.push({ label: `Attack (${stat(g, uid, 'atk')})${(face(x).ac ?? 0) + enraged(g, uid) ? ` · takes ${(face(x).ac ?? 0) + enraged(g, uid)}` : ''}`, intent: { t: 'ally', player: p, uid, power: 'attack' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : cannotBasic(g, uid, 'attack') ? `can't (${cannotBasic(g, uid, 'attack')})` : !canToll(g, p, basicTolls(g, p, uid, 'attack')) ? "can't pay the additional cost" : undefined })
 		out.push({ label: `Thwart (${stat(g, uid, 'thw')})${face(x).tc ? ` · takes ${face(x).tc}` : ''}`, intent: { t: 'ally', player: p, uid, power: 'thwart' }, why: !my ? 'not your turn' : x.ex ? 'exhausted' : cannotBasic(g, uid, 'thwart') ? `can't (${cannotBasic(g, uid, 'thwart')})` : undefined })
 	}
 	const off = pl.hand.includes(uid) || asIfInHand(g, p).includes(uid) ? cheaper(g, p) : undefined
