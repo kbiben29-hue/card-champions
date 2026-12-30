@@ -117,7 +117,7 @@ export type Rule =
 	| { k: 'onlyRes'; r: string }
 	| { k: 'makes'; r: string; per: string; max: number }
 	/** "As an additional cost to …" */
-	| { k: 'toll'; on: 'attack' | 'basicAttack' | 'toHero' | 'flip' | 'target'; who?: string; cost: Cost }
+	| { k: 'toll'; on: 'attack' | 'basicAttack' | 'toHero' | 'flip' | 'target' | 'thwart'; who?: string; cost: Cost }
 	| { k: 'confuseToPlay'; unless: string }
 	/** an encounter card that finds nothing to attach to gains surge */
 	| { k: 'surgeIfLoose' }
@@ -497,6 +497,7 @@ function readRule(s: string): Rule[] | null {
 		return per ? [{ k: 'makes', r: m[1][0], per, max: Number(m[3]) }] : null
 	}
 	// additional costs
+	if ((m = t.match(/^as an additional cost to thwart this scheme, you must spend an? \[(energy|mental|physical)\] resource$/))) return [{ k: 'toll', on: 'thwart', cost: { k: 'res', n: 1, r: m[1][0] } }]
 	if ((m = t.match(/^as an additional cost to attack (.+?), you must discard 1 card from your hand$/))) return [{ k: 'toll', on: 'target', who: m[1], cost: DISCARD_1 }]
 	if (/^as an additional cost to change forms, discard 1 card from your hand$/.test(t)) return [{ k: 'toll', on: 'flip', cost: DISCARD_1 }]
 	if (/^as an additional cost for this card to attack, you must discard 1 card from your hand$/.test(t)) return [{ k: 'toll', on: 'attack', cost: DISCARD_1 }]

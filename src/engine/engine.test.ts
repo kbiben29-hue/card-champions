@@ -6848,3 +6848,56 @@ test('SP//dr: Aunt May & Uncle Ben, Ejection Protocol, SP//dr Command and Energy
 	const q = reveal(broke, '31028').g.queue[0]
 	assert.ok(q.kind === 'choose' && q.options.length === 1)
 })
+
+test('SP//dr: Sync Ratio, VEN#m, Rapid Deployment, M.O.R.B.I.U.S. and Giant Monster Attack', () => {
+	const start = () => {
+		const g = ready(game('rhino', ['spdr']))
+		g.players[0].form = 'hero'
+		g.insts[g.players[0].ident].code = '31001a'
+		return g
+	}
+	const add = (g: Game, code: string, zone: 'hand' | 'play' | 'engaged') => {
+		const uid = g.next++
+		g.insts[uid] = { ...structuredClone(g.insts[g.players[0].ident]), uid, code, zone, ex: false, dmg: 0, thr: 0, ctr: 0, owner: zone === 'engaged' ? -1 : 0, ctrl: 0 }
+		if (zone === 'hand') g.players[0].hand.push(uid)
+		return uid
+	}
+	const sync = (g: Game) => apply(g, { t: 'ability', player: 0, uid: g.players[0].ident, ab: 0 })
+	// no Interface upgrade, nothing to use
+	assert.throws(() => sync(start()))
+	let g = start()
+	const up = add(g, '31010', 'play')
+	const rapid = add(g, '31005', 'hand')
+	const other = add(g, '31005', 'hand')
+	const main = g.areas[0].main
+	g.insts[main].thr = 6
+	g = settle(sync(g))
+	assert.deepEqual([g.insts[up].ex, g.players[0].pool.length, g.players[0].sync], [true, 1, g.players[0].pool])
+	g = settle(apply(g, { t: 'play', player: 0, uid: rapid, pay: [other], target: main }))
+	assert.equal(g.bySync, 1)
+	assert.equal(g.insts[main].thr, 0)
+	// M.O.R.B.I.U.S.: one damage for the one resource generated
+	g = start()
+	add(g, '31010', 'play')
+	add(g, '31027', 'engaged')
+	g = settle(sync(g))
+	assert.equal(g.insts[g.players[0].ident].dmg, 1)
+	// VEN#m: a counter for the Sync Ratio resource in her cost
+	g = start()
+	add(g, '31010', 'play')
+	const venom = add(g, '31003', 'hand')
+	const pay = [1, 2, 3].map(() => add(g, '31005', 'hand'))
+	g = settle(apply(settle(sync(g)), { t: 'play', player: 0, uid: venom, pay }))
+	assert.equal(g.insts[venom].ctr, 1)
+	// Giant Monster Attack: thwarting it takes an [energy] resource
+	g = start()
+	const monster = add(g, '31026', 'play')
+	g.insts[monster].zone = 'side'
+	g.insts[monster].thr = 4
+	g.players[0].hand = []
+	assert.ok(!thwartTargets(g, 0).includes(monster))
+	const energy = add(g, '31006', 'hand')
+	assert.ok(thwartTargets(g, 0).includes(monster))
+	g = settle(apply(g, { t: 'basic', player: 0, power: 'thwart', target: monster }))
+	assert.deepEqual([g.insts[monster].thr, g.players[0].hand.includes(energy)], [2, false])
+})
