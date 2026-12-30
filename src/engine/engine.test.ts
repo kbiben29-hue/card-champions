@@ -7064,3 +7064,57 @@ test('Aggression D-H: Enraged, Dust, Get Over Here!, Follow Through, Deathlok, F
 	assert.match(playProblem(f.g, 0, flow) ?? '', /Martial Artist/)
 	assert.deepEqual(parse(card('64030')).discount, { n: 1, traits: ['martial artist', 'soldier'] })
 })
+
+test('aggression I-P cards work by themselves', () => {
+	const fight = () => {
+		const g = ready(game())
+		g.players[0].form = 'hero'
+		const put = (code: string, zone: 'hand' | 'engaged' | 'deck') => {
+			const u = Math.max(...Object.keys(g.insts).map(Number)) + 1
+			g.insts[u] = { ...structuredClone(g.insts[g.players[0].ident]), uid: u, code, zone, owner: zone === 'engaged' ? -1 : 0, ctrl: zone === 'engaged' ? 0 : -1, dmg: 0, thr: 0, ex: false, tough: 0, stun: 0, conf: 0 }
+			if (zone === 'hand') g.players[0].hand.push(u)
+			if (zone === 'deck') g.players[0].deck.unshift(u)
+			return u
+		}
+		return { g, put }
+	}
+	const run = (g: Game, code: string, src: number) => {
+		let x = settle(resolveSteps(g, parse(card(code)).abilities.at(-1)!.steps, { area: 0, player: 0, src }))
+		while (x.queue.length) x = settle(apply(x, autoIntent(x)!))
+		return x
+	}
+	// Into the Fray: 6 damage on a 3 hit point minion removes 3 threat
+	let f = fight()
+	let foe = f.put('01101', 'engaged')
+	f.g.insts[f.g.areas[0].main].thr = 5
+	const hp = card('01101').hp!
+	assert.equal(run(f.g, '13013', f.put('13013', 'hand')).insts[f.g.areas[0].main].thr, 5 - (6 - hp))
+	// No Quarter: excess cards are discarded, Aggression ones come to hand
+	f = fight()
+	foe = f.put('01101', 'engaged')
+	f.g.insts[foe].dmg = hp - 1
+	const top = ['13013', '01088', '18013'].map((c) => f.put(c, 'deck')).reverse()
+	const nq = f.put('28013', 'hand')
+	let x = resolveSteps(f.g, parse(card('28013')).abilities.at(-1)!.steps, { area: 0, player: 0, src: nq })
+	while (x.queue.length) x = apply(x, x.queue[0].kind === 'target' ? { t: 'answer', player: 0, value: foe } : autoIntent(x)!)
+	for (const u of top) assert.equal(x.insts[u].zone, card(x.insts[u].code).f === 'aggression' ? 'hand' : 'discard')
+	// Magik's choice and Plan of Attack's search are read
+	assert.deepEqual(parse(card('32042')).abilities[0].steps, [{ k: 'shuffleMinion', trait: 'x-men' }])
+	assert.deepEqual(parse(card('18013')).abilities[0].steps[0], { k: 'search', what: 'attack event', zone: 'deck', top: 4, alterTop: 7, then: 'hand' })
+	assert.equal(parse(card('61034')).keywords.starting, true)
+	// Keep Up the Pressure lasts to the end of the phase
+	f = fight()
+	const kept = run(f.g, '46018', f.put('46018', 'hand'))
+	assert.equal(kept.eventDamage, 1)
+	assert.equal(kept.later?.some((l) => l.steps[0].k === 'eventDamage'), true)
+})
+
+test('Starting cards begin in the opening hand; Nerve Strike offers stun or confuse', () => {
+	const deck = [...deckCodes(starterDeck('spider_man', 'aggression', null, 1)), '61034']
+	const sc = scenarios().find((s) => s.id === 'rhino')!
+	const g = newGame({ mode: 'coop', seed: 1, players: [{ name: 'P1', hero: 'spider_man', deck, area: 0 }], areas: [{ scenario: 'rhino', modular: sc.modular.slice(0, sc.modularCount), expert: false }] })
+	const hand = g.players[0].hand
+	assert.equal(hand.length, 6)
+	assert.ok(hand.some((u) => g.insts[u].code === '61034'))
+	assert.equal(parse(card('63019')).abilities.at(-1)!.steps.at(-1)!.k, 'choose')
+})

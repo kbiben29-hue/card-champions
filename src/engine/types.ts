@@ -205,6 +205,8 @@ export interface Ctx {
 	player: number
 	src: number
 	that?: number
+	/** excess damage of the last single-target hit */
+	spilled?: number
 	/** the damage being dealt is indirect */
 	indirect?: true
 	/** links the paying of a cost to the ability it is for; what was paid: how many ("X"), and which cards */
@@ -417,6 +419,8 @@ export interface Game {
 	active: number
 	/** competitive: which area's phase it is */
 	phaseArea: number
+	/** extra damage each Attack event deals this phase */
+	eventDamage?: number
 	round: number
 	queue: Prompt[]
 	jobs: Job[]

@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**92 of 209 jobs done. 2797 of 4188 cards (67%) need nothing more.**
+**93 of 209 jobs done. 2807 of 4188 cards (67%) need nothing more.**
 
 For Claude, each time:
 
@@ -118,28 +118,28 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-spiderham** ~~Spider-Ham (Peter Porker)~~
 - [x] **H-spdr** ~~SP//dr Suit (Peni Parker)~~
 
-## 3. Aspect and basic cards (2/26)
+## 3. Aspect and basic cards (3/26)
 
 The cards any hero can put in a deck.
 
 - [x] **A-aggression-a-c** ~~Aggression A-C~~
 - [x] **A-aggression-d-h** ~~Aggression D-H~~
-- [ ] **A-aggression-i-p** Aggression I-P · 8
+- [x] **A-aggression-i-p** ~~Aggression I-P~~
 - [ ] **A-aggression-q-s** Aggression Q-S · 1
 - [ ] **A-aggression-t-z** Aggression T-Z · 6
 - [ ] **A-justice-a-c** Justice A-C · 9
 - [ ] **A-justice-d-h** Justice D-H · 18
-- [ ] **A-justice-i-p** Justice I-P · 12
+- [ ] **A-justice-i-p** Justice I-P · 11
 - [ ] **A-justice-q-s** Justice Q-S · 16
 - [ ] **A-justice-t-z** Justice T-Z · 7
 - [ ] **A-leadership-a-c** Leadership A-C · 18
 - [ ] **A-leadership-d-h** Leadership D-H · 10
-- [ ] **A-leadership-i-p** Leadership I-P · 27
+- [ ] **A-leadership-i-p** Leadership I-P · 26
 - [ ] **A-leadership-q-s** Leadership Q-S · 19
 - [ ] **A-leadership-t-z** Leadership T-Z · 12
 - [ ] **A-protection-a-c** Protection A-C · 5
 - [ ] **A-protection-d-h** Protection D-H · 4
-- [ ] **A-protection-i-p** Protection I-P · 24
+- [ ] **A-protection-i-p** Protection I-P · 23
 - [ ] **A-protection-q-s** Protection Q-S · 9
 - [ ] **A-protection-t-z** Protection T-Z · 6
 - [ ] **A-basic-a-c** Basic A-C · 22

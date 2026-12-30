@@ -99,7 +99,7 @@ export type Step =
 	/** discard an attachment whose printed text has one of these abilities ("hero action") from that enemy, or from anything */
 	| { k: 'pry'; on: 'that' | 'any'; has: string[]; may?: true }
 	| { k: 'choose'; options: { label: string; steps: Step[] }[] }
-	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'bottom' | 'shuffle' | 'under' | 'host'; top?: number; may?: boolean; /** up to this many, one after the other */ upTo?: number }
+	| { k: 'search'; what: string; zone: 'deck' | 'deckDiscard' | 'encounter' | 'discard'; then?: 'hand' | 'play' | 'top' | 'bottom' | 'shuffle' | 'under' | 'host'; top?: number; /** this many instead in alter-ego form */ alterTop?: number; may?: boolean; /** up to this many, one after the other */ upTo?: number }
 	/** Get Over Here!: the minion just hit engages you */
 	| { k: 'engageThat' }
 	/** Dust: this attack also hits every other minion */
@@ -229,6 +229,14 @@ export type Step =
 	/** is there threat on your suit form upgrade? */
 	| { k: 'ifSuit'; yes: Step[]; no: Step[] }
 	| { k: 'shuffleIn' }
+	/** choose a non-Elite minion engaged with a hero with this trait; it goes back into the encounter deck */
+	| { k: 'shuffleMinion'; trait: string }
+	/** run these with their number set to the excess damage just dealt to "that" enemy */
+	| { k: 'spill'; steps: Step[] }
+	/** cards of this aspect discarded from your deck just now go to your hand */
+	| { k: 'takeMilled'; aspect: string }
+	/** every Attack event deals this much more until the end of the phase */
+	| { k: 'eventDamage'; n: number }
 	| { k: 'attachSelf'; who: Who; /** where it goes when `who` isn't there */ or?: Who }
 	/** Hunted: a minion from the encounter deck or discard pile comes to you, stunned, with this card on it */
 	| { k: 'hunted' }
@@ -644,6 +652,7 @@ const KEYWORDS = [
 	'Patrol',
 	'Assault',
 	'Permanent',
+	'Starting',
 	'Restricted',
 	'Vulnerable',
 	'Temporary',
@@ -2921,7 +2930,13 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/Defeat a non-\[*Elite\]* minion with an upgrade attached\. Ignore any [^.]*When Defeated[^.]*abilities on that minion\./, () => `${D({ k: 'defeat', who: 'minion', upgraded: true })}.`)
 			.replace(/Deal 2 damage among enemies in play \(3 damage instead if your identity has the \[*Martial Artist\]* trait\)\./, () => `${D({ k: 'split', of: 'dmg', n: 2, more: ['martial artist', 3] })}.`)
 			.replace(/Deal 2 damage to an enemy\. If that enemy is defeated, deal 2 damage to a second enemy\. If that enemy is defeated, deal 3 damage to a third enemy\./, () => `${D({ k: 'chain', ns: [2, 2, 3] })}.`)
-			// Spectrum: energy forms
+			// aggression I-P
+			.replace(/For each point of excess damage dealt by this attack, remove 1 threat from the main scheme\./, () => `${D({ k: 'spill', steps: [{ k: 'thwart', n: 0, from: 'main' }] })}.`)
+			.replace(/Search the top 4 cards of your deck \(top 7 cards instead if you are in alter-ego form\) for an \[*attack\]* event and add that card to your hand\./i, () => `${D({ k: 'search', what: 'attack event', zone: 'deck', top: 4, alterTop: 7, then: 'hand' })}.`)
+			.replace(/For each point of excess damage dealt to that enemy by this attack, discard the top card of your deck and add each Aggression \(red\) card discarded this way to your hand\./, () => `${D({ k: 'spill', steps: [{ k: 'mill', n: 0 }, { k: 'takeMilled', aspect: 'aggression' }] })}.`)
+			.replace(/choose a non-\[*Elite\]* minion engaged with an \[*X-MEN\]* hero\. Shuffle that minion into the encounter deck\./i, () => `${D({ k: 'shuffleMinion', trait: 'x-men' })}.`)
+			.replace(/Until the end of the phase, each \[*Attack\]* event deals 1 additional damage\./i, () => `${D({ k: 'eventDamage', n: 1 })}.`)
+			.replace(/Stun or confuse that enemy\./, () => `${D({ k: 'choose', options: [{ label: 'Stun that enemy', steps: [{ k: 'status', s: 'stun', who: 'that' }] }, { label: 'Confuse that enemy', steps: [{ k: 'status', s: 'conf', who: 'that' }] }] })}.`)
 			.replace(/choose a facedown energy form upgrade → flip that card faceup to change to that energy form\./, () => `${D({ k: 'energy' })}.`)
 			.replace(/turn all your energy form upgrades facedown\./, () => `${D({ k: 'energy', off: true })}.`)
 			.replace(/Change to Gamma energy form and deal 7 damage to an enemy\. If you were already in Gamma energy form, this attack gains overkill\./, () => {

@@ -1542,7 +1542,12 @@ export function newGame(s: Setup): Game {
 			// the other setups wait for their hero's job on the to-do list
 			if (ab.steps.every((s) => ['search', 'shuffleOwnDeck', 'deckUntil', 'weather'].includes(s.k))) pushSteps(g, ab.steps, { area: p.area, player: p.id, src })
 		}
-	for (const p of g.players) draw(g, p.id, handSize(g, p.id))
+	// Starting: added to the hand first and counted in it (the mulligan can still put it back)
+	for (const p of g.players) {
+		const first = p.deck.filter((u) => P(g, u).keywords.starting).slice(0, handSize(g, p.id))
+		for (const u of first) moveTo(g, u, 'hand')
+		draw(g, p.id, handSize(g, p.id) - first.length)
+	}
 	// scenario setup text (stage 1A) and villain setup
 	for (const ar of g.areas) {
 		const setupText = (card(ar.schemeSeq[0]).x ?? '').split(/<b>\s*Setup\s*:?\s*<\/b>:?/i)[1]
@@ -3278,6 +3283,9 @@ function power(g: Game, j: Pick<PowerJob, 'area' | 'player' | 'uid' | 'mode' | '
 	const steps = j.steps ?? []
 	const gains = [...steps.flatMap((s) => (s.k === 'attackGains' ? [s.kw as string] : [])), ...(j.mode === 'attack' ? ['overkill', 'piercing', 'ranged'].filter((k) => kw(g, j.uid, k) || (j.basic && kw(g, j.uid, `basic:${k}`)) || (!!g.insts[j.ctx.src] && traitWords(C(g, j.ctx.src)).some((t) => kw(g, j.uid, `${t}:${k}`)))) : [])]
 	const job: PowerJob = { k: 'power', id: g.next++, step: 0, targets: [], plus: 0, gains, alive: [], dealt: 0, cons: 0, after: [], ...j }
+	// Keep Up the Pressure
+	const src = g.insts[j.ctx.src]
+	if (g.eventDamage && j.mode === 'attack' && src && C(g, src.uid).t === 'event' && traitWords(C(g, src.uid)).includes('attack')) job.every = (job.every ?? 0) + g.eventDamage
 	g.jobs.push(job)
 	return job
 }
@@ -3842,6 +3850,12 @@ function dropHosts(g: Game, p: number, src: number, s: Extract<Step, { k: 'dropO
 	return all.filter((u) => attachments(g, u).some((a) => face(a).n.toLowerCase() === s.name))
 }
 /** Can this step be done in full, as a cost has to be? */
+/** non-Elite minions engaged with a player whose hero has this trait */
+const shufflable = (g: Game, area: number, trait: string) =>
+	Object.values(g.insts)
+		.filter((x) => x.area === area && x.zone === 'engaged' && x.ctrl >= 0 && hasTrait(g, x.ctrl, trait) && !traitWords(C(g, x.uid)).includes('elite'))
+		.map((x) => x.uid)
+
 function canDo(g: Game, p: number, src: number, s: Step, text: string, hand: number[]): boolean {
 	const ctx: Ctx = { area: g.players[p].area, player: p, src }
 	const of = (who: Who) => (who === 'that' ? null : (fixedTargets(g, who, ctx) ?? targetsFor(g, who, ctx)).map((u) => g.insts[u]).filter(Boolean))
@@ -3877,6 +3891,8 @@ function canDo(g: Game, p: number, src: number, s: Step, text: string, hand: num
 			return s.do !== 'take' || echoUnder(g, p).length > 0
 		case 'ionic':
 			return s.do !== 'drop' || ionicUnder(g, p).length >= (s.n ?? 1)
+		case 'shuffleMinion':
+			return shufflable(g, ctx.area, s.trait).length > 0
 		case 'returnNamed':
 			return Object.values(g.insts).some((x) => x.ctrl === p && x.zone === 'play' && face(x).n.toLowerCase() === s.name.toLowerCase())
 		case 'touch':
@@ -3975,6 +3991,7 @@ const canPayCost = (g: Game, p: number, uid: number, ab: Ability) => {
 	if (g.players[p].toons && !ab.cost.some(takesRes)) g = withToons(g, p, -g.players[p].toons!)
 	if (noTarget(g, p, uid, ab)) return false
 	if (ab.steps.some((s) => s.k === 'syncRatio') && !syncable(g, p).length) return false
+	if (ab.steps.some((s) => s.k === 'shuffleMinion' && !shufflable(g, g.players[p].area, s.trait).length)) return false
 	const by = aid(g, p, ab)
 	return canPay(by ? { ...g, players: g.players.map((q) => (q.id === p ? { ...q, pool: by.r + q.pool } : q)) } : g, p, uid, ab.cost)
 }
@@ -4687,6 +4704,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				const got = foes.includes(u) ? hitFoe(g, pj!, u, Math.max(0, n + more), hard) : damage(g, u, softened(j, u, n), hard, s.sure)
 				if (got && !foes.includes(u)) emit(g, hurtEv(g, 'hurt', u, got, ctx))
 				any += got
+				if (t.length === 1) ctx.spilled = got ? (g.insts[u]?.hit?.excess ?? 0) : 0 // kept here: leaving play forgets the hit
 				if (s.stun) setStatus(g, u, 'stun')
 			}
 			if (t.length) log(g, `${srcName}: ${each.length ? [...new Set(each)].join(' / ') : n1 + more} damage to ${t.map((u) => nameOf(g, u)).join(', ')}.`, p)
@@ -6795,6 +6813,44 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			ctx.did = any
 			return next()
 		}
+		case 'eventDamage': {
+			g.eventDamage = (g.eventDamage ?? 0) + s.n
+			if (s.n > 0) g.later = [...(g.later ?? []), { when: g.phase !== 'player' ? 'round' : 'phase', steps: [{ k: 'eventDamage', n: -s.n }], ctx: { ...ctx } }]
+			return next()
+		}
+		case 'spill': {
+			j.i++
+			const n = ctx.spilled ?? 0
+			ctx.milled = []
+			if (n > 0) pushSteps(g, s.steps.map((x) => ('n' in x ? ({ ...x, n } as Step) : x)), ctx)
+			return false
+		}
+		case 'takeMilled': {
+			for (const u of ctx.milled ?? [])
+				if (g.insts[u]?.zone === 'discard' && C(g, u).f === s.aspect) {
+					moveTo(g, u, 'hand')
+					log(g, `${srcName}: ${nameOf(g, u)} goes to ${g.players[p].name}'s hand.`, p)
+				}
+			return next()
+		}
+		case 'shuffleMinion': {
+			const opts = shufflable(g, area, s.trait)
+			if (!opts.length) return next()
+			if (j.pick === undefined || !opts.includes(j.pick)) {
+				if (opts.length === 1) j.pick = opts[0]
+				else {
+					ask(g, { who: p, kind: 'target', options: opts, text: `${srcName}: choose a minion to shuffle into the encounter deck.`, card: src, why: 'shuffle' })
+					return false
+				}
+			}
+			const u = j.pick
+			j.pick = undefined
+			log(g, `${srcName}: ${nameOf(g, u)} is shuffled into the encounter deck.`, p)
+			for (const a of attachments(g, u)) discard(g, a.uid)
+			moveTo(g, u, 'encDeck')
+			shuffle(g, g.areas[area].encDeck)
+			return next()
+		}
 		case 'shuffleIn': {
 			const x = g.insts[src]
 			if (x) {
@@ -6966,7 +7022,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'search': {
 			const pl = g.players[p]
 			const ok = cardFilter(s.what)
-			const pool = s.zone === 'discard' ? [...pl.discard] : [...(s.top ? pl.deck.slice(0, s.top) : pl.deck), ...(s.zone === 'deckDiscard' ? pl.discard : [])]
+			const top = s.alterTop && pl.form === 'alter' ? s.alterTop : s.top
+			const pool = s.zone === 'discard' ? [...pl.discard] : [...(top ? pl.deck.slice(0, top) : pl.deck), ...(s.zone === 'deckDiscard' ? pl.discard : [])]
 			let match = [...new Set(pool.filter((u) => ok(C(g, u))))]
 			if (s.top === -1 && match.length) match = [match[match.length - 1]] // "the topmost … in your discard pile"
 			if (s.top === -2 && match.length) match = [match[0]] // "the bottommost …"
