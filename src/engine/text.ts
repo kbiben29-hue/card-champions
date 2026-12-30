@@ -369,7 +369,10 @@ export type Step =
 	| { k: 'toAlter'; who: Who }
 	/** the card the trigger is about goes somewhere else than the discard pile */
 	| { k: 'thatTo'; to: 'hand' | 'deckShuffle' | 'encShuffle' | 'victory' | 'discard' }
-	| { k: 'ifMilled'; t: string; steps: Step[] }
+	/** a card of that type was discarded this way, or at least `min` printed resources of that kind */
+	| { k: 'ifMilled'; t?: string; res?: string; min?: number; steps: Step[] }
+	/** find your card of that name in hand, deck or discard pile and put it into play */
+	| { k: 'findOwn'; name: string }
 	| { k: 'flipVillain' }
 	/** this card's "When Revealed" (after it turned over) */
 	| { k: 'revealSelf' }
@@ -779,6 +782,10 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^you may discard a copy of (.+?) from your hand to remove (\d+) threat from another scheme$/i))) return [{ k: 'moreFrom', card: m[1].toLowerCase(), n: Number(m[2]) }]
 	if ((m = s.match(/^discard each (\w+)(?: and (\w+))? event from your hand$/i))) return [{ k: 'dropHand', traits: [m[1], m[2]].filter(Boolean).map((x) => x.toLowerCase()) }]
 	if ((m = s.match(/^find (.+?) and reveal (?:him|her|it)$/i)) && NAMES.minions.has(m[1].toLowerCase())) return [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'reveal' }]
+	if ((m = s.match(/^find (.+?) and put (?:him|her) into play$/i))) return [{ k: 'findOwn', name: m[1].toLowerCase() }]
+	if ((m = s.match(/^move (\d+) threat from a scheme to here$/i))) return [{ k: 'thwart', n: Number(m[1]), from: 'scheme' }, { k: 'ifDid', steps: [{ k: 'threat', n: Number(m[1]), on: 'thisCard' }] }]
+	if (/^that character uses their thw instead of their atk$/i.test(s)) return [{ k: 'powerPlus', n: { expr: 'thw for atk' } }]
+	if (/^if you paid for this card using a \[mental\] resource, this thwart ignores the crisis icon(?: \(\[crisis\]\))?$/i.test(s)) return [{ k: 'noop' }] // passes() in engine.ts
 	if ((m = s.match(/^find (.+?) and put (?:him|her|it) into play engaged with you$/i)) && NAMES.minions.has(m[1].toLowerCase())) return [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'engage' }]
 	if ((m = s.match(/^(?:the player who defeated this scheme|the defeating player) finds (.+?) and deals (?:him|her|it) to themself as a facedown encounter card$/i))) return [{ k: 'findEnc', name: m[1].toLowerCase(), then: 'deal' }]
 	if ((m = s.match(/^deal this card to the (.+?) player as a facedown encounter card$/i)) && NAMES.identities.has(m[1].toLowerCase())) return [{ k: 'asPlayer', name: m[1].toLowerCase(), steps: [{ k: 'dealMe' }] }]
@@ -936,7 +943,7 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 		if (a && b) return [{ k: 'ifTrait', trait: m[3], yes: a, no: b }]
 	}
 	if ((m = s.match(/^deal a total of (\d+) damage divided among enemies(?: as)? you choose$/i))) return [{ k: 'split', of: 'dmg', n: Number(m[1]) }]
-	if ((m = s.match(/^remove a total of (\d+) threat divided among schemes as you choose$/i))) return [{ k: 'split', of: 'thwart', n: Number(m[1]) }]
+	if ((m = s.match(/^remove a total of (?:up to )?(\d+) threat (?:divided among|from among) schemes \(?as you choose\)?$/i))) return [{ k: 'split', of: 'thwart', n: Number(m[1]) }]
 	if ((m = s.match(/^shuffle up to (\d+) cards? (with a printed \[\w+\] resource) from your discard pile into your deck$/i))) return [{ k: 'search', what: `card ${m[2]}`, zone: 'discard', then: 'shuffle', may: true, upTo: Number(m[1]) }]
 	if ((m = s.match(/^discard cards from the encounter deck until a card from the (.+? set) is discarded this way$/i))) return [{ k: 'encMill', n: 99, until: m[1].toLowerCase() }]
 	if ((m = s.match(/^search the encounter deck, discard pile, and set-aside area for (?:1 copy of )?(.+?) and reveal (?:it|him|her)$/i))) return [{ k: 'encSearch', what: m[1], then: 'reveal', discard: true }]
@@ -2972,6 +2979,10 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/remove 1 threat from a scheme\. Remove 1 additional threat for each minion engaged with you\./, () => `${D({ k: 'thwart', n: { mul: 1, count: 'minion engaged with you', plus: 1 }, from: 'scheme' })}.`)
 			.replace(/Each minion engage3d with you activates against you\. If no minions activate this way, In Too Deep gains surge\./, () => `${D({ k: 'traitAttack', trait: '', mine: true, acts: true })}. ${D({ k: 'otherwise', steps: [{ k: 'surge' }] })}.`)
 			.replace(/^Attach to The Hood\. Otherwise, attach to the villain\./, () => `${D({ k: 'attachSelf', who: 'named:the hood', or: 'villain' })}.`)
+			// Captain Marvel (ally): counts the printed [energy] among the four
+			.replace(/If you discard a printed \[energy\] resource, remove 2 threat from a scheme\. If you discard more than one printed \[energy\] resource, also confuse an enemy\./, () => `${D({ k: 'ifMilled', res: 'energy', min: 1, steps: [{ k: 'thwart', n: 2, from: 'scheme' }] })}. ${D({ k: 'ifMilled', res: 'energy', min: 2, steps: [{ k: 'status', s: 'conf', who: 'enemy' }] })}.`)
+			// Backstab's boost: it only resolves while an enemy activates, so the "Otherwise" never comes up
+			.replace(/If an enemy is activating, deal 2 damage to it\. Otherwise, this card gains \[boost\]\[boost\]\./, () => `${D({ k: 'dmg', n: 2, to: 'that' })}.`)
 			// Madame Masque: When Revealed finds the scheme, her boost counts two more icons
 			.replace(/^Place 2 threat on the Criminal Under(?:wold|world) side scheme\. Otherwise, (find Criminal Underworld and reveal it\.|this card gains \[boost\]\[boost\]\.)/, (_w, or: string) => {
 				const here = D({ k: 'ifInPlay', name: 'criminal underworld', not: false, steps: [{ k: 'threat', n: 2, on: 'named:criminal underworld' }] })

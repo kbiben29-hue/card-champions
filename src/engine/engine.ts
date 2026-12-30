@@ -718,10 +718,26 @@ const passes = (g: Game, uid: number | undefined, what: Ignored, src: number, ba
 /** "If you are Angel, this thwart ignores the crisis icon and the patrol keyword" */
 function asForm(g: Game, what: Ignored, src: number) {
 	const x = g.insts[src]
+	// Crisis Averted: a wild counts as the mental
+	if (x && what === 'cri' && /using a \[mental\] resource, this thwart ignores the crisis/i.test(C(g, src).x ?? '')) return /[mw]/.test(g.paid ?? '')
 	const already = x && what === 'cri' && /already in (\w+ energy form), ignore crisis/i.exec(C(g, src).x ?? '')
 	if (already) return !x.shifted && hasTrait(g, x.ctrl >= 0 ? x.ctrl : x.owner, already[1])
 	const m = x && /If you are (\w+), this thwart ignores ([^.]*)/i.exec(C(g, src).x ?? '')
 	return !!m && formCard(g, x.ctrl >= 0 ? x.ctrl : x.owner).n.toLowerCase() === m[1].toLowerCase() && m[2].toLowerCase().includes(what === 'cri' ? 'crisis' : what)
+}
+/** "takes -1 consequential damage after it attacks an enemy with Frostbite attached / a confused enemy / a minion, or thwarts a side scheme" */
+function eased(g: Game, j: PowerJob): number {
+	const m = (C(g, j.uid).x ?? '').match(/takes -(\d+) consequential damage(?: \(\[cost\]\))? after (?:it|he|she) ([^.]+)/i)
+	const t = j.pick!
+	if (!m || !g.insts[t]) return 0
+	const met = m[2].split(' or ').some((w) => {
+		const held = w.match(/^attacks an enemy with (.+?) attached$/i)
+		if (held) return j.mode === 'attack' && holding(g, t, held[1].toLowerCase())
+		if (/^attacks a confused enemy$/i.test(w)) return j.mode === 'attack' && g.insts[t].conf > 0
+		if (/^attacks a minion$/i.test(w)) return j.mode === 'attack' && C(g, t).t === 'minion'
+		return /^thwarts a side scheme$/i.test(w) && j.mode === 'thwart' && /side_scheme$/.test(C(g, t).t)
+	})
+	return met ? Number(m[1]) : 0
 }
 /** "Reduce the damage X takes from each attack by 1" (once per attack, however many times it hits) */
 function reduced(g: Game, uid: number, n: number, ctx: Ctx): number {
@@ -3445,9 +3461,7 @@ function stepPower(g: Game, j: PowerJob): boolean {
 		if (!j.steps && a && j.mode === 'attack' && j.facing === undefined && g.insts[j.pick!] && IN_PLAY.includes(a.zone) && aboutToHit(g, j, j.pick!, stat(g, j.uid, 'atk') + j.plus)) return false
 		j.step = 2
 		if (j.basic && a?.zone === 'identity') j.plus += heroBoost(g, p)
-		// Snow Clone: "takes -1 consequential damage after it attacks an enemy with Frostbite attached"
-		const eased = j.basic && j.mode === 'attack' && a && j.pick !== undefined && j.cons !== 'none' ? (C(g, j.uid).x ?? '').match(/takes -(\d+) consequential damage.* after it attacks an enemy with (.+?) attached/i) : null
-		if (eased && j.cons !== 'none' && holding(g, j.pick!, eased[2].toLowerCase())) j.cons -= Number(eased[1])
+		if (j.basic && a && j.pick !== undefined && j.cons !== 'none') j.cons -= eased(g, j)
 		for (const s of j.steps ?? []) {
 			if (s.k === 'byCharge') j.gains.push(...s.kws.slice(0, j.every ?? 0))
 			if (s.k === 'moreIf' && hasTrait(g, p, s.trait)) j.plus += s.n
@@ -4730,7 +4744,9 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				j.steps = [...j.steps.slice(0, j.i), ...Array.from({ length: s.n }, (): Step => ({ k: 'thwart', n: 1, from: s.from })), ...j.steps.slice(j.i + 1)]
 				return false
 			}
-			const t = refs(s.from)
+			// a crisis icon (or patrol) also stops a player card that names the main scheme
+			const mine = s.from === 'main' && !!g.insts[src] && ['hero', 'alter_ego', 'ally', 'event', 'support', 'upgrade', 'resource'].includes(C(g, src).t)
+			const t = mine ? targetsFor(g, 'main', ctx) : refs(s.from)
 			if (!t) return false
 			if (dares(g, j, s, t)) return false
 			const first = t.length === 1 && onIt(s.n) ? t[0] : ctx.that
@@ -5147,7 +5163,9 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			// The Best Defense…: the defender's ATK in place of its DEF
 			const swap = typeof s.n === 'object' && 'expr' in s.n && s.n.expr === 'atk for def'
 			const d = aj && aj.k !== 'power' ? aj.defender : undefined
-			const n = swap ? (d !== undefined ? stat(g, d, 'atk') - stat(g, d, 'def') : 0) : Math.min(s.max ?? Infinity, match ? (aj?.k === 'power' ? stat(g, g.players[p].ident, aj.mode === 'attack' ? 'atk' : 'thw') : 0) : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid))
+			// Befuddle: the attacker's THW in place of its ATK
+			const fuddled = typeof s.n === 'object' && 'expr' in s.n && s.n.expr === 'thw for atk'
+			const n = fuddled ? (aj?.k === 'power' ? stat(g, aj.uid, 'thw') - stat(g, aj.uid, 'atk') : 0) : swap ? (d !== undefined ? stat(g, d, 'atk') - stat(g, d, 'def') : 0) : Math.min(s.max ?? Infinity, match ? (aj?.k === 'power' ? stat(g, g.players[p].ident, aj.mode === 'attack' ? 'atk' : 'thw') : 0) : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid))
 			const extra = s.basic !== undefined && aj?.k === 'power' && aj.basic ? s.basic - n : 0
 			if (extra && aj?.k === 'power') aj.plus += extra
 			if (aj?.k === 'power' && s.every) aj.every = (aj.every ?? 0) + n
@@ -6394,7 +6412,7 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'ifMilled':
 			j.i++
-			if ((ctx.milled ?? []).some((u) => C(g, u).t === s.t)) pushSteps(g, s.steps, ctx)
+			if (s.res ? evalExpr(g, area, p, src, undefined, `milled:${s.res}`, ctx.milled) >= s.min! : (ctx.milled ?? []).some((u) => C(g, u).t === s.t)) pushSteps(g, s.steps, ctx)
 			return false
 		case 'flipVillain': {
 			const v = I(g, g.areas[area].villain)
@@ -6406,6 +6424,17 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 				log(g, `${c.n} flips to the other side.`, p)
 				g.banner = `${c.n} flips!`
 			}
+			return next()
+		}
+		case 'findOwn': {
+			const x = (['hand', 'deck', 'discard'] as Zone[]).flatMap((z) => Object.values(g.insts).filter((x) => x.zone === z && x.owner === p && face(x).n.toLowerCase() === s.name))[0]
+			ctx.did = !!x
+			if (!x) log(g, `${srcName}: ${s.name} can't be found.`, p)
+			else {
+				ctx.that = x.uid
+				putIntoPlay(g, x.uid, p)
+			}
+			g.players[p].deck = shuffle(g, g.players[p].deck)
 			return next()
 		}
 		case 'revealSelf':

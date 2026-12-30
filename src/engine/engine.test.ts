@@ -7195,3 +7195,67 @@ test('Aggression T-Z: Thor, Throg, Two-Gun Kid, Team Strike and Target Spotter',
 	assert.ok(!after.log.slice(g.log.length).some((l) => /Hydra Mercenary (attacks|schemes)/i.test(JSON.stringify(l))))
 	assert.ok(after.insts[f.me].dmg >= hp)
 })
+
+test('Justice A-C: Beat Cop, Crisis Averted, Befuddle, Cloak, Captain Marvel, Backstab, eased allies', () => {
+	for (const c of ['10029', '15012', '17029', '33033', '60020', '61015', '63035']) assert.ok(!parse(card(c)).abilities.some((a) => a.steps.some((q) => q.k === 'manual')), c)
+	const does = (c: string, k = 0) => parse(card(c)).abilities[k].steps
+	const at = (src: number, extra: object = {}) => ({ area: 0, player: 0, src, ...extra })
+	// Beat Cop: the threat moves onto him
+	let f = fight()
+	const main = f.g.areas[0].main
+	f.g.insts[main].thr = 5
+	const cop = put(f.g, '10029', 'play')
+	let g = settle(resolveSteps(f.g, does('10029'), at(cop)))
+	assert.equal(g.insts[main].thr, 4)
+	assert.equal(g.insts[cop].thr, 1)
+	// Cloak finds Dagger
+	const dagger = put(f.g, '60021', 'hand')
+	g = settle(resolveSteps(f.g, does('60020'), at(cop)))
+	assert.equal(g.insts[dagger].zone, 'play')
+	// Befuddle: THW for ATK
+	f = fight()
+	const m = put(f.g, '01101', 'engaged')
+	put(f.g, '33033', 'attached', 0, m)
+	const me = f.g.players[0].ident
+	g = apply(f.g, { t: 'basic', player: 0, power: 'attack', target: m })
+	for (let n = 0; g.queue.length && n < 9; n++) g = answer(g, g.queue[0].kind === 'window' ? 0 : (autoIntent(g) as { value: number }).value)
+	assert.equal(g.insts[m].dmg, stat(f.g, me, 'thw'))
+	// Chamber: one less consequential damage against a confused enemy
+	const hurt = (conf: number) => {
+		const h = fight()
+		const foe = put(h.g, '01101', 'engaged')
+		h.g.insts[foe].conf = conf
+		const ch = put(h.g, '47011', 'play')
+		return settle(apply(h.g, { t: 'ally', player: 0, uid: ch, power: 'attack', target: foe })).insts[ch].dmg
+	}
+	assert.equal(hurt(0) - hurt(1), 1)
+	// Captain Marvel: two printed [energy] also confuses
+	f = fight()
+	const deck = f.g.players[0].deck
+	const energy = put(f.g, '01088', 'hand')
+	f.g.players[0].hand = f.g.players[0].hand.filter((u) => u !== energy)
+	f.g.insts[energy].zone = 'deck'
+	deck.unshift(energy)
+	f.g.insts[f.g.areas[0].main].thr = 5
+	const cm = put(f.g, '61015', 'play')
+	g = settle(resolveSteps(f.g, does('61015'), at(cm)))
+	assert.equal(g.insts[f.g.areas[0].main].thr, 3)
+	assert.equal(g.insts[f.v].conf, 1)
+})
+
+test('Justice A-C: Crisis Averted paid with [mental] gets past a crisis icon; Agile Flight and Backstab', () => {
+	const thwarted = (paid: string) => {
+		const f = fight()
+		const main = f.g.areas[0].main
+		f.g.insts[main].thr = 6
+		put(f.g, '01108', 'side') // Crowd Control (crisis)
+		const ev = put(f.g, '15012', 'hand')
+		f.g.paid = paid
+		const r = settle(resolveSteps(f.g, parse(card('15012')).abilities[0].steps, { area: 0, player: 0, src: ev }))
+		return r.insts[main].thr
+	}
+	assert.equal(thwarted('p'), 6)
+	assert.equal(thwarted('m'), 0)
+	assert.deepEqual(parse(card('17029')).abilities[0].steps, [{ k: 'split', of: 'thwart', n: 5 }])
+	assert.deepEqual(parse(card('63035')).abilities.find((a) => a.timing === 'boost')!.steps, [{ k: 'dmg', n: 2, to: 'that' }])
+})
