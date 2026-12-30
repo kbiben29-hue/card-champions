@@ -81,6 +81,8 @@ export interface Inst {
 	fall?: 1 | 2
 	/** defeated by an effect, or a side scheme that lost its last threat */
 	doomed?: boolean
+	/** its "When Defeated" is ignored (Coup de Grâce) */
+	mute?: true
 	/** names of the cards attached when it was defeated */
 	had?: string[]
 	/** what last hurt it (or removed its last threat) */

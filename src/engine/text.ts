@@ -5,7 +5,7 @@ import type { CardData } from '../data/data'
 import { cutGrant, plainTrait, readConstant, readGrant, type Grant, type Mod, type Rule } from './constants'
 import { matchOf, readCosts } from './costs'
 
-export type Num = number | 'X' | { per: number } | { mul: number; count: string; per?: boolean; /** "3, and 1 for each …" */ plus?: number } | { expr: string; mul?: number } // per: n per player; mul: n for each <count>
+export type Num = number | 'X' | { per: number } | { mul: number; count: string; per?: boolean; /** never more than this */ cap?: number; /** "3, and 1 for each …" */ plus?: number } | { expr: string; mul?: number } // per: n per player; mul: n for each <count>
 
 export type Who =
 	| 'enemy'
@@ -128,7 +128,11 @@ export type Step =
 	/** attach this card to a side scheme that isn't permanent */
 	| { k: 'attachScheme' }
 	/** divide this much damage / threat removal among enemies / schemes as you choose (uids: chosen so far) */
-	| { k: 'split'; of: 'dmg' | 'thwart' | 'heal'; n: number; uids?: number[] }
+	| { k: 'split'; of: 'dmg' | 'thwart' | 'heal'; n: number; uids?: number[]; /** as evenly as possible */ even?: true; /** [trait, n]: that much instead with the trait */ more?: [string, number] }
+	/** deal ns[0] damage to an enemy; while each is defeated, the next amount goes to another one */
+	| { k: 'chain'; ns: number[]; seen?: number[]; last?: { uid: number; code: string } }
+	/** a minion from the top of the encounter deck engages you (none there: this card is discarded) */
+	| { k: 'digFoe'; top: number }
 	/** your hero's attacks have this keyword until the end of the round, while that card is in play (Claw Mastery) */
 	| { k: 'roundKw'; kw: 'overkill'; while: string }
 	/** "that enemy" / "that scheme" is this card from now on */
@@ -337,7 +341,7 @@ export type Step =
 	| { k: 'shuffleOwnDeck' }
 	| { k: 'encReshuffle'; /** only these cards */ what?: string }
 	| { k: 'accel'; n: number }
-	| { k: 'defeat'; who: Who }
+	| { k: 'defeat'; who: Who; /** a non-Elite minion with an upgrade, without its "When Defeated" */ upgraded?: true }
 	/** the hit point dial is set to this ("instead of being defeated") */
 	| { k: 'setHp'; who: Who; n: Num | 'printed' }
 	| { k: 'toAlter'; who: Who }
@@ -2895,6 +2899,15 @@ export function parse(c: CardData, alterName?: string): Parsed {
 	/** whole effects of single cards, as steps (the printed words stay in Ability.text) */
 	const known1 = (b: string) =>
 		b
+			// aggression A-C
+			.replace(/Deal (\d+) damage to the villain\. Deal X additional damage to the villain \(to a maximum of (\d+)\), where X is equal to the villain's stage number\./, (_w, n, max) => `${D({ k: 'dmg', n: { mul: 1, count: 'villain stage', plus: Number(n), cap: Number(n) + Number(max) }, to: 'villain' })}.`)
+			.replace(/search the top (\d+) cards of the encounter deck for a minion and put it into play engaged with you\. Shuffle the encounter deck\. If a minion was not put into play this way, discard Angela\./, (_w, n) => `${D({ k: 'digFoe', top: Number(n) })}.`)
+			.replace(/use its ATK instead of its DEF for this attack\./, () => `${D({ k: 'powerPlus', n: { expr: 'atk for def' } })}.`)
+			.replace(/add 1 boom counter to her\. Then, you may discard Boom Boom to deal 1 damage to each enemy for each boom counter on her\./, () => `${D({ k: 'counter', n: 1 })}. ${D({ k: 'choose', options: [{ label: 'Discard Boom Boom: 1 damage to each enemy for each boom counter', steps: [{ k: 'dmg', n: { mul: 1, count: 'counter here' }, to: 'eachEnemy' }, { k: 'discardSelf' }] }, { label: 'No', steps: [] }] })}.`)
+			.replace(/deal 3 damage to the villain and each minion engaged with that player, discarding all tough status cards from those enemies first\./, () => `${D({ k: 'clearStatus', who: 'villainAndMine', s: 'tough', all: true })}. ${D({ k: 'dmg', n: 3, to: 'villainAndMine' })}.`)
+			.replace(/Defeat a non-\[*Elite\]* minion with an upgrade attached\. Ignore any [^.]*When Defeated[^.]*abilities on that minion\./, () => `${D({ k: 'defeat', who: 'minion', upgraded: true })}.`)
+			.replace(/Deal 2 damage among enemies in play \(3 damage instead if your identity has the \[*Martial Artist\]* trait\)\./, () => `${D({ k: 'split', of: 'dmg', n: 2, more: ['martial artist', 3] })}.`)
+			.replace(/Deal 2 damage to an enemy\. If that enemy is defeated, deal 2 damage to a second enemy\. If that enemy is defeated, deal 3 damage to a third enemy\./, () => `${D({ k: 'chain', ns: [2, 2, 3] })}.`)
 			// Spectrum: energy forms
 			.replace(/choose a facedown energy form upgrade → flip that card faceup to change to that energy form\./, () => `${D({ k: 'energy' })}.`)
 			.replace(/turn all your energy form upgrades facedown\./, () => `${D({ k: 'energy', off: true })}.`)
@@ -3417,7 +3430,7 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			line = line.slice(m[0].length).trim()
 			if (!line) continue
 		}
-		if ((m = line.match(/^attach to (an? .+?|your identity|the villain|.+?)(?:\.|$)/i))) {
+		if ((m = line.match(/^attach to (an? .+?|your identity|the villain|.+?)(?:\.(?<!S\.H\.I\.E\.L\.D\.(?= [a-z]))(?=\s|$)|$)/i))) {
 			out.attach = m[1]
 			// attachHost() already falls back to the villain
 			const rest = line.slice(m[0].length).trim().replace(/^otherwise, attach to the villain\.?\s*/i, '')

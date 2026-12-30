@@ -6901,3 +6901,96 @@ test('SP//dr: Sync Ratio, VEN#m, Rapid Deployment, M.O.R.B.I.U.S. and Giant Mons
 	g = settle(apply(g, { t: 'basic', player: 0, power: 'thwart', target: monster }))
 	assert.deepEqual([g.insts[monster].thr, g.players[0].hand.includes(energy)], [2, false])
 })
+
+test('aggression A-C: Browbeat, Angela, The Best Defense…, Bombshell, Training, Boom Boom, Bellerophon, Bambino, Coup de Grâce, Combo Move, Chain Reaction', () => {
+	const pay = (g: Game) => [1, 2].map(() => put(g, '01088', 'hand'))
+	// events: play one, answering targets with the first choice
+	const cast = (code: string, g: Game) => {
+		const u = put(g, code, 'hand')
+		return settle(apply(g, { t: 'play', player: 0, uid: u, pay: pay(g) }))
+	}
+	const as = (g: Game, u: number, code: string) => {
+		const ab = parse(card(code)).abilities[0]
+		return settle(resolveSteps(g, ab.steps, { area: 0, player: 0, src: u }))
+	}
+	let f = fight()
+	f.g = as(f.g, f.me, '15028')
+	assert.equal(f.g.insts[f.v].dmg, 3) // 2 + stage I
+	// Coup de Grâce: only a minion with an upgrade
+	f = fight()
+	let m = put(f.g, '01101', 'engaged')
+	const coup = put(f.g, '56016', 'hand')
+	assert.match(playProblem(f.g, 0, coup) ?? '', /upgrade/)
+	put(f.g, '32043', 'attached', 0, m)
+	f.g = as(f.g, coup, '56016')
+	assert.notEqual(f.g.insts[m].zone, 'engaged')
+	// Combo Move: 2 damage shared out
+	f = fight()
+	m = put(f.g, '01101', 'engaged')
+	f.g = as(f.g, f.me, '63017')
+	assert.equal(f.g.insts[m].dmg + f.g.insts[f.v].dmg, 2)
+	// Chain Reaction: on to the next one only after a defeat
+	f = fight()
+	m = put(f.g, '01101', 'engaged')
+	f.g.insts[m].dmg = 2
+	f.g = cast('63018', f.g)
+	assert.deepEqual([f.g.insts[m].zone === 'engaged', f.g.insts[f.v].dmg], [false, 2])
+	// Bellerophon
+	f = fight()
+	m = put(f.g, '01101', 'engaged')
+	f.g.insts[f.v].tough = 1
+	f.g = as(f.g, put(f.g, '50018', 'play'), '50018')
+	assert.deepEqual([f.g.insts[f.v].dmg, f.g.insts[f.v].tough, f.g.insts[m].zone === 'engaged'], [3, 0, false])
+	// Boom Boom
+	f = fight()
+	const boom = put(f.g, '43013', 'play')
+	f.g = settle(useIt(f.g, boom))
+	assert.ok(f.g.insts[boom].ctr === 1 || f.g.insts[f.v].dmg === 1)
+	// Angela: a minion from the top of the encounter deck, or she leaves
+	f = fight()
+	const angela = put(f.g, '18011', 'play')
+	const top = f.g.areas[0].encDeck[0]
+	f.g.insts[top].code = '01101'
+	f.g = as(f.g, angela, '18011')
+	assert.equal(f.g.insts[top].zone, 'engaged')
+	f = fight()
+	const alone = put(f.g, '18011', 'play')
+	f.g = as(f.g, alone, '18011')
+	assert.equal(f.g.insts[alone].zone, 'discard')
+	// Bombshell: her ATK spread over the enemies
+	f = fight()
+	m = put(f.g, '01129', 'engaged')
+	const shell = put(f.g, '29033', 'play')
+	const atk = stat(f.g, shell, 'atk')
+	f.g = settle(apply(f.g, { t: 'ally', player: 0, uid: shell, power: 'attack', target: m }))
+	assert.equal(f.g.insts[shell].ex, true)
+	assert.equal(f.g.insts[m].dmg + f.g.insts[f.v].dmg, atk)
+	assert.ok(Math.abs(f.g.insts[m].dmg - f.g.insts[f.v].dmg) <= 1)
+	// attaching: traits, one Training per ally, S.H.I.E.L.D. characters
+	f = fight()
+	const ally = put(f.g, '29033', 'play')
+	assert.equal(parse(card('54018')).attach, 'a S.H.I.E.L.D. character')
+	assert.ok(!attachTargets(f.g, 0, parse(card('32043')).attach!).includes(ally))
+	const xman = put(f.g, '43013', 'play')
+	f.g.insts[xman].code = CARDS.find((c) => c.t === 'ally' && /X-Men\./.test(c.tr ?? ''))!.c
+	const training = put(f.g, '32043', 'hand')
+	assert.ok(attachTargets(f.g, 0, parse(card('32043')).attach!, training).includes(xman))
+	put(f.g, '32043', 'attached', 0, xman)
+	assert.ok(!attachTargets(f.g, 0, parse(card('32043')).attach!, training).includes(xman))
+	// The Best Defense…: ATK (2) stands in for DEF (3), so one more gets through
+	const hurt = (hand: string[]) => {
+		const d = attacked('spider_man', hand)
+		const me = d.g.players[0].ident
+		d.g.insts[d.g.areas[0].villain].bonus = { atk: 3 }
+		let g = until(strike(d.g), 'defend')
+		g = answer(g, me)
+		if (hand.length) {
+			assert.equal(g.queue[0]?.kind, 'window')
+			g = answer(g, 0)
+		}
+		g = settle(g)
+		return g.insts[me].dmg
+	}
+	const plain = hurt([])
+	assert.equal(hurt(['25020', '01088', '01088']), plain + 1)
+})

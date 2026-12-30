@@ -86,7 +86,7 @@ const nval = (g: Game, n: NumV, area: number, x = 0, p = -1, src = -1, that?: nu
 					? (n.mul ?? 1) * evalExpr(g, area, p, src, that, n.expr, milled, paid)
 					: ON_IT.test((n as { count: string }).count)
 						? ((n as { plus?: number }).plus ?? 0) + (n as { mul: number }).mul * (that === undefined ? 0 : attachments(g, that).filter((a) => face(a).t === 'upgrade').length)
-						: ((n as { plus?: number }).plus ?? 0) + (n as { mul: number }).mul * countOf(g, area, p, (n as { count: string }).count, src, paid) * ((n as { per?: boolean }).per ? perHero(g, area) : 1)
+						: Math.min((n as { cap?: number }).cap ?? Infinity, ((n as { plus?: number }).plus ?? 0) + (n as { mul: number }).mul * countOf(g, area, p, (n as { count: string }).count, src, paid) * ((n as { per?: boolean }).per ? perHero(g, area) : 1))
 
 /** How many boost icons a card has, for the count going on. */
 const boostOf = (g: Game, u: number): number => g.insts[u].icons ?? (C(g, u).boost ?? 0) + table(g, g.insts[u].area).reduce((a, x) => a + rulesOn(g, x, 'moreBoost').reduce((b, r) => b + r.n, 0), 0)
@@ -945,7 +945,7 @@ function moveTo(g: Game, uid: number, zone: Zone, opts: { owner?: number; host?:
 		i.bonus = i.roundBonus = i.roundKw = undefined
 		i.used = undefined
 		i.as = i.blank = i.hush = undefined
-		i.fall = i.doomed = i.hit = undefined
+		i.fall = i.doomed = i.hit = i.mute = undefined
 		i.ctrl = i.owner
 	}
 	if (zone === 'victory') tell(g, 'toVictory', uid)
@@ -2840,7 +2840,7 @@ function defeated(g: Game, x: Inst) {
 	}
 	log(g, `${face(x).n} is defeated.`, player)
 	announce(g, after)
-	const own = P(g, uid).abilities.filter((q) => q.timing === 'whenDefeated')
+	const own = x.mute ? [] : P(g, uid).abilities.filter((q) => q.timing === 'whenDefeated')
 	const theirs = own.some((q) => /^the player who defeated this minion discards the top card of the encounter deck/i.test(q.text))
 	const ctx: Ctx = { area: x.area, player: x.zone === 'side' ? player : theirs ? (hit?.player ?? x.ctrl) : x.ctrl, src: uid }
 	if (x.zone === 'engaged') for (const s of givenSteps(g, x)) pushSteps(g, s, { area: x.area, player: x.ctrl, src: uid })
@@ -3378,6 +3378,7 @@ function dares(g: Game, j: Extract<Job, { k: 'steps' }>, s: Extract<Step, { k: '
 }
 
 const divides = (g: Game, uid: number, mode: 'attack' | 'thwart') => (mode === 'attack' ? /basic attack power \(ATK\) can be divided among enemies/i : /basic thwart power \(THW\) can be divided among schemes/i).test(C(g, uid).x ?? '')
+const upgradedMinions = (g: Game, area: number) => minions(g, area).map((m) => m.uid).filter((u) => !hasAny(g, u, ['elite']) && attachments(g, u).some((a) => face(a).t === 'upgrade'))
 const splitTargets = (g: Game, of: 'dmg' | 'thwart' | 'heal', ctx: Ctx) => (of === 'heal' ? [g.players[ctx.player].ident, ...allies(g, ctx.player).filter((a) => face(a).n === 'Honey Badger').map((a) => a.uid)].filter((u) => I(g, u).dmg > 0) : of === 'dmg' ? targetsFor(g, 'enemy', ctx, ctx.how === 'attack') : ctx.basic ? thwartTargets(g, ctx.player) : targetsFor(g, 'scheme', ctx)).filter((u) => of !== 'thwart' || I(g, u).thr > 0)
 
 /** "When … attacks" → the attack → retaliate → "After … attacks" → consequential damage. */
@@ -3413,6 +3414,15 @@ function stepPower(g: Game, j: PowerJob): boolean {
 				j.plus = 0
 				const all: Step = of === 'dmg' ? { k: 'dmg', n, to: 'that' } : { k: 'thwart', n, from: 'that' }
 				j.steps = [{ k: 'choose', options: [{ label: `All ${n} ${of === 'dmg' ? 'damage to' : 'from'} ${nameOf(g, j.pick)}`, steps: [{ k: 'aimAt', uid: j.pick }, all] }, { label: `Divide it among ${of === 'dmg' ? 'enemies' : 'schemes'}`, steps: [{ k: 'split', of, n }] }] }]
+				j.pick = undefined
+			}
+		}
+		// Bombshell: her attack is shared among the enemies
+		if (!j.steps && a && j.mode === 'attack' && /divide damage from .+'s attack among each enemy as evenly/i.test(C(g, j.uid).x ?? '')) {
+			const n = Math.max(0, stat(g, j.uid, 'atk') + j.plus)
+			if (n) {
+				j.plus = 0
+				j.steps = [{ k: 'split', of: 'dmg', n, even: true }]
 				j.pick = undefined
 			}
 		}
@@ -5095,7 +5105,10 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const aj = current(g)
 			// Sisterly Bond: your hero's ATK for an attack, THW for a thwart
 			const match = typeof s.n === 'object' && 'expr' in s.n && s.n.expr === 'matching power'
-			const n = Math.min(s.max ?? Infinity, match ? (aj?.k === 'power' ? stat(g, g.players[p].ident, aj.mode === 'attack' ? 'atk' : 'thw') : 0) : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid))
+			// The Best Defense…: the defender's ATK in place of its DEF
+			const swap = typeof s.n === 'object' && 'expr' in s.n && s.n.expr === 'atk for def'
+			const d = aj && aj.k !== 'power' ? aj.defender : undefined
+			const n = swap ? (d !== undefined ? stat(g, d, 'atk') - stat(g, d, 'def') : 0) : Math.min(s.max ?? Infinity, match ? (aj?.k === 'power' ? stat(g, g.players[p].ident, aj.mode === 'attack' ? 'atk' : 'thw') : 0) : nval(g, s.n, area, 0, p, src, ctx.that, ctx.milled, ctx.paid))
 			const extra = s.basic !== undefined && aj?.k === 'power' && aj.basic ? s.basic - n : 0
 			if (extra && aj?.k === 'power') aj.plus += extra
 			if (aj?.k === 'power' && s.every) aj.every = (aj.every ?? 0) + n
@@ -6315,6 +6328,21 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			log(g, `${srcName}: +${s.n} acceleration on the main scheme.`)
 			return next()
 		case 'defeat': {
+			if (s.upgraded) {
+				const opts = upgradedMinions(g, area)
+				if (!opts.length) return next()
+				if (j.pick === undefined || !opts.includes(j.pick)) {
+					if (opts.length === 1) j.pick = opts[0]
+					else {
+						ask(g, { who: p, kind: 'target', options: opts, text: `${srcName}: choose a minion to defeat.`, card: src })
+						return false
+					}
+				}
+				I(g, j.pick).mute = true
+				defeatMinion(g, j.pick, ctx)
+				j.pick = undefined
+				return next()
+			}
 			const t = refs(s.who)
 			if (!t) return false
 			for (const u of t) if (g.insts[u]?.zone === 'engaged' && !/\belite\b/i.test(C(g, u).tr ?? '')) defeatMinion(g, u, ctx)
@@ -6973,21 +7001,73 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		case 'aimAt':
 			ctx.that = s.uid
 			return next()
+		case 'digFoe': {
+			const ar = g.areas[area]
+			const opts = ar.encDeck.slice(0, s.top).filter((u) => C(g, u).t === 'minion')
+			if (!opts.length) {
+				log(g, `${srcName}: no minion in the top ${s.top} cards.`, p)
+				ar.encDeck = shuffle(g, ar.encDeck)
+				j.steps = [...j.steps.slice(0, j.i), { k: 'discardSelf' }, ...j.steps.slice(j.i + 1)]
+				return false
+			}
+			if (j.pick === undefined || !opts.includes(j.pick)) {
+				if (opts.length === 1) j.pick = opts[0]
+				else {
+					ask(g, { who: p, kind: 'searchPick', options: opts, text: `${srcName}: choose a minion to put into play engaged with you.`, card: src })
+					return false
+				}
+			}
+			const u = j.pick
+			j.pick = undefined
+			moveTo(g, u, 'dealt')
+			ar.encDeck = shuffle(g, ar.encDeck)
+			I(g, u).ctrl = p
+			j.i++
+			encIntoPlay(g, u, p)
+			return false
+		}
+		case 'chain': {
+			const seen = s.seen ?? []
+			if (s.last) {
+				const x = g.insts[s.last.uid]
+				// defeated: gone from play, out of hit points, or the villain's next stage
+				if (x && x.code === s.last.code && ['villain', 'engaged'].includes(x.zone) && !x.doomed && x.dmg < stat(g, x.uid, 'hp')) return next()
+			}
+			const opts = targetsFor(g, 'enemy', ctx, ctx.how === 'attack').filter((u) => !seen.includes(u))
+			if (!s.ns.length || !opts.length) return next()
+			if (j.pick === undefined || !opts.includes(j.pick)) {
+				if (opts.length === 1) j.pick = opts[0]
+				else {
+					ask(g, { who: p, kind: 'target', options: opts, text: `${srcName}: choose an enemy for ${s.ns[0]} damage.`, card: src })
+					return false
+				}
+			}
+			const u = j.pick
+			j.pick = undefined
+			j.steps = [...j.steps.slice(0, j.i), { k: 'aimAt', uid: u }, { k: 'dmg', n: s.ns[0], to: 'that' }, { k: 'chain', ns: s.ns.slice(1), seen: [...seen, u], last: { uid: u, code: g.insts[u].code } }, ...j.steps.slice(j.i + 1)]
+			return false
+		}
 		case 'split': {
 			const what = s.of === 'thwart' ? 'threat' : 'damage'
+			const total = s.more && hasTrait(g, p, s.more[0]) ? s.more[1] : s.n
 			// a scheme can't lose more threat than it has, nobody heals more than their damage
 			const most = (u: number) => (s.of === 'dmg' ? Infinity : s.of === 'heal' ? I(g, u).dmg : I(g, u).thr)
 			const opts = splitTargets(g, s.of, ctx)
 			let uids = s.uids ?? []
-			const room = opts.filter((u) => uids.filter((x) => x === u).length < most(u))
+			const count = (u: number) => uids.filter((x) => x === u).length
+			const low = Math.min(...opts.map(count))
+			const room = opts.filter((u) => count(u) < most(u) && (!s.even || count(u) === low))
 			if (j.pick !== undefined && room.includes(j.pick)) uids = [...uids, j.pick]
-			else if (room.length === 1) uids = [...uids, ...Array.from({ length: Math.min(s.n - uids.length, most(room[0]) - uids.filter((x) => x === room[0]).length) }, () => room[0])]
+			// evenly, and enough left for everyone: nothing to choose
+			else if (s.even && room.length && total - uids.length >= room.length) uids = [...uids, ...room]
+			else if (room.length === 1 && !s.even) uids = [...uids, ...Array.from({ length: Math.min(total - uids.length, most(room[0]) - uids.filter((x) => x === room[0]).length) }, () => room[0])]
+			else if (room.length === 1) uids = [...uids, room[0]]
 			else if (room.length) {
-				ask(g, { who: p, kind: 'target', options: room, text: `${srcName}: choose where to ${s.of === 'dmg' ? 'deal' : s.of === 'heal' ? 'heal' : 'remove'} ${what} ${uids.length + 1} of ${s.n}.`, why: 'split', card: src })
+				ask(g, { who: p, kind: 'target', options: room, text: `${srcName}: choose where to ${s.of === 'dmg' ? 'deal' : s.of === 'heal' ? 'heal' : 'remove'} ${what} ${uids.length + 1} of ${total}.`, why: 'split', card: src })
 				return false
 			}
 			j.pick = undefined
-			if (uids.length < s.n && room.length && (s.uids ?? []).length < uids.length) {
+			if (uids.length < total && room.length && (s.uids ?? []).length < uids.length) {
 				j.steps = [...j.steps.slice(0, j.i), { ...s, uids }, ...j.steps.slice(j.i + 1)]
 				return false
 			}
@@ -8165,6 +8245,7 @@ export function playProblem(g: Game, p: number, uid: number, free = false): stri
 		if (x) return `${face(x).n} says you can't`
 	}
 	if (pr.abilities.some((a) => a.steps.some((s) => s.k === 'hunted')) && !huntable(g, g.players[p].area).length) return 'no minion to search for'
+	if (pr.abilities.some((a) => a.steps.some((s) => s.k === 'defeat' && s.upgraded)) && !upgradedMinions(g, g.players[p].area).length) return 'no minion with an upgrade'
 	if (pr.attach && c.t !== 'event' && !attachTargets(g, p, pr.attach, uid).length) return 'nothing to attach it to'
 	const cost = costOf(g, p, uid)
 	if (!free && !affordable(g, p, cost, [uid], uid)) {
@@ -8477,7 +8558,7 @@ export function attachTargets(g: Game, p: number, what: string, uid?: number): n
 	const all = attachable(g, p, what).filter((h) => !(c?.t === 'upgrade' && banned(g, 'upgrades', h)) && !(c && banned(g, 'playerCards', h)))
 	if (uid === undefined) return all
 	const max = parse(C(g, uid)).rules.find((r): r is Extract<Rule, { k: 'max' }> => r.k === 'max' && r.per === 'host')
-	return max ? all.filter((h) => attachments(g, h).filter((a) => a.uid !== uid && face(a).n === nameOf(g, uid)).length < max.n) : all
+	return max ? all.filter((h) => attachments(g, h).filter((a) => a.uid !== uid && (max.trait ? traitWords(face(a)).includes(max.trait) : face(a).n === nameOf(g, uid))).length < max.n) : all
 }
 function attachable(g: Game, p: number, what: string): number[] {
 	const area = g.players[p].area
@@ -8486,8 +8567,13 @@ function attachable(g: Game, p: number, what: string): number[] {
 	if (/minion/.test(w)) return minions(g, area).filter((m) => !(/\bnon-(\[\[)?elite/.test(w) && hasAny(g, m.uid, ['elite']))).map((m) => m.uid)
 	if (/enemy/.test(w)) return enemies(g, area)
 	if (/villain/.test(w)) return [g.areas[area].villain]
-	if (/ally/.test(w)) return allies(g, p).map((a) => a.uid)
-	if (/character/.test(w)) return [g.players[p].ident, ...allies(g, p).map((a) => a.uid)]
+	// "an X-Men ally", "a S.H.I.E.L.D. character": only with the trait
+	const bare = (t: string) => t.replace(/\.$/, '')
+	const tr = (w.match(/^(?:an? )?(.+?) (?:ally|character)\b/)?.[1].split(' or ') ?? []).map(bare)
+	const known = tr.filter((t) => NAMES.traits.has(t) || NAMES.traits.has(`${t}.`))
+	const has = (u: number) => !tr.length || known.length < tr.length || traitsOf(g, u).some((t) => tr.includes(bare(t)))
+	if (/ally/.test(w)) return allies(g, p).map((a) => a.uid).filter(has)
+	if (/character/.test(w)) return [g.players[p].ident, ...allies(g, p).map((a) => a.uid)].filter(has)
 	if (/side scheme/.test(w)) return sides(g, area).map((x) => x.uid)
 	if (/main scheme/.test(w)) return [g.areas[area].main]
 	if (/scheme/.test(w)) return schemes(g, area)

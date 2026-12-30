@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**90 of 209 jobs done. 2766 of 4188 cards (66%) need nothing more.**
+**91 of 209 jobs done. 2782 of 4188 cards (66%) need nothing more.**
 
 For Claude, each time:
 
@@ -118,28 +118,28 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-spiderham** ~~Spider-Ham (Peter Porker)~~
 - [x] **H-spdr** ~~SP//dr Suit (Peni Parker)~~
 
-## 3. Aspect and basic cards (0/26)
+## 3. Aspect and basic cards (1/26)
 
 The cards any hero can put in a deck.
 
-- [ ] **A-aggression-a-c** Aggression A-C · 13
+- [x] **A-aggression-a-c** ~~Aggression A-C~~
 - [ ] **A-aggression-d-h** Aggression D-H · 10
 - [ ] **A-aggression-i-p** Aggression I-P · 9
-- [ ] **A-aggression-q-s** Aggression Q-S · 4
+- [ ] **A-aggression-q-s** Aggression Q-S · 3
 - [ ] **A-aggression-t-z** Aggression T-Z · 7
 - [ ] **A-justice-a-c** Justice A-C · 9
 - [ ] **A-justice-d-h** Justice D-H · 18
-- [ ] **A-justice-i-p** Justice I-P · 16
+- [ ] **A-justice-i-p** Justice I-P · 15
 - [ ] **A-justice-q-s** Justice Q-S · 16
 - [ ] **A-justice-t-z** Justice T-Z · 7
 - [ ] **A-leadership-a-c** Leadership A-C · 18
-- [ ] **A-leadership-d-h** Leadership D-H · 11
+- [ ] **A-leadership-d-h** Leadership D-H · 10
 - [ ] **A-leadership-i-p** Leadership I-P · 27
 - [ ] **A-leadership-q-s** Leadership Q-S · 20
 - [ ] **A-leadership-t-z** Leadership T-Z · 12
 - [ ] **A-protection-a-c** Protection A-C · 5
 - [ ] **A-protection-d-h** Protection D-H · 4
-- [ ] **A-protection-i-p** Protection I-P · 26
+- [ ] **A-protection-i-p** Protection I-P · 25
 - [ ] **A-protection-q-s** Protection Q-S · 9
 - [ ] **A-protection-t-z** Protection T-Z · 6
 - [ ] **A-basic-a-c** Basic A-C · 22
@@ -201,7 +201,7 @@ In release order, with the sets each scenario always uses.
 - [ ] **S-en_sabah_nur** En Sabah Nur's Pyramid (Age of Apocalypse) · 27
 - [ ] **S-black_widow_villain** The Widow's Web (Agents of S.H.I.E.L.D.) · 1
 - [ ] **S-batroc** Infiltrate A.I.M. Island Embassy (Agents of S.H.I.E.L.D.) · 11
-- [ ] **S-m.o.d.o.k.** Upgrading Adaptoids (Agents of S.H.I.E.L.D.) · 46
+- [ ] **S-m.o.d.o.k.** Upgrading Adaptoids (Agents of S.H.I.E.L.D.) · 40
 - [ ] **S-thunderbolts** Apprehending Rogue Agents (Agents of S.H.I.E.L.D.) · 22
 - [ ] **S-baron_zemo** Zemo's Manipulations (Agents of S.H.I.E.L.D.) · 62
 - [ ] **S-god_of_lies** Mischief and Mayhem (Trickster Takeover) · 73
