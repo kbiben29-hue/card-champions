@@ -49,6 +49,6 @@ New details about one scenario, set or feature go in docs/, with at most one ind
 
 0. **Card automation: work down `CARD-TODO.md`** (Kris's request; "go down the card to-do list"). Run `npm run todo`
    for the next job with just its lines, fix, test, `npm run todo -- done [R…]` to cross it off, commit. Per go, do as many jobs as is cheapest in tokens: together when they share code, one when not. Don't read
-   the card data or the whole list. Order: shared rules → heroes by popularity → aspect cards → villains → modular sets.
+   the card data or the whole list. Order: shared rules → fixes (F1-F5) → heroes by popularity → aspect cards → villains → modular sets.
 
 Notes trimmed: 2026-12-24

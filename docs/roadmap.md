@@ -17,12 +17,11 @@ Moved from CLAUDE.md.
    (scenario-specific: Kang, Hood, Loki, Mojo, missions; resource-colour conditions).
 
 ## Later steps
-1. More card text read automatically (sim reports manual prompts): "for each …", "deal damage equal to",
-   "it gets +N DEF for that defense", player-side "Search the encounter deck …", resource-colour conditions
-   (track which resources paid), hero alt forms (Ironheart upgrades, SP//dr),
-   hero special decks (Invocation, Weather, Labor/Gift, Sense, Ninja).
-2. Scenario special rules: multi-villain scenarios (Wrecking Crew, Sinister Six, Mansion Attack, Horsemen,
-   Tower Defense), Kang, Fear No Evil underlings (not listed yet), campaign modes.
-3. Competitive mode: "the enemy team chooses" searches (now automatic/manual), leader basic cards from
-   Choosing Sides / Now It's Personal, the equal-phases tie rule, 2v2 teams.
-4. Tutorial / coach like Holodeck and Argaia; card motion like Earthborne's `motion.ts`.
+Rechecked Dec 2026: hero special decks and alt forms are done, movement and effects are in (`fx.tsx`, `show.tsx`).
+Several villains at once, wrong sets and scenario checks are now jobs F1-F5 in CARD-TODO.md. Still open, not started
+until Kris asks:
+1. A play-through on a real iPhone, upright and sideways (tests don't see the screen).
+2. Coach / guided first game, like Holodeck and Argaia (today: tips the first time something happens).
+3. Campaign modes (nothing carries over between games yet); Fear No Evil underling choice.
+4. Competitive mode: "the enemy team chooses" searches, leader basic cards from Choosing Sides / Now It's
+   Personal, the equal-phases tie rule, 2v2 teams.

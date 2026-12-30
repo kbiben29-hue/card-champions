@@ -65,6 +65,15 @@ const RULES: Rule[] = [
 	{ id: 'R17', on: 'constant', re: /\breduce\b|ignores?\b|\btreat\b|counts? as|is considered|does not count|instead/i, title: 'Damage reduction, ignoring guard or crisis, "treat as"', hint: 'damage(), thwartTargets(), attackTargets()' },
 ]
 
+// ───────── things the card checker can't see: found by playing every scenario (Dec 2026). Ticked by naming them after `done` ─────────
+const FIXES: { id: string; title: string; hint: string }[] = [
+	{ id: 'F1', title: 'Some villains are shuffled up with another box\'s cards of the same name', hint: 'setsNamed() in data.ts matches by name only: Loki also gets the whole Enchantress villain set (Trickster Takeover), Sinister Six gets Fear No Evil\'s Electro set, Enchantress also gets The Mad Titan\'s Shadow\'s Enchantress modular. Own-pack sets first; "named" villains in Contents are not sets. Test the sets of these three and that no other scenario changed' },
+	{ id: 'F2', title: 'Several villains at once, and the active counter', hint: 'only the first villain is put into play, so beating that one wins the game: Wrecking Crew, Sinister Six, Four Horsemen, Tower Defense. Needs several villains per area, the active counter picking who activates, and winning only when the card says so. Split it; old saves must load. Mansion Attack (villain deck) and Kang belong to their own jobs' },
+	{ id: 'F3', title: '"When this scheme would be completed, … instead"', hint: 'the `completing` event exists; Tower Defense never triggers and the rest are partly by hand: 21098b, 21099b, 39002b, 40121b, 50104b (55033b with God of Lies)' },
+	{ id: 'F4', title: 'Check how each villain sets up, wins and loses', hint: 'one table-driven test per scenario: villain(s), schemes, starting threat, cards put into play by Setup. Start with the ones the autoplayer loses by round 2-3: Kingpin, Stryfe, Spiral, Mojo. It plays badly, so a fast loss is a clue, not proof' },
+	{ id: 'F5', title: 'Old saved games still load', hint: 'no test covers this: keep a small saved game from an older version as a fixture, load it and play on' },
+]
+
 /** Triggered abilities that already fire in the engine. Windows: those openWindow() is called with, or played directly. */
 const LIVE_WINDOWS = new Set(['villainAttacksYou', 'attackDamage', 'treachery'])
 /** Grow these as the shared rules get done (first: the trigger text; second: constant text). */
@@ -118,9 +127,9 @@ const old = existsSync(FILE) ? readFileSync(FILE, 'utf8') : ''
 const args = process.argv.slice(2)
 const finishing = args[0] === 'done'
 /** shared rules that are crossed off */
-const ticked = new Set([...old.matchAll(/^- \[x\] \*\*(R\d+)\*\*/gm)].map((m) => m[1]))
-if (finishing) for (const id of args.slice(1)) if (RULES.some((r) => r.id === id.toUpperCase())) ticked.add(id.toUpperCase())
-interface Job { id: string; part: string; title: string; hint?: string; list: Problem[]; rule?: boolean; waits: string[] }
+const ticked = new Set([...old.matchAll(/^- \[x\] \*\*([RF]\d+)\*\*/gm)].map((m) => m[1]))
+if (finishing) for (const id of args.slice(1)) if ([...RULES, ...FIXES].some((r) => r.id === id.toUpperCase())) ticked.add(id.toUpperCase())
+interface Job { id: string; part: string; title: string; hint?: string; list: Problem[]; rule?: boolean; fix?: boolean; waits: string[] }
 const seen = new Set<string>()
 const ALL = CARDS.filter((c) => {
 	const k = `${c.t}|${c.n}|${c.st ?? c.f}|${c.x ?? ''}` // the same card in two packs is one job
@@ -132,6 +141,7 @@ const loose = (p: Problem) => !p.rule || ticked.has(p.rule)
 const jobs: Job[] = RULES.map((r) => {
 	return { id: r.id, part: 'R', title: r.title, hint: r.hint, list: [...found.values()].flat().filter((p) => p.rule === r.id), rule: true, waits: [] }
 })
+for (const f of FIXES) jobs.push({ ...f, part: 'F', list: [], fix: true, waits: [] })
 const used = new Set<string>()
 const add = (id: string, part: string, title: string, cards: CardData[]) => {
 	const cs = cards.filter((c) => !used.has(c.c))
@@ -149,11 +159,19 @@ for (const h of [...POPULARITY.flatMap((s) => hs.find((h) => h.set === s) ?? [])
 // aspect and basic cards, split by first letter
 const SPLIT = ['A-C', 'D-H', 'I-P', 'Q-S', 'T-Z']
 const letter = (c: CardData) => (c.n.replace(/^the /i, '').match(/[a-z]/i)?.[0] ?? 'a').toUpperCase()
-for (const f of ['aggression', 'justice', 'leadership', 'protection', 'basic', 'pool'])
+// basic cards before Leadership and Protection: every deck has them
+for (const f of ['aggression', 'justice', 'basic', 'leadership', 'protection', 'pool'])
 	for (const s of f === 'pool' ? ['A-Z'] : SPLIT)
 		add(`A-${f}-${s.toLowerCase()}`, 'A', `${f === 'pool' ? "'Pool" : f[0].toUpperCase() + f.slice(1)} ${s}`, ALL.filter((c) => !c.st && c.f === f && letter(c) >= s[0] && letter(c) <= s[2]))
 add('S-standard', 'S', 'Standard and Expert sets', ALL.filter((c) => ['standard', 'expert'].includes(setInfo(c.st ?? '')?.type ?? '')))
-for (const s of scenarios()) add(`S-${s.id}`, 'S', `${s.name} (${packInfo(s.pack)?.name ?? s.pack})`, inSets(s.id, ...s.sets.filter((x) => setInfo(x)?.type !== 'modular')))
+// each villain with its recommended modular sets, so a finished job is a finished game; never another villain's own set
+// (F1). The Civil War leaders have too many sets for that. God of Lies needs several groups of players: last.
+const LAST = 'god_of_lies'
+const all = scenarios()
+for (const s of [...all.filter((s) => s.id !== LAST), ...all.filter((s) => s.id === LAST)]) {
+	const own = s.sets.filter((x) => x === s.id || (setInfo(x)?.type !== 'modular' && !all.some((o) => o.id === x)))
+	add(`S-${s.id}`, 'S', `${s.name} (${packInfo(s.pack)?.name ?? s.pack})`, inSets(...own, ...(/_leader$/.test(s.id) ? [] : s.modular)))
+}
 for (const p of PACKS) add(`M-${p.code}`, 'M', p.name, ALL.filter((c) => c.p === p.code))
 
 // ───────── the file ─────────
@@ -165,13 +183,14 @@ if (finishing)
 			if (j.list.length) console.log(`${j.id}: the checker still finds ${j.list.length} line(s); they now count under their cards.`)
 		} else if (j.list.length) console.log(`${j.id} still has ${j.list.length} line(s) left, so it stays open (npm run todo -- ${j.id}).`)
 	}
-const isDone = (j: Job) => (j.rule ? ticked.has(j.id) || !j.list.length : !j.list.length && !j.waits.length)
+const isDone = (j: Job) => (j.fix ? ticked.has(j.id) : j.rule ? ticked.has(j.id) || !j.list.length : !j.list.length && !j.waits.length)
 const PARTS: [string, string, string][] = [
 	['R', '1. Shared rules', 'One engine change each, and every card that uses the rule starts working. The number is how many card lines it covers.'],
+	['F', 'Fixes first', 'Found by playing every villain, not by reading cards. These come before more cards.'],
 	['H', '2. Heroes', 'Most famous first. Each one covers the hero, their cards, obligation and nemesis.'],
 	['A', '3. Aspect and basic cards', 'The cards any hero can put in a deck.'],
-	['S', '4. Villains', 'In release order, with the sets each scenario always uses.'],
-	['M', '5. Modular sets and everything else', 'By the box they came in.'],
+	['S', '4. Villains', 'In release order, each with the sets it always uses and its recommended modular sets.'],
+	['M', '5. Modular sets and everything else', 'By the box they came in: whatever no villain above already covers.'],
 ]
 const open = ALL.filter((c) => found.get(c.c)!.length).length
 function render() {
@@ -182,14 +201,14 @@ function render() {
 		'',
 		'The numbers are how many lines of card text are left in that job.',
 		'',
-		`**${jobs.filter(isDone).length} of ${jobs.length} jobs done. ${ALL.length - open} of ${ALL.length} cards (${Math.round((100 * (ALL.length - open)) / ALL.length)}%) need nothing more.**`,
+		`**${jobs.filter(isDone).length} of ${jobs.length} jobs done. ${ALL.length - open} of ${ALL.length} cards (${Math.round((100 * (ALL.length - open)) / ALL.length)}%) need nothing more.** Kris's goal for now is 75%: ${Math.max(0, Math.ceil(ALL.length * 0.75) - (ALL.length - open))} cards to go.`,
 		'',
 		'For Claude, each time:',
 		'',
 		'1. `npm run todo` prints the next job with only the lines to fix. Don\'t read the card data or this whole file.',
 		'2. Fix them in `src/engine/text.ts` / `engine.ts`, preferring a general pattern over one card\'s wording. Add a test.',
 		'3. `npm test`, then `npm run sim -- 60` (must finish without errors).',
-		'4. `npm run todo -- done` (add the number for a shared rule: `-- done R3`). It recounts and crosses off. Never tick by hand.',
+		'4. `npm run todo -- done` (add the number for a shared rule or a fix: `-- done R3`, `-- done F1`). It recounts and crosses off. Never tick by hand.',
 		'5. Commit this file with the code and push.',
 		'6. How many per go (Kris\'s request): whatever is cheapest in tokens. Do jobs together when they touch the same code or text (say which and why); do a single one when the next needs different code to be read.',
 		'',
@@ -197,6 +216,7 @@ function render() {
 		'- When a shared rule works, teach the checker in the same commit (`LIVE_…` lists in `tools/todo.ts`), then cross it off. Odd cards it doesn\'t cover move to their own card\'s job.',
 		'- A shared rule too big for one go: do the most common wordings first (they are listed first), update the checker and leave it open with the smaller number.',
 		'- The checker sees text the game skips. It can\'t see text that is read wrongly, so the tests matter.',
+		'- When a villain is finished, also check it sets up, wins and loses as its cards say.',
 	]
 	for (const [p, title, sub] of PARTS) {
 		const js = jobs.filter((j) => j.part === p)
@@ -204,14 +224,14 @@ function render() {
 		for (const j of js) {
 			const d = isDone(j)
 			const t = d ? `~~${j.title}~~` : j.title
-			o.push(`- [${d ? 'x' : ' '}] **${j.id}** ${t}${d ? '' : j.list.length ? ` · ${j.list.length}` : ' · only needs the shared rules'}`)
+			o.push(`- [${d ? 'x' : ' '}] **${j.id}** ${t}${d ? '' : j.list.length ? ` · ${j.list.length}` : ' · only needs the shared rules'}`.replace(j.fix ? / · only needs the shared rules$/ : /$^/, ''))
 			if (j.hint && !d) o.push(`  - ${j.hint}`)
 		}
 	}
 	return o.join('\n') + '\n'
 }
 function show(j: Job, max: number) {
-	console.log(`\n${j.id} ${j.title} (${j.list.length} to fix)${j.hint ? `\n  ${j.hint}` : ''}`)
+	console.log(`\n${j.id} ${j.title} ${j.fix ? '' : `(${j.list.length} to fix)`}${j.hint ? `\n  ${j.hint}` : ''}`)
 	if (j.rule) {
 		// many cards share a wording: show each wording once with a count
 		const by = new Map<string, { n: number; code: string }>()
@@ -229,7 +249,7 @@ function show(j: Job, max: number) {
 }
 if (finishing) {
 	writeFileSync(FILE, render())
-	const next = jobs.find((j) => !isDone(j) && j.list.length)
+	const next = jobs.find((j) => !isDone(j) && (j.fix || j.list.length))
 	console.log(`CARD-TODO.md: ${jobs.filter(isDone).length}/${jobs.length} jobs done. Next: ${next ? `${next.id} ${next.title}` : 'nothing, all done!'}`)
 } else if (args[0] && !args[0].startsWith('--')) {
 	const j = jobs.find((j) => j.id.toLowerCase() === args[0].toLowerCase())
@@ -238,11 +258,11 @@ if (finishing) {
 } else {
 	let n = 0
 	for (const j of jobs) {
-		if (isDone(j) || !j.list.length) continue
-		if (n && (j.rule || n + j.list.length > 25)) break
+		if (isDone(j) || (!j.fix && !j.list.length)) continue
+		if (n && (j.rule || j.fix || n + j.list.length > 25)) break
 		show(j, 40)
-		n += j.list.length
-		if (j.rule) break
+		n += j.list.length || 1
+		if (j.rule || j.fix) break
 	}
 	if (!n) console.log('All done!')
 }
