@@ -23,6 +23,8 @@ export type Zone =
 	| 'spDiscard'
 
 export interface Inst {
+	/** Target Spotter: can't activate until the end of the phase */
+	held?: true
 	/** a facedown boost card waiting on its host, an identity (Elektra) */
 	waiting?: true
 	uid: number
@@ -336,7 +338,9 @@ export interface PowerJob {
 	over?: Record<number, number>
 	cons: number | 'none'
 	/** Dust: every other minion takes the attack too */
-	sweep?: true
+	sweep?: true | 'engaged'
+	/** a second enemy this attack also hits (Two-Gun Kid) */
+	also?: number
 	after: { if?: 'cleared' | 'hurt' | 'killed'; steps: Step[]; ctx: Ctx }[]
 }
 

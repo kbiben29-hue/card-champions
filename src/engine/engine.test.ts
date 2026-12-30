@@ -7137,3 +7137,61 @@ test('"Limit twice per round": Shang-Chi spends two ring counters, then waits fo
 	f.g.insts[u].ctr = 1
 	assert.equal(once(f.g).insts[u].zone, 'play')
 })
+
+test('Aggression T-Z: Thor, Throg, Two-Gun Kid, Team Strike and Target Spotter', () => {
+	for (const c of ['25013', '25014', '32045', '51038', '56010']) assert.ok(!parse(card(c)).abilities.some((a) => a.steps.some((q) => q.k === 'manual')), c)
+	/** take every offer; pick `want` when it is one of the choices */
+	const drive = (g: Game, want: number[] = []) => {
+		for (let n = 0; g.queue.length && n < 60; n++) {
+			const q = g.queue[0]
+			const value = q.kind === 'window' ? 0 : 'options' in q ? (want.find((u) => (q.options as unknown[]).includes(u)) ?? (q.options as number[])[0]) : (autoIntent(g) as { value: number }).value
+			g = apply(g, { t: 'answer', player: q.who, value })
+			const at = want.indexOf(value as number)
+			if (at >= 0) want.splice(at, 1)
+		}
+		return g
+	}
+	const attack = (g: Game, uid: number, target: number) => apply(g, { t: 'ally', player: 0, uid, power: 'attack', target })
+	// Two-Gun Kid hits two enemies with one basic attack
+	let f = fight()
+	const [a, b] = [put(f.g, '01101', 'engaged'), put(f.g, '01101', 'engaged')]
+	const kid = put(f.g, '56010', 'play')
+	let g = drive(attack(f.g, kid, a), [b])
+	assert.ok(g.insts[a].dmg > 0)
+	assert.equal(g.insts[b].dmg, g.insts[a].dmg)
+	// Thor: every minion engaged with that player
+	f = fight()
+	const [c, d] = [put(f.g, '01101', 'engaged'), put(f.g, '01101', 'engaged')]
+	const thor = put(f.g, '25013', 'play')
+	put(f.g, '01088', 'hand') // Energy
+	g = drive(attack(f.g, thor, c))
+	const hurt = (x: Game, u: number) => x.insts[u].dmg > 0 || x.insts[u].zone !== 'engaged'
+	assert.ok(hurt(g, c))
+	assert.ok(hurt(g, d))
+	assert.equal(g.insts[f.v].dmg, f.g.insts[f.v].dmg)
+	// Team Strike: the hero's ATK plus the exhausted X-Men ally's, shared among enemies
+	f = fight()
+	const foe = put(f.g, '01101', 'engaged')
+	const x = put(f.g, '32002', 'play')
+	g = drive(run(f.g, '32045', f.me), [x])
+	assert.equal(g.insts[x].ex, true)
+	assert.equal(g.insts[f.v].dmg - f.g.insts[f.v].dmg + g.insts[foe].dmg, stat(f.g, f.me, 'atk') + stat(f.g, x, 'atk'))
+	// Throg: tough only with a minion on you
+	f = fight()
+	const throg = put(f.g, '25014', 'play')
+	assert.equal(run(f.g, '25014', throg).insts[throg].tough, 0)
+	put(f.g, '01101', 'engaged')
+	assert.equal(run(f.g, '25014', throg).insts[throg].tough, 1)
+	// Target Spotter: a held minion does not activate
+	f = fight()
+	const spot = put(f.g, '51038', 'play')
+	f.g.insts[spot].ctr = 2
+	const m = put(f.g, '01101', 'engaged')
+	g = drive(resolveSteps(f.g, parse(card('51038')).abilities[0].steps, { area: 0, player: 0, src: spot, that: m }))
+	assert.equal(g.insts[m].held, true)
+	const hp = g.insts[f.me].dmg
+	const after = drive(resolveSteps(g, [{ k: 'activate', mode: 'attack', minions: true }], { area: 0, player: 0, src: f.v }))
+	// (the villain still does)
+	assert.ok(!after.log.slice(g.log.length).some((l) => /Hydra Mercenary (attacks|schemes)/i.test(JSON.stringify(l))))
+	assert.ok(after.insts[f.me].dmg >= hp)
+})

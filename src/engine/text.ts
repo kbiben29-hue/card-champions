@@ -103,7 +103,15 @@ export type Step =
 	/** Get Over Here!: the minion just hit engages you */
 	| { k: 'engageThat' }
 	/** Dust: this attack also hits every other minion */
-	| { k: 'sweep' }
+	| { k: 'sweep'; engaged?: true }
+	/** this attack also hits a second enemy you choose */
+	| { k: 'twin' }
+	/** exhaust any number of ready allies with the trait, then share your hero's and their ATK among enemies */
+	| { k: 'rally'; trait: string }
+	| { k: 'rallyHit' }
+	| { k: 'ifEngaged'; steps: Step[] }
+	/** that minion cannot activate (until `unhold`) */
+	| { k: 'hold'; off?: true }
 	/** Firepower: once for each card exhausted as the cost */
 	| { k: 'perPaid'; steps: Step[] }
 	| { k: 'deckUntil'; what: string; then?: 'hand' | 'play' }
@@ -2043,7 +2051,7 @@ export interface Moment {
 	lethal?: true
 	/** CardMoments: which card ("aerial event", "minion"), this card itself, any but this one, the card it is attached to… */
 	what?: string
-	self?: true
+	/** not a minion already kept from activating */ unheld?: true; self?: true
 	other?: true
 	host?: Noun
 	label?: string
@@ -2629,6 +2637,7 @@ function cardMoment(c: CardData, ab: Ability, t0: string): Moment | null {
 	if (/^after you resolve an "interrupt" or "response" ability on an event$/.test(t)) return { on: 'played', what: 'event', label: 'react', ...you }
 	// engaging
 	if ((m = t.match(/^(?:after|when) (.+?) engages (you|your hero|a player)$/))) return mine(m[1]) ? { on: 'engages', self: true } : kind('engages', m[1], m[2] === 'a player' ? {} : you)
+	if (t === 'when a minion would engage a player') return { on: 'engages', what: 'minion', unheld: true }
 	if (/^(?:after|when) you engage a minion$/.test(t)) return { on: 'engages', what: 'minion', ...you }
 	// encounter cards being revealed
 	if (ab.window !== 'treachery' || !player) {
@@ -2932,6 +2941,12 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			.replace(/Defeat a non-\[*Elite\]* minion with an upgrade attached\. Ignore any [^.]*When Defeated[^.]*abilities on that minion\./, () => `${D({ k: 'defeat', who: 'minion', upgraded: true })}.`)
 			.replace(/Deal 2 damage among enemies in play \(3 damage instead if your identity has the \[*Martial Artist\]* trait\)\./, () => `${D({ k: 'split', of: 'dmg', n: 2, more: ['martial artist', 3] })}.`)
 			.replace(/Deal 2 damage to an enemy\. If that enemy is defeated, deal 2 damage to a second enemy\. If that enemy is defeated, deal 3 damage to a third enemy\./, () => `${D({ k: 'chain', ns: [2, 2, 3] })}.`)
+			// aggression T-Z
+			.replace(/resolve this attack against each minion engaged with that player \(in the order of your choice\)\./, () => `${D({ k: 'sweep', engaged: true })}.`)
+			.replace(/give him a tough status card if you are engaged with a minion\./, () => `${D({ k: 'ifEngaged', steps: [{ k: 'status', s: 'tough', who: 'thisCard' }] })}.`)
+			.replace(/Exhaust your hero and any number of \[*X-MEN\]* allies → deal X damage among enemies in play, where X is the total ATK of the characters you exhausted this way\./, () => `Exhaust your hero → ${D({ k: 'rally', trait: 'x-men' })}. ${D({ k: 'rallyHit' })}.`)
+			.replace(/that minion cannot activate until the end of the phase\./, () => `${D({ k: 'hold' })}. ${D({ k: 'later', when: 'phase', steps: [{ k: 'hold', off: true }] })}.`)
+			.replace(/choose 2 enemies instead of 1 and resolve this attack against each of them\./, () => `${D({ k: 'twin' })}.`)
 			// aggression I-P
 			.replace(/For each point of excess damage dealt by this attack, remove 1 threat from the main scheme\./, () => `${D({ k: 'spill', steps: [{ k: 'thwart', n: 0, from: 'main' }] })}.`)
 			.replace(/Search the top 4 cards of your deck \(top 7 cards instead if you are in alter-ego form\) for an \[*attack\]* event and add that card to your hand\./i, () => `${D({ k: 'search', what: 'attack event', zone: 'deck', top: 4, alterTop: 7, then: 'hand' })}.`)

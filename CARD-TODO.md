@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**94 of 209 jobs done. 2808 of 4188 cards (67%) need nothing more.**
+**95 of 209 jobs done. 2813 of 4188 cards (67%) need nothing more.**
 
 For Claude, each time:
 
@@ -118,7 +118,7 @@ Most famous first. Each one covers the hero, their cards, obligation and nemesis
 - [x] **H-spiderham** ~~Spider-Ham (Peter Porker)~~
 - [x] **H-spdr** ~~SP//dr Suit (Peni Parker)~~
 
-## 3. Aspect and basic cards (4/26)
+## 3. Aspect and basic cards (5/26)
 
 The cards any hero can put in a deck.
 
@@ -126,7 +126,7 @@ The cards any hero can put in a deck.
 - [x] **A-aggression-d-h** ~~Aggression D-H~~
 - [x] **A-aggression-i-p** ~~Aggression I-P~~
 - [x] **A-aggression-q-s** ~~Aggression Q-S~~
-- [ ] **A-aggression-t-z** Aggression T-Z · 6
+- [x] **A-aggression-t-z** ~~Aggression T-Z~~
 - [ ] **A-justice-a-c** Justice A-C · 9
 - [ ] **A-justice-d-h** Justice D-H · 18
 - [ ] **A-justice-i-p** Justice I-P · 11

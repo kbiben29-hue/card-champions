@@ -2028,6 +2028,7 @@ function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
 	}
 	if (j.step === 0) {
 		if (j.auto) j.mode = pl.form === 'hero' ? 'attack' : 'scheme'
+		if (e.held) return true
 		if (stopped(g, 'activate', j.enemy, "can't activate") || (j.mode === 'attack' && stopped(g, 'attack', j.enemy, "can't attack"))) return true
 		if (j.mode === 'attack' && e.stun) {
 			e.stun--
@@ -3111,6 +3112,7 @@ function cardFits(g: Game, x: Inst, m: Moment, ev: Ev, h: number): boolean {
 	const own = h >= 0 ? h : x.owner
 	if (m.who === 'you' && own >= 0 && own !== ev.player) return false
 	if (m.self && ev.card !== x.uid) return false
+	if (m.unheld && g.insts[ev.card!]?.held) return false
 	if (m.other && ev.card === x.uid) return false
 	if (m.what && !isWhat(g, (m.on === 'spent' ? ev.paidFor : ev.card) ?? -1, m.what)) return false
 	if (m.about && !nounFits(g, x, m.about, ev.card)) return false
@@ -3463,7 +3465,17 @@ function stepPower(g: Game, j: PowerJob): boolean {
 			log(g, `${who} attacks ${nameOf(g, t)} for ${n}.`, p)
 			hitFoe(g, j, t, n, j.ctx)
 			if (!j.targets.includes(t)) j.targets.push(t)
-			if (j.sweep) for (const m of minions(g, j.area)) if (m.uid !== t && !j.targets.includes(m.uid)) hitFoe(g, j, m.uid, n, j.ctx)
+			const whose = j.sweep === 'engaged' ? g.insts[t]?.ctrl : undefined
+			if (j.sweep) for (const m of minions(g, j.area)) if (m.uid !== t && !j.targets.includes(m.uid) && (whose === undefined || m.ctrl === whose)) {
+				hitFoe(g, j, m.uid, n, j.ctx)
+				if (j.sweep === 'engaged') j.targets.push(m.uid)
+			}
+			const two = j.also === undefined ? undefined : g.insts[j.also]
+			if (two && IN_PLAY.includes(two.zone) && !j.targets.includes(two.uid)) {
+				log(g, `${who} also attacks ${nameOf(g, two.uid)} for ${n}.`, p)
+				hitFoe(g, j, two.uid, n, j.ctx)
+				j.targets.push(two.uid)
+			}
 		} else {
 			if (kw(g, t, 'assault')) j.assault = true
 			const n = Math.max(0, stat(g, j.uid, j.assault ? 'atk' : 'thw') + j.plus)
@@ -5929,7 +5941,49 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 		}
 		case 'sweep': {
 			const pj = powerJob(g)
-			if (pj) pj.sweep = true
+			if (pj) pj.sweep = s.engaged ? 'engaged' : true
+			return next()
+		}
+		case 'twin': {
+			const pj = powerJob(g)
+			if (!pj) return next()
+			const opts = targetsFor(g, 'enemy', ctx, true).filter((u) => u !== pj.pick)
+			if (j.pick === undefined && opts.length > 1) {
+				ask(g, { who: p, kind: 'target', options: opts, why: 'pick', text: `${srcName}: choose a second enemy to attack.`, card: src })
+				return false
+			}
+			pj.also = j.pick ?? opts[0]
+			j.pick = undefined
+			return next()
+		}
+		case 'rally': {
+			ctx.picks ??= []
+			if (j.pick !== undefined && j.pick >= 0) {
+				I(g, j.pick).ex = true
+				ctx.picks.push(j.pick)
+				log(g, `${srcName}: ${nameOf(g, j.pick)} is exhausted.`, p)
+			}
+			j.pick = undefined
+			const ready = allies(g, p).filter((a) => !a.ex && hasAny(g, a.uid, [s.trait])).map((a) => a.uid)
+			if (!ready.length) return next()
+			ask(g, { who: p, kind: 'target', options: ready, skip: true, why: 'pick', text: `${srcName}: choose allies to exhaust, one by one. Skip when done.`, card: src })
+			return false
+		}
+		case 'rallyHit': {
+			const n = [g.players[p].ident, ...(ctx.picks ?? [])].reduce((a, u) => a + Math.max(0, stat(g, u, 'atk')), 0)
+			ctx.picks = []
+			j.steps = [...j.steps.slice(0, j.i), { k: 'split', of: 'dmg', n }, ...j.steps.slice(j.i + 1)]
+			return false
+		}
+		case 'ifEngaged': {
+			j.i++
+			if (engaged(g, p).length) pushSteps(g, s.steps, ctx)
+			return false
+		}
+		case 'hold': {
+			const x = ctx.that === undefined ? undefined : g.insts[ctx.that]
+			if (x) x.held = s.off ? undefined : true
+			if (x && !s.off) log(g, `${srcName}: ${nameOf(g, x.uid)} can't activate until the end of the phase.`, p)
 			return next()
 		}
 		case 'perPaid':
