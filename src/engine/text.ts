@@ -577,6 +577,8 @@ export interface Ability {
 	label?: string
 	/** card: once for each card you pay for */
 	limit?: 'round' | 'phase' | 'card'
+	/** "limit twice per round": uses the limit allows (none: once) */
+	times?: number
 	/** "limit once per round for each aspect" */
 	perAspect?: true
 	/** "Magnetic Pull" in "<i>Magnetic Pull</i> — <b>Action</b>: …" */
@@ -3321,9 +3323,10 @@ export function parse(c: CardData, alterName?: string): Parsed {
 			if (/^forced action$/i.test(label)) ab.must = true
 			if (/^first player /i.test(label)) ab.first = true
 			if (when) ab.when = when
-			const lim = body.match(/\(limit once per (round|phase|card)(?: per player)?\.?\)/i) ?? body.match(/(?<=^|\. )limit once per (round|phase)\.(?=\s|$)/i)
+			const lim = body.match(/\(limit (once|twice) per (round|phase|card)(?: per player)?\.?\)/i) ?? body.match(/(?<=^|\. )limit (once|twice) per (round|phase)\.(?=\s|$)/i)
 			if (lim) {
-				ab.limit = lim[1].toLowerCase() as 'round'
+				ab.limit = lim[2].toLowerCase() as 'round'
+				if (lim[1].toLowerCase() === 'twice') ab.times = 2
 				body = body.replace(lim[0], '').trim().replace(/\.\s*\.$/, '.')
 			}
 			body = body.replace(/\(max \d+ per [^)]*\)/i, '').trim()

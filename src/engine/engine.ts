@@ -3690,7 +3690,7 @@ function usedUp(g: Game, uid: number, k: number, ab: Ability) {
 	if (ab.when && !holds(g, uid, ab)) return true
 	if (!ab.limit && !ab.cost.some((c) => c.k === 'exhaust')) return false
 	if (ab.cost.some((c) => c.k === 'exhaust' && !c.hero) && i.ex) return true
-	return !!ab.limit && !!i.used?.includes(limKey(k, ab))
+	return !!ab.limit && (i.used?.filter((n) => n === limKey(k, ab)).length ?? 0) >= (ab.times ?? 1)
 }
 function markUsed(g: Game, uid: number, k: number, ab: Ability) {
 	const i = I(g, uid)

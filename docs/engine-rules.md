@@ -32,3 +32,4 @@ Moved from CLAUDE.md.
   before tough (needs `ctx.how`: attack / cons; once per attack), `ignores(g, uid, 'guard'|'patrol'|'cri'|'retaliate', basic)`. `turnSides()` (start of `checkState()`) keeps `Inst.as` (ally ↔ minion while Beguiled / Mind Control
   is on it; no triggers needed when it leaves) and `Inst.blank`. So never use `card(x.code)` / `parse(card(x.code))` for a card in play: use `face(x)` / `C()` and `textOf(x)` / `P()`. `attachAlly` = "Attach to the ally with the highest cost".
   Restricted (2 cards) and player side schemes (1, or 2 with 3–4 players) are limits now: `tooRestricted()` / `tooManySchemes()` reuse the `allyLimit` prompt with `options`.
+- "Limit twice per round/phase": `Ability.times`; `usedUp()` counts that key in `Inst.used`.

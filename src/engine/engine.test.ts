@@ -7118,3 +7118,22 @@ test('Starting cards begin in the opening hand; Nerve Strike offers stun or conf
 	assert.ok(hand.some((u) => g.insts[u].code === '61034'))
 	assert.equal(parse(card('63019')).abilities.at(-1)!.steps.at(-1)!.k, 'choose')
 })
+
+test('"Limit twice per round": Shang-Chi spends two ring counters, then waits for the next round', () => {
+	const f = fight()
+	const foe = put(f.g, '01101', 'engaged')
+	const u = put(f.g, '63015', 'play')
+	f.g.insts[u].ctr = 10
+	const once = (g: Game) => {
+		let x = useIt(g, u)
+		while (x.queue.length && x.queue[0].kind === 'target') x = apply(x, { t: 'answer', player: 0, value: foe })
+		return x
+	}
+	const two = once(once(f.g))
+	assert.equal(two.insts[u].ctr, 8)
+	assert.equal(two.insts[foe].dmg, 2)
+	assert.throws(() => useIt(two, u))
+	// the last counter does not make him leave play
+	f.g.insts[u].ctr = 1
+	assert.equal(once(f.g).insts[u].zone, 'play')
+})
