@@ -26,12 +26,11 @@ export const CHAPTERS: Chapter[] = [
 	{
 		key: 'first-turn',
 		title: 'Your first turn',
-		about: 'The villain, his plan, you and your cards.',
+		about: 'Suit up, kick Rhino, stop his plan, end your turn.',
 		face: '01001a',
 		seed: 20261230,
 		setup: firstTurnSetup,
 		steps: FIRST_TURN,
-		unfinished: true,
 	},
 ]
 

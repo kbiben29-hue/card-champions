@@ -62,7 +62,8 @@ Moved from CLAUDE.md.
   it is now), `stepBefore()` (the Back button), the saved place (`champions.lesson.place`, by step key: never rename a key, never use `over`), and
   finished chapters (`champions.chapters`; not for a chapter marked `unfinished`).
 - `src/ui/lesson.ts`: `LessonStep` and chapter 1. A step has `next` (an explanation) or `done` (waits for the player). `back` returns to an earlier step
-  after Undo: every step that needs something done first has one. `stackHand()` / `onTop()` stack the decks.
+  after Undo: every step that needs something done first has one. `stackHand()` / `onTop()` stack the decks;
+  `firstTurnSetup()` also puts 1 threat on the main scheme, so there is something to thwart. The action buttons have `data-act` (flip, attack, thwart, recover, ability) to point at.
 - `src/ui/spotlight.tsx`: `Lesson` rings the target and puts the caption beside it; the main button is first, on the left. Touches go through the dimmed part.
   A new window must be added to the `body:has(…) .lesson` rule in `styles.css`, so the caption makes way for it.
 - In `Board.tsx`: during a lesson one-time tips stay quiet, the intro splash comes first, and an open question waits while a `next` step explains something.

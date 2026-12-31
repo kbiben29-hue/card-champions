@@ -996,7 +996,7 @@ export function Board({
 				{myTurn && !aim && !ending && (
 					<span className="acts">
 						{idAct.map((a, k) => (
-							<button key={k} className={`act act-${k}`} disabled={!!a.why} title={a.why ? `${a.label} — ${a.why}` : a.label} onClick={() => startAim(a.intent)}>
+							<button key={k} className={`act act-${k}`} data-act={a.intent.t === 'basic' ? a.intent.power : a.intent.t} disabled={!!a.why} title={a.why ? `${a.label} — ${a.why}` : a.label} onClick={() => startAim(a.intent)}>
 								{a.intent.t === 'ability' ? `${a.label.split(':')[0]} ability` : a.intent.t === 'flip' && a.intent.to ? <span className="form-card"><CardImg code={a.intent.to} /></span> : a.label}
 							</button>
 						))}
