@@ -1904,6 +1904,11 @@ export function effect(text: string, names: string[], villainNames: string[] = [
 				continue
 			}
 		}
+		// "Give Rhino a tough status card. If Rhino already has a tough status card, …": looked at before it is given
+		if (st?.length === 1 && st[0].k === 'ifStatus' && prev?.k === 'status' && prev.s === st[0].s && prev.who === st[0].who && /^if .+? already has /i.test(p)) {
+			out.splice(out.length - 1, 0, st[0])
+			continue
+		}
 		if (st && st.length === 1 && st[0].k === 'otherwise' && prev?.k === 'choose' && prev.options.length === 2 && prev.options[1].label === 'No' && !prev.options[1].steps.length) {
 			prev.options[1] = { label: 'No', steps: st[0].steps }
 			continue

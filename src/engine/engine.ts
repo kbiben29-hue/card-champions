@@ -1999,6 +1999,12 @@ function stepVillainPhase(g: Game, j: Extract<Job, { k: 'villainPhase' }>): bool
 	return true
 }
 
+/** "Rhino attacks you. … that character is stunned" / "That attack gains overkill": it says so after the attack, but it is part of it. Takes those steps along. */
+function trailingGains(j: { steps: Step[]; i: number }): string[] {
+	const gains: string[] = []
+	for (let s = j.steps[j.i]; s?.k === 'attackGains'; s = j.steps[++j.i]) gains.push(s.kw)
+	return gains
+}
 function activation(g: Game, area: number, enemy: number, target: number, mode: 'attack' | 'scheme'): Extract<Job, { k: 'activate' }> {
 	return { k: 'activate', area, enemy, target, mode, step: 0, boosts: [], extra: 0, gains: [], prevent: null }
 }
@@ -4857,6 +4863,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			if (s.minions) for (const m of engaged(g, p)) jobs.push(activation(g, area, m.uid, p, mode))
 			if (s.also) for (const u of named(g, area, s.also)) if (I(g, u).zone === 'engaged') jobs.push(activation(g, area, u, p, mode))
 			j.i++
+			const gains = trailingGains(j)
+			for (const jb of jobs) if (jb.k === 'activate') jb.gains.push(...gains)
 			for (const jb of jobs.reverse()) g.jobs.push(jb)
 			return false
 		}
@@ -6699,7 +6707,8 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			const t = s.hero && g.players[p].form !== 'hero' ? [] : (fixedTargets(g, s.who, ctx) ?? [])
 			j.i++
 			if (!s.scheme) ctx.did = false // "if no attack was made this way"
-			for (const u of t) if (g.insts[u]?.zone === 'engaged' || g.insts[u]?.zone === 'villain') g.jobs.push({ ...activation(g, area, u, p, s.scheme ? 'scheme' : 'attack'), by: src, ...(s.plus ? { plus: s.plus } : {}), ...(s.mute ? { mute: true as const } : {}) })
+			const gains = trailingGains(j)
+			for (const u of t) if (g.insts[u]?.zone === 'engaged' || g.insts[u]?.zone === 'villain') g.jobs.push({ ...activation(g, area, u, p, s.scheme ? 'scheme' : 'attack'), gains: [...gains], by: src, ...(s.plus ? { plus: s.plus } : {}), ...(s.mute ? { mute: true as const } : {}) })
 			return false
 		}
 		case 'cheapNext': {

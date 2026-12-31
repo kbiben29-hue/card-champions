@@ -8,6 +8,7 @@ import { ALLIES, ALLIES_HAND } from './allies'
 import { CARD_KINDS, KINDS_HAND } from './cardKinds'
 import { CHANGE_FORM, HAND } from './changeForm'
 import { FIRST_HAND, FIRST_TURN, type LessonStep } from './lesson'
+import { STATUSES, STATUS_HAND } from './statuses'
 import { VILLAIN_TURN } from './villainTurn'
 
 const UI = { aiming: false, ending: false }
@@ -565,4 +566,90 @@ test('chapter 5: undo goes back, wandering off goes on', () => {
 	const home = apply(start, { t: 'flip', player: 0 })
 	assert.equal(step(home, 'jessica'), 'jessica')
 	assert.equal(step(go(home, 'end'), 'jessica'), 'recap')
+})
+
+// ------------------------------------------------------------------ chapter 6: stunned, confused, tough
+
+const TURN6: Record<string, (g: Game) => Intent> = {
+	shake: (g) => ({ t: 'basic', player: 0, power: 'attack', target: g.areas[0].villain }),
+	agent: playIt('01083'),
+	pop: send('01083', 'attack'),
+	kick: playIt('01005'),
+	end: () => ({ t: 'endTurn', player: 0, discard: [] }),
+	clear: (g) => ({ t: 'basic', player: 0, power: 'thwart', target: g.areas[0].main }),
+	partner: send('01083', 'thwart'),
+}
+
+test('chapter 6: every step comes and is true', () => {
+	const { shown } = follow(
+		(key, g) => {
+			const p = g.players[0]
+			const id = g.insts[p.ident]
+			const v = g.insts[g.areas[0].villain]
+			const thr = g.insts[g.areas[0].main].thr
+			const body = bodyOf(STATUSES, key, g)
+			if (key === 'story') {
+				assert.deepEqual([g.round, g.phase, p.form, id.ex, id.dmg, v.dmg, thr], [3, 'player', 'hero', false, 4, 0, 2])
+				assert.deepEqual([id.stun, id.conf, id.tough, v.stun, v.conf, v.tough], [1, 0, 0, 0, 0, 1])
+				assert.deepEqual(p.hand.map((u) => g.insts[u].code), STATUS_HAND)
+				assert.ok(!g.queue.length)
+			}
+			if (key === 'stunned') {
+				const kick = apply(g, playIt('01005')(g)) // an attack card is lost to the stun too
+				assert.deepEqual([kick.insts[p.ident].stun, kick.insts[v.uid].tough, kick.insts[v.uid].dmg], [0, 1, 0])
+				assert.equal(apply(g, TURN6.clear(g)).insts[g.areas[0].main].thr, 1) // and he can still thwart
+			}
+			if (key === 'tough') {
+				assert.deepEqual([id.stun, id.ex, v.tough, v.dmg], [0, true, 1, 0])
+				const kick = apply(g, playIt('01005')(g))
+				assert.deepEqual([kick.insts[v.uid].tough, kick.insts[v.uid].dmg], [0, 0])
+			}
+			if (key === 'agent') assert.match(body, /costs 3\. Paying now: Energy and Spider-Tracer\./)
+			if (key === 'pop') assert.deepEqual([v.stun, v.tough], [1, 1])
+			if (key === 'kick') {
+				assert.deepEqual([v.tough, v.dmg], [0, 0])
+				assert.equal(payFor(g, 0, inHand(g, '01005'))!.length, p.hand.length - 1)
+			}
+			if (key === 'end') assert.match(body, /has 6 hit points left\. And he is still stunned/)
+			if (key === 'missed') assert.deepEqual([g.round, v.stun, id.dmg], [4, 0, 4])
+			if (key === 'confused') {
+				assert.deepEqual([id.conf, id.ex, g.insts[g.areas[0].encDiscard.at(-1)!].code], [1, false, '01112'])
+				assert.equal(apply(g, TURN6.shake(g)).insts[v.uid].dmg, 10)
+			}
+			if (key === 'partner') assert.deepEqual([id.conf, thr], [0, 3])
+			if (key === 'you') assert.equal(thr, 2)
+		},
+		CHAPTERS[5],
+		TURN6,
+	)
+	assert.deepEqual(shown, STATUSES.map((s) => s.key).filter((k) => k !== 'charge'))
+})
+
+test('chapter 6: undo goes back, wandering off goes on', () => {
+	const step = (g: Game, from: string) => STATUSES[lessonAt(STATUSES, g, STATUSES.findIndex((s) => s.key === from), UI)].key
+	const go = (g: Game, ...keys: string[]) => keys.reduce((x, k) => apply(x, TURN6[k](x)), g)
+	const start = practiceGame(CHAPTERS[5])
+	let g = start
+	for (const key of Object.keys(TURN6)) {
+		for (const s of STATUSES.slice(STATUSES.findIndex((s) => s.key === key) + 1)) assert.equal(step(g, s.key), key, `${key} undone, from ${s.key}`)
+		g = go(g, key)
+	}
+	assert.equal(step(g, 'partner'), 'you')
+	// the kick wasted on the stun, or on tough
+	assert.equal(step(go(start, 'kick'), 'stunned'), 'tough')
+	assert.equal(step(go(start, 'shake', 'kick'), 'tough'), 'end') // no cards left to pay for Mockingbird
+	// thwarting while stunned: the kick is not worth it
+	assert.equal(step(go(start, 'clear', 'agent', 'pop'), 'pop'), 'end')
+	// ending at once: Rhino attacks, and you are confused all the same
+	const early = go(start, 'end')
+	assert.equal(step(early, 'shake'), 'charge')
+	const hit = apply(early, answer(null))
+	assert.ok(hit.insts[hit.players[0].ident].dmg < 10 && hit.phase === 'player')
+	assert.equal(step(hit, 'charge'), 'confused')
+	assert.equal(step(go(hit, 'clear'), 'clear'), 'you')
+	assert.equal(step(apply(early, answer(early.players[0].ident)), 'charge'), 'you')
+	// going home
+	const home = apply(start, { t: 'flip', player: 0 })
+	assert.equal(step(home, 'stunned'), 'tough')
+	assert.equal(step(go(home, 'agent', 'pop', 'end'), 'end'), 'missed')
 })

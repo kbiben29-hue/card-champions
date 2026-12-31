@@ -7,6 +7,7 @@ import { ALLIES, alliesSetup } from './allies'
 import { CARD_KINDS, cardKindsSetup } from './cardKinds'
 import { CHANGE_FORM, changeFormSetup } from './changeForm'
 import { FIRST_TURN, firstTurnSetup, type LessonStep, type LessonUI } from './lesson'
+import { STATUSES, statusesSetup } from './statuses'
 import { VILLAIN_TURN, villainTurnSetup } from './villainTurn'
 
 export interface Chapter {
@@ -71,6 +72,15 @@ export const CHAPTERS: Chapter[] = [
 		seed: 20270103,
 		setup: alliesSetup,
 		steps: ALLIES,
+	},
+	{
+		key: 'statuses',
+		title: 'Stunned, confused, tough',
+		about: 'What each one stops, and how to shake it off cheaply.',
+		face: '01083',
+		seed: 20270104,
+		setup: statusesSetup,
+		steps: STATUSES,
 	},
 ]
 

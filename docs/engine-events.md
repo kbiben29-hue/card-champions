@@ -36,3 +36,4 @@ Moved from CLAUDE.md.
   `Ctx` of damage() / removeThreat() ("attack", "thwart", "cons"equential). `Noun` describes "you", "an ally you control",
   "attached minion"…. Villains whose "would be defeated" needs scenario rules that don't exist yet are in `LATER` (text.ts). Ends of turns are a
   `turnEnd` job. "+N DEF for that attack" is undone after the attack; `noDamage` steps wait for its result.
+- `trailingGains()`: "X attacks you. … that character is stunned / that attack gains overkill": `attackGains` steps right after `enemyAttacks` / `activate` go with that attack. "Give X a tough status card. If X already has one, …" is parsed with the check first.

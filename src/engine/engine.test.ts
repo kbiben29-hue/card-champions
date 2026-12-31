@@ -7405,3 +7405,25 @@ test('Four Horsemen: all four in a row, the active counter passes, and all four 
 	g = apply(g, autoIntent(g)!)
 	assert.equal(g.areas[0].result, 'win')
 })
+
+test("Rhino: I'm Tough only surges when he already was, Stampede stuns whoever it hurts; Total Annihilation's overkill counts", () => {
+	const { g, me, v } = fight()
+	g.insts[v].tough = 0
+	stack(g, ['01086', '01104'])
+	const surged = (a: Game, from: Game) => a.log.slice(from.log.length).some((l) => /^Surge/.test(l.t))
+	const once = settle(revealCard(g, encCard(g, '01105')))
+	assert.deepEqual([once.insts[v].tough, surged(once, g)], [1, false])
+	const again = settle(revealCard(once, encCard(once, '01105')))
+	assert.deepEqual([again.insts[v].tough, surged(again, once)], [1, true])
+	const run = (x: Game) => settle(revealCard(x, encCard(x, '01106')))
+	assert.equal(run(g).insts[me].stun, 1)
+	g.insts[me].tough = 1
+	const safe = run(g)
+	assert.deepEqual([safe.insts[me].stun, safe.insts[me].tough], [0, 0]) // no damage, no stun
+	for (const c of ['24054', '21120']) {
+		const steps = parse(card(c)).abilities.find((a) => a.steps.some((s) => s.k === 'activate' && s.mode === 'attack'))!.steps
+		const a = resolveSteps(g, steps, { area: 0, player: 0, src: v })
+		const job = a.jobs.find((j) => j.k === 'activate')
+		assert.ok(job?.k === 'activate' && job.gains.includes('overkill'), c)
+	}
+})
