@@ -71,13 +71,13 @@ export function firstTurnSetup(g: Game): Game {
 }
 
 /** This card in hand. */
-const held = (g: Game, code: string) => g.players[0].hand.find((u) => g.insts[u].code === code)
-const inHand = (g: Game, code: string) => {
+export const held = (g: Game, code: string) => g.players[0].hand.find((u) => g.insts[u].code === code)
+export const inHand = (g: Game, code: string) => {
 	const u = held(g, code)
 	return u === undefined ? null : `.handbar .hand [data-uid="${u}"]`
 }
-const me = (g: Game) => g.insts[g.players[0].ident]
-const rhino = (g: Game) => g.insts[g.areas[0].villain]
+export const me = (g: Game) => g.insts[g.players[0].ident]
+export const rhino = (g: Game) => g.insts[g.areas[0].villain]
 /** Still in the turn this chapter is about. */
 const firstTurn = (g: Game) => g.phase === 'player' && g.round === 1
 /** Undone back to before the first turn. */
@@ -221,7 +221,7 @@ export const FIRST_TURN: LessonStep[] = [
 	{
 		key: 'drawn',
 		title: 'Your first turn is done!',
-		body: (g) => `You drew back up to ${handSize(g, 0)} cards and Spider-Man is ready again.${g.players[0].hand.length > handSize(g, 0) ? ' Rhino is already charging, and Spider-Sense drew you one card more!' : ''} Now it’s the villain’s turn. Keep playing to see what he does.`,
+		body: (g) => `You drew back up to ${handSize(g, 0)} cards and Spider-Man is ready again.${g.players[0].hand.length > handSize(g, 0) ? ' Rhino is already charging, and Spider-Sense drew you one card more!' : ''} Now it’s the villain’s turn, and that is the next chapter.`,
 		target: () => '.handbar .hand',
 		back: (g) => toFlip(g) ?? (firstTurn(g) ? 'end' : null),
 		next: true,

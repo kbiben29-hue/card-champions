@@ -587,7 +587,7 @@ export function Board({
 					{inZone(g, area, 'env').map((x) => tile(x, { size: 's' }))}
 					<div className="piles">
 						{encPile('Deck')}
-						<Pile label="Discard" n={ar.encDiscard.length} code={encTop !== undefined ? g.insts[encTop]?.code : undefined} onTap={look('encDiscard')} />
+						<Pile name="encDiscard" label="Discard" n={ar.encDiscard.length} code={encTop !== undefined ? g.insts[encTop]?.code : undefined} onTap={look('encDiscard')} />
 					</div>
 				</div>
 			</section>
@@ -898,7 +898,7 @@ export function Board({
 			</section>
 			<section className="piles-row">
 				{encPile('Encounter')}
-				<Pile label="Discard" n={ar.encDiscard.length} code={encTop !== undefined ? g.insts[encTop]?.code : undefined} onTap={look('encDiscard')} />
+				<Pile name="encDiscard" label="Discard" n={ar.encDiscard.length} code={encTop !== undefined ? g.insts[encTop]?.code : undefined} onTap={look('encDiscard')} />
 			</section>
 			<section className="along">
 				<span className="zone-label">Engaged with {formCard(g, me).n}</span>
@@ -1156,9 +1156,9 @@ function Tile({ g, x, size, glow, selected, marked, label, ...rest }: { g: Game;
 	)
 }
 
-function Pile({ label, n, back, code, mine, onTap }: { label: string; n: number; back?: boolean; code?: string; mine?: boolean; onTap?: () => void }) {
+function Pile({ name, label, n, back, code, mine, onTap }: { /** for the lesson to point at */ name?: PileName; label: string; n: number; back?: boolean; code?: string; mine?: boolean; onTap?: () => void }) {
 	return (
-		<div className={`pile ${onTap ? 'tap' : ''}`} onClick={onTap} role={onTap ? 'button' : undefined}>
+		<div className={`pile ${onTap ? 'tap' : ''}`} data-pile={name} onClick={onTap} role={onTap ? 'button' : undefined}>
 			{back || !code ? <div className={`pile-back ${mine ? 'mine' : ''} ${n ? '' : 'none'}`}>{n}</div> : <CardImg code={code} />}
 			<small>
 				{label} {code ? `(${n})` : ''}

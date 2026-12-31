@@ -4,6 +4,7 @@ import { scenarioById } from '../data/data'
 import { deckCodes, preconDeck } from '../engine/decks'
 import { newGame, type Game } from '../engine/engine'
 import { FIRST_TURN, firstTurnSetup, type LessonStep, type LessonUI } from './lesson'
+import { VILLAIN_TURN, villainTurnSetup } from './villainTurn'
 
 export interface Chapter {
 	/** Saved with the practice game and the ticks: never change it. */
@@ -31,6 +32,15 @@ export const CHAPTERS: Chapter[] = [
 		seed: 20261230,
 		setup: firstTurnSetup,
 		steps: FIRST_TURN,
+	},
+	{
+		key: 'villain-turn',
+		title: 'The villain’s turn',
+		about: 'Rhino hits back: defend or take it, then dodge him as Peter.',
+		face: '01094',
+		seed: 20261231,
+		setup: villainTurnSetup,
+		steps: VILLAIN_TURN,
 	},
 ]
 
