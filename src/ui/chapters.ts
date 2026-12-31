@@ -3,6 +3,7 @@
 import { scenarioById } from '../data/data'
 import { deckCodes, preconDeck } from '../engine/decks'
 import { newGame, type Game } from '../engine/engine'
+import { CARD_KINDS, cardKindsSetup } from './cardKinds'
 import { CHANGE_FORM, changeFormSetup } from './changeForm'
 import { FIRST_TURN, firstTurnSetup, type LessonStep, type LessonUI } from './lesson'
 import { VILLAIN_TURN, villainTurnSetup } from './villainTurn'
@@ -51,6 +52,15 @@ export const CHAPTERS: Chapter[] = [
 		seed: 20270101,
 		setup: changeFormSetup,
 		steps: CHANGE_FORM,
+	},
+	{
+		key: 'card-kinds',
+		title: 'Kinds of cards',
+		about: 'Friends, gear and tricks: what each card is for, and when to use it.',
+		face: '01002',
+		seed: 20270102,
+		setup: cardKindsSetup,
+		steps: CARD_KINDS,
 	},
 ]
 

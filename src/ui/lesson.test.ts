@@ -4,6 +4,7 @@ import test from 'node:test'
 import { card, scenarioById } from '../data/data'
 import { apply, handSize, payFor, stat, threshold, type Game, type Intent } from '../engine/engine'
 import { CHAPTERS, doneFrom, lessonAt, placeFrom, placeKey, practiceGame, stepBefore } from './chapters'
+import { CARD_KINDS, KINDS_HAND } from './cardKinds'
 import { CHANGE_FORM, HAND } from './changeForm'
 import { FIRST_HAND, FIRST_TURN, type LessonStep } from './lesson'
 import { VILLAIN_TURN } from './villainTurn'
@@ -348,4 +349,114 @@ test('chapter 3: undo goes back, wandering off goes on', () => {
 	assert.equal(out.phase, 'over')
 	for (const k of ['flip', 'better', 'justice', 'both']) assert.equal(step(out, k), 'both')
 	assert.match(bodyOf(CHANGE_FORM, 'both', out), /went wrong/)
+})
+
+// ------------------------------------------------------------------ chapter 4: kinds of cards
+
+const power = (code: string) => (g: Game): Intent => ({ t: 'ability', player: 0, uid: onTable(g, code)!.uid, ab: 0 })
+const playIt = (code: string) => (g: Game): Intent => ({ t: 'play', player: 0, uid: inHand(g, code), pay: [] })
+const strike = (g: Game): Intent => ({ t: 'basic', player: 0, power: 'attack', target: g.areas[0].villain })
+const TURN4: Record<string, (g: Game) => Intent> = {
+	ally: playIt('01002'),
+	support: playIt('01064'),
+	action: power('01064'),
+	upgrade: playIt('01008'),
+	hit: strike,
+	web: power('01008'),
+	tenacity: power('01093'),
+	again: strike,
+	end: () => ({ t: 'endTurn', player: 0, discard: [] }),
+	take: () => answer(null),
+	backflip: () => answer(0),
+}
+
+test('chapter 4: every step comes and is true', () => {
+	const { shown } = follow(
+		(key, g) => {
+			const p = g.players[0]
+			const id = g.insts[p.ident]
+			const v = g.insts[g.areas[0].villain]
+			const thr = g.insts[g.areas[0].main].thr
+			const body = bodyOf(CARD_KINDS, key, g)
+			if (key === 'story') {
+				assert.deepEqual([g.round, g.phase, p.form, id.ex, thr, v.dmg], [2, 'player', 'hero', false, 1, 0])
+				assert.deepEqual(p.hand.map((u) => g.insts[u].code), KINDS_HAND)
+				assert.ok(onTable(g, '01093') && !g.queue.length)
+				const kinds = new Set([...p.hand, ...p.deck].map((u) => card(g.insts[u].code).t))
+				assert.deepEqual([...kinds].sort(), ['ally', 'event', 'resource', 'support', 'upgrade'])
+			}
+			if (key === 'resource') {
+				assert.equal(card('01088').res, 'ee')
+				assert.throws(() => apply(g, playIt('01088')(g)))
+			}
+			if (key === 'ally') assert.match(body, /costs 2\. Paying now: Energy\./)
+			if (key === 'response') {
+				assert.match(card('01002').x!, /Forced Response.*top 2 cards/)
+				assert.ok(inHand(g, '01089') && inHand(g, '01063') === undefined)
+			}
+			if (key === 'support') assert.match(body, /costs 2\. Paying now: Genius\./)
+			if (key === 'action') assert.equal(onTable(g, '01064')!.ctr, 3)
+			if (key === 'upgrade') {
+				assert.deepEqual([thr, onTable(g, '01064')!.ex, onTable(g, '01064')!.ctr], [0, true, 2])
+				assert.match(body, /costs 1\. Paying now: Spider-Tracer\./)
+			}
+			if (key === 'hit') assert.equal(stat(g, p.ident, 'atk'), 2)
+			if (key === 'colour') {
+				assert.ok(id.ex)
+				assert.match(card('01093').x!, /Hero Action.*\[physical\].*ready your hero/)
+				assert.throws(() => apply(g, TURN4.tenacity(g)))
+			}
+			if (key === 'tenacity') assert.equal(p.pool, 'w')
+			if (key === 'again') assert.ok(!id.ex && !onTable(g, '01093'))
+			if (key === 'end') {
+				assert.match(body, /hand is empty.*up to 5 /)
+				assert.equal(v.dmg, 4)
+			}
+			if (key === 'take') assert.match(body, /you drew Backflip/)
+			if (key === 'backflip') {
+				assert.equal(card('01003').t, 'event')
+				assert.equal(card('01003').cost, 0)
+			}
+			if (key === 'dodged') {
+				assert.equal(id.dmg, 2) // from the first round
+				assert.ok(!id.ex)
+				assert.match(body, /has 10 hit points left/)
+			}
+		},
+		CHAPTERS[3],
+		TURN4,
+	)
+	assert.deepEqual(shown, CARD_KINDS.map((s) => s.key))
+})
+
+test('chapter 4: undo goes back, wandering off goes on', () => {
+	const step = (g: Game, from: string) => CARD_KINDS[lessonAt(CARD_KINDS, g, CARD_KINDS.findIndex((s) => s.key === from), UI)].key
+	const go = (g: Game, ...keys: string[]) => keys.reduce((x, k) => apply(x, TURN4[k](x)), g)
+	const start = practiceGame(CHAPTERS[3])
+	// undo, from the step after the move
+	const order = Object.keys(TURN4)
+	let g = start
+	for (const [k, key] of order.entries()) {
+		const later = CARD_KINDS.slice(CARD_KINDS.findIndex((s) => s.key === key) + 1)
+		for (const s of later) assert.equal(step(g, s.key), key, `${key} undone, from ${s.key}`)
+		g = go(g, key)
+		if (k === order.length - 1) assert.equal(step(g, 'backflip'), 'dodged')
+	}
+	// another order: Web-Shooter first takes Energy, so not everything can be paid for
+	const web = go(start, 'upgrade', 'ally')
+	assert.equal(step(web, 'ally'), 'response')
+	assert.ok(['action', 'hit'].includes(step(web, 'support')))
+	// attacking first, going home, ending at once
+	assert.equal(step(go(start, 'hit'), 'story'), 'story')
+	assert.equal(step(go(start, 'hit', 'ally', 'support', 'action', 'upgrade'), 'hit'), 'colour')
+	const home = apply(go(start, 'ally', 'support', 'action', 'upgrade'), { t: 'flip', player: 0 })
+	for (const k of ['hit', 'web', 'again']) assert.equal(step(home, k), 'end')
+	assert.equal(step(go(home, 'end'), 'end'), 'recap')
+	const early = go(start, 'end')
+	assert.equal(step(early, 'ally'), 'take')
+	// defending, or not using Backflip
+	const full = go(start, 'ally', 'support', 'action', 'upgrade', 'hit', 'web', 'tenacity', 'again', 'end')
+	const blocked = apply(full, answer(full.players[0].ident))
+	assert.equal(step(blocked, 'take'), 'backflip')
+	assert.equal(step(apply(blocked, answer(null)), 'backflip'), 'recap')
 })

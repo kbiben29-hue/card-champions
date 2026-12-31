@@ -6102,3 +6102,30 @@ body:has(.ask-back) .lesson {
 .screen.home {
 	justify-content: safe center;
 }
+
+/* sideways phones: every answer to a prompt fits above the hand, without scrolling */
+@media (max-height: 500px) {
+	.tabletop .trays {
+		max-height: calc(100dvh - var(--cw) * 1.6 - 70px - 46px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+	}
+	.tabletop .tray.prompt {
+		padding: 0.45rem 0.8rem;
+	}
+	.tabletop .tray.k-defend .opts {
+		gap: 6px 10px;
+	}
+	.tabletop .tray.k-defend .opts button {
+		padding: 0.5em 1.2em;
+		min-height: 44px;
+		font-size: 0.85rem;
+	}
+}
+@media (max-height: 500px) and (min-width: 900px) {
+	.tabletop .trays {
+		width: 500px;
+	}
+	.tabletop .tray.k-defend .opts button {
+		font-size: 0.95rem;
+		padding: 0.55em 1.6em;
+	}
+}
