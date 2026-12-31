@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { card, scenarioById } from '../data/data'
-import { allyLimit, apply, handSize, payFor, stat, threshold, type Game, type Intent } from '../engine/engine'
+import { allyLimit, apply, attackTargets, handSize, payFor, stat, threshold, thwartTargets, type Game, type Intent } from '../engine/engine'
 import { CHAPTERS, doneFrom, lessonAt, placeFrom, placeKey, practiceGame, stepBefore } from './chapters'
 import { ALLIES, ALLIES_HAND } from './allies'
 import { CARD_KINDS, KINDS_HAND } from './cardKinds'
 import { CHANGE_FORM, HAND } from './changeForm'
 import { FIRST_HAND, FIRST_TURN, type LessonStep } from './lesson'
+import { SIDE_TROUBLE, TROUBLE_HAND } from './sideTrouble'
 import { STATUSES, STATUS_HAND } from './statuses'
 import { VILLAIN_TURN } from './villainTurn'
 
@@ -652,4 +653,113 @@ test('chapter 6: undo goes back, wandering off goes on', () => {
 	const home = apply(start, { t: 'flip', player: 0 })
 	assert.equal(step(home, 'stunned'), 'tough')
 	assert.equal(step(go(home, 'agent', 'pop', 'end'), 'end'), 'missed')
+})
+
+// ------------------------------------------------------------------ chapter 7: minions and side schemes
+
+const foe = (g: Game, code: string) => Object.values(g.insts).find((x) => x.code === code && ['engaged', 'side'].includes(x.zone))
+const TURN7: Record<string, (g: Game) => Intent> = {
+	tracer: playIt('01007'),
+	punch: playIt('01087'),
+	choose: (g) => answer(foe(g, '01108')!.uid),
+	thwart: (g) => ({ t: 'basic', player: 0, power: 'thwart', target: g.areas[0].main }),
+	end: () => ({ t: 'endTurn', player: 0, discard: [] }),
+	charge: () => answer(null),
+	bomber: () => answer(1),
+	swat: (g) => ({ t: 'basic', player: 0, power: 'attack', target: foe(g, '01110')!.uid }),
+	jessica: playIt('01059'),
+	call: (g) => ({ t: 'ally', player: 0, uid: onTable(g, '01059')!.uid, power: 'thwart', target: foe(g, '01109')!.uid }),
+}
+
+test('chapter 7: every step comes and is true', () => {
+	const { g: over, shown } = follow(
+		(key, g) => {
+			const id = g.insts[g.players[0].ident]
+			const main = g.insts[g.areas[0].main]
+			const rhino = g.areas[0].villain
+			const body = bodyOf(SIDE_TROUBLE, key, g)
+			if (key === 'story') {
+				assert.deepEqual([g.round, g.phase, g.players[0].form, id.ex, id.dmg, main.thr], [3, 'player', 'hero', false, 2, 3])
+				assert.deepEqual([foe(g, '01101')!.dmg, foe(g, '01107')!.thr, foe(g, '01108')!.thr], [0, 3, 2])
+				assert.deepEqual(g.players[0].hand.map((u) => g.insts[u].code), TROUBLE_HAND)
+			}
+			if (key === 'minion') assert.deepEqual(attackTargets(g, 0), [foe(g, '01101')!.uid])
+			if (key === 'crisis') assert.ok(!thwartTargets(g, 0).includes(main.uid))
+			if (key === 'punch') {
+				assert.equal(stat(g, foe(g, '01101')!.uid, 'hp'), 3)
+				assert.match(body, /Avengers Mansion and Aunt May/)
+			}
+			if (key === 'choose') {
+				assert.equal(foe(g, '01101')!.dmg, 3) // beaten, and gone after the answer
+				const q = g.queue[0]
+				assert.ok(q.kind === 'target' && q.options.includes(foe(g, '01108')!.uid) && !q.options.includes(main.uid))
+			}
+			if (key === 'thwart') {
+				assert.ok(!foe(g, '01101') && !foe(g, '01108') && thwartTargets(g, 0).includes(main.uid) && attackTargets(g, 0).includes(rhino))
+				assert.match(body, /at 3 threat of 7/)
+			}
+			if (key === 'end') assert.equal(main.thr, 2)
+			if (key === 'charge') assert.match(body, /have 8 hit points/)
+			if (key === 'bomber') assert.deepEqual([id.dmg, main.thr, !!foe(g, '01109')], [4, 3, true]) // two cards came
+			if (key === 'accel') {
+				assert.deepEqual([g.round, id.ex, main.thr], [4, false, 4])
+				// ending now: 2 more threat, not 1
+				assert.equal(apply(g, TURN7.end(g)).insts[main.uid].thr, 6)
+			}
+			if (key === 'swat') assert.deepEqual([stat(g, foe(g, '01110')!.uid, 'hp'), stat(g, id.uid, 'atk'), attackTargets(g, 0).includes(rhino)], [2, 2, true])
+			if (key === 'jessica') {
+				assert.ok(!foe(g, '01110'))
+				assert.match(body, /costs 3\. Paying now: Energy and Web-Shooter\./)
+			}
+			if (key === 'call') {
+				assert.match(body, /clears 3 threat/)
+				for (const c of ['01107', '01109']) assert.equal(foe(g, c)!.thr, 3)
+			}
+			if (key === 'recap') assert.match(body, /close to 7/)
+		},
+		CHAPTERS[6],
+		TURN7,
+	)
+	assert.deepEqual(shown, SIDE_TROUBLE.map((s) => s.key))
+	assert.ok(!foe(over, '01109'))
+})
+
+test('chapter 7: undo goes back, wandering off goes on', () => {
+	const step = (g: Game, from: string) => SIDE_TROUBLE[lessonAt(SIDE_TROUBLE, g, SIDE_TROUBLE.findIndex((s) => s.key === from), UI)].key
+	const go = (g: Game, ...keys: string[]) => keys.reduce((x, k) => apply(x, TURN7[k](x)), g)
+	const start = practiceGame(CHAPTERS[6])
+	let g = start
+	for (const key of Object.keys(TURN7)) {
+		for (const s of SIDE_TROUBLE.slice(SIDE_TROUBLE.findIndex((s) => s.key === key) + 1)) assert.equal(step(g, s.key), key, `${key} undone, from ${s.key}`)
+		g = go(g, key)
+	}
+	assert.equal(step(g, 'call'), 'order')
+	// the tracer on the hazard: the crisis stays, and only one card comes
+	const other = go(start, 'tracer', 'punch')
+	const haz = apply(other, answer(foe(other, '01107')!.uid))
+	assert.equal(step(haz, 'choose'), 'thwart')
+	assert.match(bodyOf(SIDE_TROUBLE, 'thwart', haz), /still there/)
+	const cc = apply(haz, { t: 'basic', player: 0, power: 'thwart', target: foe(haz, '01108')!.uid })
+	assert.equal(foe(cc, '01108')!.thr, 1)
+	assert.equal(step(cc, 'thwart'), 'end')
+	const one = go(cc, 'end', 'charge')
+	assert.equal(step(one, 'charge'), 'accel')
+	assert.equal(step(one, 'swat'), 'jessica')
+	// no tracer
+	assert.equal(step(go(start, 'punch'), 'tracer'), 'thwart')
+	// ending at once: Rhino, then the Mercenary, and the plan still isn't finished
+	let early = go(start, 'end')
+	assert.equal(step(early, 'tracer'), 'charge')
+	early = go(early, 'charge')
+	assert.equal(step(early, 'charge'), 'charge')
+	early = go(early, 'charge')
+	assert.equal(step(early, 'charge'), 'bomber')
+	assert.equal(step(go(early, 'bomber'), 'bomber'), 'accel')
+	// defending: too tired for the Bomber
+	const def = go(start, 'tracer', 'punch', 'choose', 'thwart', 'end')
+	const tired = go(apply(def, answer(def.players[0].ident)), 'bomber')
+	assert.equal(step(tired, 'swat'), 'jessica')
+	// going home
+	const home = go(apply(start, { t: 'flip', player: 0 }), 'end')
+	assert.ok(['bomber', 'accel'].includes(step(home, 'tracer')))
 })

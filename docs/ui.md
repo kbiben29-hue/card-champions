@@ -69,6 +69,7 @@ Moved from CLAUDE.md.
 - `src/ui/cardKinds.ts`: chapter 4. `TODO` lists what there is to do in order; `undone(key)` is every step's `back`, so a new step only needs a line there. Its hand is used up exactly.
 - `src/ui/allies.ts`: chapter 5, same shape. Its `setup` plays two rounds, in which Mockingbird attacks down to 1 hit point. The `limit` step only shows if Black Cat is played as a fourth ally.
 - `src/ui/statuses.ts`: chapter 6, same shape. Its `setup` plays two rounds (I'm Tough, Stampede), so Rhino starts tough and Spider-Man stunned. The `charge` step only shows if Rhino wasn't stunned. The kick is last in hand, or it would pay for Mockingbird.
+- `src/ui/sideTrouble.ts`: chapter 7, same shape. Its `setup` plays two rounds (Peter, then Spider-Man) that bring Breakin' & Takin', a Hydra Mercenary and Crowd Control. A step's `aim` is what gets the ring while the player picks a target. Sideways, the `choose` step hides the question's tray (`.lesson.at-choose` in `styles.css`): it would lie over the card to tap.
 - `src/ui/spotlight.tsx`: `Lesson` rings the target and puts the caption beside it; the main button is first, on the left. Touches go through the dimmed part.
   A new window must be added to the `body:has(…) .lesson` rule in `styles.css`, so the caption makes way for it.
 - In `Board.tsx`: during a lesson one-time tips stay quiet, the intro splash comes first, and an open question waits while a `next` step explains something.

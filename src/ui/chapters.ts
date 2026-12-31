@@ -7,6 +7,7 @@ import { ALLIES, alliesSetup } from './allies'
 import { CARD_KINDS, cardKindsSetup } from './cardKinds'
 import { CHANGE_FORM, changeFormSetup } from './changeForm'
 import { FIRST_TURN, firstTurnSetup, type LessonStep, type LessonUI } from './lesson'
+import { SIDE_TROUBLE, sideTroubleSetup } from './sideTrouble'
 import { STATUSES, statusesSetup } from './statuses'
 import { VILLAIN_TURN, villainTurnSetup } from './villainTurn'
 
@@ -81,6 +82,15 @@ export const CHAPTERS: Chapter[] = [
 		seed: 20270104,
 		setup: statusesSetup,
 		steps: STATUSES,
+	},
+	{
+		key: 'side-trouble',
+		title: 'Minions and side schemes',
+		about: 'Rhino’s helpers and extra plans, and what to deal with first.',
+		face: '01101',
+		seed: 20270105,
+		setup: sideTroubleSetup,
+		steps: SIDE_TROUBLE,
 	},
 ]
 

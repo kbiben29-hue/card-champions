@@ -6161,3 +6161,9 @@ body:has(.ask-back) .lesson {
 	color: #1b1b24;
 	font-weight: 700;
 }
+/* the tutorial says "tap Crowd Control" (chapter 7): sideways, the question would lie over that very card */
+@media (max-height: 500px) {
+	body:has(.lesson.at-choose .lesson-spot) .tabletop .tray.k-target {
+		visibility: hidden;
+	}
+}

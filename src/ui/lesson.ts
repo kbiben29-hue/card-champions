@@ -18,6 +18,8 @@ export interface LessonStep {
 	body: string | ((g: Game) => string)
 	/** CSS selector of what to point at (null: it isn't there, so an explanation of it is passed over). */
 	target?: (g: Game) => string | null
+	/** What to point at instead while the player picks a target on the table (after “Thwart”, say). */
+	aim?: (g: Game) => string | null
 	/** Show a "Next" button (otherwise the step waits for `done`). */
 	next?: boolean
 	done?: (g: Game, ui: LessonUI) => boolean

@@ -22,7 +22,7 @@ export function Lesson({ chapter, g, ui, k, setK, onHome, onChapter }: { chapter
 	const at = Math.min(lessonAt(steps, g, k, ui), steps.length - 1)
 	const s = steps[at]
 	const last = at === steps.length - 1
-	const target = s.target?.(g) ?? null
+	const target = (ui.aiming ? s.aim?.(g) : null) ?? s.target?.(g) ?? null
 	useEffect(() => {
 		if (at !== k) setK(at)
 	}, [at, k])
@@ -79,7 +79,7 @@ export function Lesson({ chapter, g, ui, k, setK, onHome, onChapter }: { chapter
 	const next = chapterAfter(chapter)
 	const leave = () => setK(steps.length)
 	return createPortal(
-		<div className="lesson">
+		<div className={`lesson at-${s.key}`}>
 			{rect ? <div className="lesson-spot" style={{ left: rect.left - PAD, top: rect.top - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2 }} /> : <div className="lesson-dim" />}
 			<div className="lesson-card" ref={box} style={pos} role="dialog" aria-label={s.title}>
 				<small>
