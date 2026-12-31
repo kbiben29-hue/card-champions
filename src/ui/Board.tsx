@@ -1377,7 +1377,17 @@ function PromptBox({ g, p, me, marked, send, onHide, onPile, onAsk }: { onAsk: (
 					</div>
 				)
 			case 'allyLimit':
-				return <p>{p.options ? 'Tap one of the glowing cards to discard it.' : 'Tap one of your allies to discard it.'}</p>
+				// the cards themselves: on a phone held sideways this window lies over the ones on the table
+				return (
+					<div className="pick-cards">
+						{(p.options ?? limited(g, me)).map((u) => (
+							<button key={u} aria-label={`Discard ${nm(u)}`} onClick={() => send({ t: 'answer', player: me, value: u })}>
+								<CardImg code={g.insts[u].code} />
+								{face(g.insts[u]).t === 'ally' && <small>♥ {stat(g, u, 'hp') - g.insts[u].dmg} left</small>}
+							</button>
+						))}
+					</div>
+				)
 			case 'discardDown':
 				return null
 		}

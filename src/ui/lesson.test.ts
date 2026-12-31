@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { card, scenarioById } from '../data/data'
-import { apply, handSize, payFor, stat, threshold, type Game, type Intent } from '../engine/engine'
+import { allyLimit, apply, handSize, payFor, stat, threshold, type Game, type Intent } from '../engine/engine'
 import { CHAPTERS, doneFrom, lessonAt, placeFrom, placeKey, practiceGame, stepBefore } from './chapters'
+import { ALLIES, ALLIES_HAND } from './allies'
 import { CARD_KINDS, KINDS_HAND } from './cardKinds'
 import { CHANGE_FORM, HAND } from './changeForm'
 import { FIRST_HAND, FIRST_TURN, type LessonStep } from './lesson'
@@ -459,4 +460,109 @@ test('chapter 4: undo goes back, wandering off goes on', () => {
 	const blocked = apply(full, answer(full.players[0].ident))
 	assert.equal(step(blocked, 'take'), 'backflip')
 	assert.equal(step(apply(blocked, answer(null)), 'backflip'), 'recap')
+})
+
+// ------------------------------------------------------------------ chapter 5: allies
+
+const send = (code: string, what: 'attack' | 'thwart') => (g: Game): Intent => ({ t: 'ally', player: 0, uid: onTable(g, code)!.uid, power: what, target: what === 'attack' ? g.areas[0].villain : g.areas[0].main })
+const TURN5: Record<string, (g: Game) => Intent> = {
+	jessica: send('01059', 'attack'),
+	daredevil: send('01058', 'thwart'),
+	mockingbird: send('01083', 'attack'),
+	cat: playIt('01002'),
+	bargain: send('01002', 'attack'),
+	end: () => ({ t: 'endTurn', player: 0, discard: [] }),
+	block: (g) => answer(onTable(g, '01059')!.uid),
+}
+
+test('chapter 5: every step comes and is true', () => {
+	const { shown } = follow(
+		(key, g) => {
+			const p = g.players[0]
+			const id = g.insts[p.ident]
+			const v = g.insts[g.areas[0].villain]
+			const thr = g.insts[g.areas[0].main].thr
+			const body = bodyOf(ALLIES, key, g)
+			const jessica = onTable(g, '01059')
+			if (key === 'story') {
+				assert.deepEqual([g.round, g.phase, p.form, id.ex, id.dmg, v.dmg], [3, 'player', 'hero', false, 2, 2])
+				assert.deepEqual(p.hand.map((u) => g.insts[u].code), ALLIES_HAND)
+				assert.ok(!g.queue.length)
+				for (const c of ['01059', '01083', '01058']) assert.equal(onTable(g, c)!.ex, false)
+				assert.match(body, /at 4 threat of 7/)
+			}
+			if (key === 'jessica') assert.equal(stat(g, jessica!.uid, 'atk'), stat(g, p.ident, 'atk'))
+			if (key === 'price') {
+				assert.deepEqual([v.dmg, jessica!.ex, jessica!.dmg], [4, true, 1])
+				assert.deepEqual([card('01059').ac, card('01059').tc], [1, 1])
+			}
+			if (key === 'daredevil') assert.deepEqual([stat(g, onTable(g, '01058')!.uid, 'thw'), stat(g, p.ident, 'thw')], [2, 1])
+			if (key === 'mockingbird') {
+				assert.deepEqual([thr, v.dmg], [2, 5]) // and 1 for Daredevil's Response
+				assert.deepEqual([card('01083').hp! - onTable(g, '01083')!.dmg, card('01083').ac], [1, 1])
+			}
+			if (key === 'cat') {
+				assert.equal(v.dmg, 6)
+				assert.ok(!onTable(g, '01083'))
+				assert.match(body, /only have 3 allies.*costs 2\. Paying now: (Energy|Strength)\./)
+			}
+			if (key === 'bargain') {
+				assert.ok(!onTable(g, '01002')!.ex)
+				assert.deepEqual([card('01002').tc, card('01002').ac ?? 0], [1, 0])
+			}
+			if (key === 'end') {
+				assert.deepEqual([v.dmg, onTable(g, '01002')!.dmg], [7, 0])
+				assert.match(body, /can still attack/)
+			}
+			if (key === 'block') {
+				const q = g.queue[0]
+				assert.ok(q.kind === 'defend')
+				for (const c of ['01059', '01058', '01002']) assert.ok(q.options.includes(onTable(g, c)!.uid)) // all ready again
+			}
+			if (key === 'blocked') {
+				assert.equal(stat(g, v.uid, 'atk') + card('01103').boost!, 4)
+				assert.ok(!jessica && !id.ex)
+				assert.match(body, /still have 8 hit points/)
+			}
+		},
+		CHAPTERS[4],
+		TURN5,
+	)
+	assert.deepEqual(shown, ALLIES.map((s) => s.key).filter((k) => k !== 'limit'))
+})
+
+test('chapter 5: undo goes back, wandering off goes on', () => {
+	const step = (g: Game, from: string) => ALLIES[lessonAt(ALLIES, g, ALLIES.findIndex((s) => s.key === from), UI)].key
+	const go = (g: Game, ...keys: string[]) => keys.reduce((x, k) => apply(x, TURN5[k](x)), g)
+	const start = practiceGame(CHAPTERS[4])
+	let g = start
+	for (const key of Object.keys(TURN5)) {
+		for (const s of ALLIES.slice(ALLIES.findIndex((s) => s.key === key) + 1)) assert.equal(step(g, s.key), key, `${key} undone, from ${s.key}`)
+		g = go(g, key)
+	}
+	assert.equal(step(g, 'block'), 'blocked')
+	// a fourth ally while the other three are still there
+	const four = go(start, 'cat')
+	assert.equal(four.queue[0].kind, 'allyLimit')
+	for (const s of ['jessica', 'mockingbird', 'cat', 'bargain', 'end']) assert.equal(step(four, s), 'limit')
+	for (const c of ['01083', '01002', '01058', '01059']) {
+		const three = apply(four, answer(onTable(four, c)!.uid))
+		assert.ok(!three.queue.length)
+		assert.equal(step(three, 'story'), 'story')
+		assert.equal(step(three, 'limit'), c === '01059' ? 'daredevil' : 'jessica')
+	}
+	// whoever blocks, he is out and Spider-Man isn't touched
+	const hit = go(start, 'jessica', 'daredevil', 'mockingbird', 'cat', 'bargain', 'end')
+	for (const c of ['01002', '01058', '01059']) {
+		const x = apply(hit, answer(onTable(hit, c)!.uid))
+		assert.equal(step(x, 'block'), 'blocked')
+		assert.ok(!onTable(x, c))
+	}
+	// defending or taking it himself, ending at once, going home
+	assert.equal(step(apply(hit, answer(hit.players[0].ident)), 'block'), 'recap')
+	assert.equal(step(apply(hit, answer(null)), 'block'), 'recap')
+	assert.equal(step(go(start, 'end'), 'jessica'), 'block')
+	const home = apply(start, { t: 'flip', player: 0 })
+	assert.equal(step(home, 'jessica'), 'jessica')
+	assert.equal(step(go(home, 'end'), 'jessica'), 'recap')
 })

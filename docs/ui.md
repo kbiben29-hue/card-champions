@@ -67,8 +67,10 @@ Moved from CLAUDE.md.
 - `src/ui/villainTurn.ts`: chapter 2. Its `setup` plays the first turn with `apply()` and stacks the encounter deck too. `[data-pile="encDiscard"]` points at the encounter discard pile.
 - `src/ui/changeForm.ts`: chapter 3. Its `setup` plays round 1, then deals the hand for round 2 and sets Peter's damage to exactly what resting and Aunt May heal.
 - `src/ui/cardKinds.ts`: chapter 4. `TODO` lists what there is to do in order; `undone(key)` is every step's `back`, so a new step only needs a line there. Its hand is used up exactly.
+- `src/ui/allies.ts`: chapter 5, same shape. Its `setup` plays two rounds, in which Mockingbird attacks down to 1 hit point. The `limit` step only shows if Black Cat is played as a fourth ally.
 - `src/ui/spotlight.tsx`: `Lesson` rings the target and puts the caption beside it; the main button is first, on the left. Touches go through the dimmed part.
   A new window must be added to the `body:has(…) .lesson` rule in `styles.css`, so the caption makes way for it.
 - In `Board.tsx`: during a lesson one-time tips stay quiet, the intro splash comes first, and an open question waits while a `next` step explains something.
 - `src/ui/lesson.test.ts` plays each chapter: a new step needs its move in `follow()` and its numbers in "what each step says is true".
-- Sideways phones: the defend buttons are smaller (`@media (max-height: 500px)` at the end of `styles.css`), so "Don't defend" fits above the hand with an ally in play, beside the caption.
+- Sideways phones: the defend buttons are smaller (`@media (max-height: 500px)` at the end of `styles.css`), so "Don't defend" fits above the hand with an ally in play, beside the caption; with four or more answers they stand two beside each other.
+- Over the ally limit, the question shows the allies as cards to tap (it lies over the ones on the table on a sideways phone).

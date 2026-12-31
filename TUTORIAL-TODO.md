@@ -23,9 +23,11 @@
 Chapter 1, "Your first turn", is done (16 steps), and so is chapter 2, "The villain's turn" (12 steps, `src/ui/villainTurn.ts`): it starts after the kick and the thwart, and ends in
 round 3 as Peter Parker. Chapter 3, "Hero or alter-ego", is done too (16 steps, `src/ui/changeForm.ts`): recover, Peter's own resource, Aunt May, the threat it costs, For Justice!.
 Chapter 4, "Kinds of cards", is done (17 steps, `src/ui/cardKinds.ts`): Energy, Black Cat, Surveillance Team, Web-Shooter, Tenacity, Backflip; action, response, interrupt; the fist and wild symbols.
-Step 6 is a new chapter in its own file: copy the shape of `cardKinds.ts` (`setup` makes the earlier moves with `apply()`, `stackHand()` deals the hand, and one `TODO` list gives every step its `done` and `back`) and of its tests.
-Already said: an ally stays on the table and fights beside you, uses counters, "Forced" always happens, a card is paid with other cards, some cards work only for Peter or only for the hero, supports stay and are exhausted, and a brain symbol makes For Justice! better.
+Chapter 5, "Allies", is done (13 steps, one only if a fourth ally comes too early, `src/ui/allies.ts`): attack and thwart with an ally, what it costs them, the limit of three, a worn-out ally's last punch, blocking.
+Step 7 is a new chapter in its own file: copy the shape of `cardKinds.ts` or `allies.ts` (`setup` makes the earlier moves with `apply()`, `stackHand()` deals the hand, and one `TODO` list gives every step its `done` and `back`) and of its tests.
+Already said: an ally stays on the table and fights beside you, can act the turn it arrives, is ready again after your turn, takes all the damage when it blocks (the rest is lost, unless "overkill"), uses counters, "Forced" always happens, a card is paid with other cards, some cards work only for Peter or only for the hero, supports stay and are exhausted, and a brain symbol makes For Justice! better.
 Peter's resource and Spider-Sense show as "Resource ability" and "Interrupt ability" in the bar. For Justice! asks what paid for it: it needs a step that points at the question.
+Nick Fury (01084) can't be in a chapter yet: discarding him at the end of the round is still done by hand. Mockingbird stuns Rhino when she arrives (chapter 5 uses that in `setup`, unseen).
 Keep cards that interrupt (Backflip, Emergency, Great Responsibility, Enhanced Spider-Sense) out of stacked hands and draws, or they open an extra question (chapter 4 draws Backflip on purpose).
 The game always picks the payment itself, so the lesson says so. It takes resource cards first: play the card that needs one before the cheap ones. Sideways on a phone Rhino is scrolled away: never say "drag it onto Rhino", and keep captions to three lines.
 
@@ -43,7 +45,7 @@ The game always picks the payment itself, so the lesson says so. It takes resour
 ## Part 2: your cards
 
 - [x] **5. Chapter: kinds of cards.** (done 2026-12-31) Events, upgrades, supports, allies and resources; the coloured resources and cards that want one; actions, interrupts and responses, and when each can be used.
-- [ ] **6. Chapter: allies.** Attack and thwart with them, the damage they take for it, blocking with an ally, the limit of three.
+- [x] **6. Chapter: allies.** (done 2026-12-31) Attack and thwart with them, the damage they take for it, blocking with an ally, the limit of three.
 - [ ] **7. Chapter: stunned, confused and tough.** On you and on the villain, and how each is used up.
 
 ## Part 3: the villain's cards

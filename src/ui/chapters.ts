@@ -3,6 +3,7 @@
 import { scenarioById } from '../data/data'
 import { deckCodes, preconDeck } from '../engine/decks'
 import { newGame, type Game } from '../engine/engine'
+import { ALLIES, alliesSetup } from './allies'
 import { CARD_KINDS, cardKindsSetup } from './cardKinds'
 import { CHANGE_FORM, changeFormSetup } from './changeForm'
 import { FIRST_TURN, firstTurnSetup, type LessonStep, type LessonUI } from './lesson'
@@ -61,6 +62,15 @@ export const CHAPTERS: Chapter[] = [
 		seed: 20270102,
 		setup: cardKindsSetup,
 		steps: CARD_KINDS,
+	},
+	{
+		key: 'allies',
+		title: 'Allies',
+		about: 'Friends who fight, stop plans and take a hit for you.',
+		face: '01058',
+		seed: 20270103,
+		setup: alliesSetup,
+		steps: ALLIES,
 	},
 ]
 

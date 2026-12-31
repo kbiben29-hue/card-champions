@@ -6129,3 +6129,35 @@ body:has(.ask-back) .lesson {
 		padding: 0.55em 1.6em;
 	}
 }
+/* … and with allies to choose from, two beside each other */
+@media (max-height: 500px) {
+	.tabletop .tray.k-defend .opts:has(> :nth-child(4)) {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 6px;
+	}
+	.tabletop .tray.k-defend .opts:has(> :nth-child(4)) button {
+		width: 100%;
+		min-width: 0;
+		padding: 0.45em 1.3em;
+		font-size: 0.8rem;
+		line-height: 1.1;
+		white-space: normal;
+	}
+}
+.k-allyLimit .pick-cards button {
+	flex: 0 1 98px;
+	min-width: 70px;
+}
+.k-allyLimit .pick-cards img,
+.k-allyLimit .pick-cards .textcard {
+	width: 100%;
+	height: auto;
+	aspect-ratio: 5 / 7;
+}
+.k-allyLimit .pick-cards small {
+	display: block;
+	text-align: center;
+	color: #1b1b24;
+	font-weight: 700;
+}
