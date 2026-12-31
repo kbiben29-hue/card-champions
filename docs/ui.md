@@ -53,3 +53,17 @@ Moved from CLAUDE.md.
 - `src/ui/swipeClose.ts` — swipe right on a big window (card viewer, piles, rules, log, collection, "Your move") to
   close it; it presses the window's own close button. New window → add a line to `WINDOWS` there.
 - `src/net/` — PeerJS online play copied from Argaia (`champions-<code>` peer ids; `?net=local` for tabs).
+
+## Tutorial ("Learn to play")
+
+- Home → `Learn` (`Screens.tsx`): the chapter list, plus "Go on" if a practice game is saved. A lesson is a normal `Session` with `chapter` set
+  (`App.tsx`); it saves to `champions.lesson.v1`, never to `champions.save.v1`.
+- `src/ui/chapters.ts`: `CHAPTERS`, `practiceGame()` (Spider-Man's precon vs Rhino, fixed seed, then the chapter's `setup`), `lessonAt()` (which step
+  it is now), `stepBefore()` (the Back button), the saved place (`champions.lesson.place`, by step key: never rename a key, never use `over`), and
+  finished chapters (`champions.chapters`; not for a chapter marked `unfinished`).
+- `src/ui/lesson.ts`: `LessonStep` and chapter 1. A step has `next` (an explanation) or `done` (waits for the player). `back` returns to an earlier step
+  after Undo: every step that needs something done first has one. `stackHand()` / `onTop()` stack the decks.
+- `src/ui/spotlight.tsx`: `Lesson` rings the target and puts the caption beside it; the main button is first, on the left. Touches go through the dimmed part.
+  A new window must be added to the `body:has(…) .lesson` rule in `styles.css`, so the caption makes way for it.
+- In `Board.tsx`: during a lesson one-time tips stay quiet, the intro splash comes first, and an open question waits while a `next` step explains something.
+- `src/ui/lesson.test.ts` plays each chapter: a new step needs its move in `follow()` and its numbers in "what each step says is true".

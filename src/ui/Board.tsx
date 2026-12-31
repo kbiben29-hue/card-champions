@@ -48,6 +48,8 @@ import {
 	shownUnder,
 } from '../engine/engine'
 import { parse } from '../engine/text'
+import { loadPlace, savePlace, type Chapter } from './chapters'
+import { Lesson } from './spotlight'
 import { CardImg, isLandscape, RulesText, cardTitle } from './Card'
 import { RULES, ruleForPrompt, rulesForText, setTips, tipForLog, tipsOn, type Rule } from './rules'
 
@@ -70,6 +72,8 @@ export function Board({
 	onUndo,
 	onAsk,
 	canControl,
+	chapter,
+	onChapter,
 	netBadge,
 	pocket = false,
 	tall = false,
@@ -85,11 +89,21 @@ export function Board({
 	/** Opens the Ask window (questions to Gemini, AskGemini.tsx). */
 	onAsk: () => void
 	canControl: (p: number) => boolean
+	/** A lesson (chapters.ts), and how to start another one. */
+	chapter?: Chapter
+	onChapter?: (c: Chapter) => void
 	netBadge?: React.ReactNode
 	pocket?: boolean
 	tall?: boolean
 	portrait?: boolean
 }) {
+	// the guided lesson: its step, saved so it is still there after a reload
+	const [lk, setLkRaw] = useState(() => (chapter ? loadPlace(chapter.steps) : 0))
+	const setLk = (n: number) => {
+		setLkRaw(n)
+		if (chapter) savePlace(chapter.steps, n)
+	}
+	const lessonOn = !!chapter && lk < chapter.steps.length
 	const [sel, setSel] = useState<number | null>(null)
 	const [aim, setAim] = useState<Aim | null>(null)
 	const [err, setErr] = useState<string | null>(null)
@@ -106,7 +120,8 @@ export function Board({
 	useEffect(() => {
 		const start = logSeen.current
 		logSeen.current = g.log.length
-		if (!tips || start > g.log.length) return
+		// (a lesson explains things itself)
+		if (!tips || lessonOn || start > g.log.length) return
 		for (const l of g.log.slice(start)) {
 			const k = tipForLog(l.t)
 			if (k && !seenTips.current.has(k) && RULES[k]) {
@@ -741,7 +756,9 @@ export function Board({
 		</div>
 	)
 
-	const prompt = myPrompt && !hidePrompt && <PromptBox g={g} p={myPrompt} me={me} marked={marked} send={send} onHide={() => setHidePrompt(true)} onPile={setOpenPile} onAsk={onAsk} />
+	// an explanation in the lesson may point at what the question would cover: it waits
+	const lessonHolds = lessonOn && !!chapter.steps[lk].next
+	const prompt = myPrompt && !hidePrompt && !lessonHolds && <PromptBox g={g} p={myPrompt} me={me} marked={marked} send={send} onHide={() => setHidePrompt(true)} onPile={setOpenPile} onAsk={onAsk} />
 	const waiting = head && !myPrompt && <div className="tray waiting">Waiting for {g.players[head.who]?.name}…</div>
 	const aimBox = aim && (
 		<div className="tray aim">
@@ -1036,6 +1053,7 @@ export function Board({
 				</>,
 				document.body,
 			)}
+			{lessonOn && !intro && <Lesson chapter={chapter} g={g} ui={{ aiming: !!aim, ending }} k={lk} setK={setLk} onHome={onMenu} onChapter={(c) => onChapter?.(c)} />}
 			<div className="trays">
 				{prompt}
 				{waiting}

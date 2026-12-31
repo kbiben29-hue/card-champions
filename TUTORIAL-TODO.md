@@ -19,14 +19,15 @@
 7. In the same commit: tick the step with the date, update "Where it stands" and `docs/ui.md`, push to main. Then give Kris the play link
    (https://kbiben29-hue.github.io/card-champions/) and the name of the next step. No Mac or Windows builds.
 
-**Where it stands (2026-12-30):** nothing built yet. The app has a searchable Rules panel, rules beside the card you open, notes on prompts, one-time tips and Undo, but no guided game.
-There is one saved game (`champions.save.v1`), so a lesson needs its own save or it would wipe the game in progress.
+**Where it stands (2026-12-30):** the lesson machine works (`src/ui/lesson.ts`, `chapters.ts`, `spotlight.tsx`; how it fits together: "Tutorial" in `docs/ui.md`).
+Chapter 1, "Your first turn", has only its opening: 7 steps, from the welcome to keeping the hand. Step 2 replaces its last step (`ready`), removes `unfinished: true`
+in `chapters.ts` (until then it is never ticked off) and may restack `FIRST_HAND` and the decks.
 
 **The practice game:** Spider-Man (his core starter deck) against Rhino, standard, unless a chapter names another hero.
 
 ## Part 1: the first game
 
-- [ ] **1. The lesson machine.** Bring over the spotlight, the lesson card and the chapter list. "Learn to play" on Home, with a Spider-Man picture. A lesson has its own save, so a game in
+- [x] **1. The lesson machine.** (done 2026-12-30) Bring over the spotlight, the lesson card and the chapter list. "Learn to play" on Home, with a Spider-Man picture. A lesson has its own save, so a game in
   progress is safe; the place is saved by step key. One-time tips stay quiet during a lesson. Undo, reload and leaving part way must all work. Try it with a short opening
   only: the goal, the villain, the main scheme, your identity, your hand.
 - [ ] **2. Chapter: your first turn.** Finish chapter 1: change to hero form, pay for a card with other cards, attack, thwart, end the turn, discard and draw back up.

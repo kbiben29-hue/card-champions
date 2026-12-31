@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { apply, newGame, type Game, type Intent, type PlayerSetup, type Setup } from './engine/engine'
 import { AskGemini } from './ui/AskGemini'
 import { Board } from './ui/Board'
-import { Home, JoinScreen, NewGame, type SetupResult } from './ui/Screens'
+import { Home, JoinScreen, Learn, NewGame, type SetupResult } from './ui/Screens'
+import { chapterOf, practiceGame, savePlace, type Chapter } from './ui/chapters'
 import { hostGame, joinGame, newGameCode, type Conn, type Host } from './net/transport'
 import { JoinQr } from './ui/Qr'
 import { FxDemo } from './ui/fx'
@@ -11,25 +12,28 @@ import { clearJoinFromUrl, isGuestMsg, isHostMsg, joinCodeFromUrl, joinLink, typ
 /** Phones (touch, short side under 600px) get the compact "pocket" table; iPads and computers the full one. */
 const isPhone = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) < 600
 const SAVE = 'champions.save.v1'
+/** The tutorial's practice game: its own save, so a lesson never touches the game in progress. */
+const LESSON_SAVE = 'champions.lesson.v1'
 
 interface Session {
 	history: Game[]
 	online?: { role: 'host' | 'guest'; code: string; seat: number }
 	hotseat: boolean
+	/** A lesson: the chapter's key (chapters.ts). */
+	chapter?: string
 }
 
-function loadSave(): Session | null {
+function loadSave(key = SAVE): Session | null {
 	try {
-		const raw = localStorage.getItem(SAVE)
+		const raw = localStorage.getItem(key)
 		return raw ? (JSON.parse(raw) as Session) : null
 	} catch {
 		return null
 	}
 }
-function writeSave(s: Session | null) {
+function writeSave(s: Session) {
 	try {
-		if (!s) localStorage.removeItem(SAVE)
-		else localStorage.setItem(SAVE, JSON.stringify({ ...s, history: s.history.slice(-12) }))
+		localStorage.setItem(s.chapter ? LESSON_SAVE : SAVE, JSON.stringify({ ...s, history: s.history.slice(-12) }))
 	} catch {
 		/* storage full: keep playing */
 	}
@@ -70,7 +74,7 @@ export default function App() {
 
 function TheApp() {
 	const [session, setSession] = useState<Session | null>(null)
-	const [screen, setScreen] = useState<{ k: 'home' } | { k: 'new'; host?: boolean } | { k: 'join'; code?: string } | { k: 'lobby' }>(() => {
+	const [screen, setScreen] = useState<{ k: 'home' } | { k: 'learn' } | { k: 'new'; host?: boolean } | { k: 'join'; code?: string } | { k: 'lobby' }>(() => {
 		const j = joinCodeFromUrl()
 		return j ? { k: 'join', code: j } : { k: 'home' }
 	})
@@ -229,6 +233,13 @@ function TheApp() {
 		setViewer(0)
 	}
 
+	const startChapter = (c: Chapter) => {
+		lastActor.current = null
+		savePlace(c.steps, 0)
+		setSession({ history: [practiceGame(c)], hotseat: true, chapter: c.key })
+		setViewer(0)
+	}
+
 	const saved0 = !session ? loadSave() : null
 	// a finished game (won or lost) isn't something to continue
 	const saved = saved0 && saved0.history[saved0.history.length - 1]?.phase !== 'over' ? saved0 : null
@@ -265,6 +276,11 @@ function TheApp() {
 					</div>
 				</div>
 			)
+		if (screen.k === 'learn') {
+			const l = loadSave(LESSON_SAVE)
+			const c = l && l.history[l.history.length - 1]?.phase !== 'over' ? chapterOf(l.chapter) : undefined
+			return <Learn onBack={() => setScreen({ k: 'home' })} onStart={startChapter} going={c} onGoOn={() => ((lastActor.current = null), setSession(l))} />
+		}
 		if (screen.k === 'new') return <NewGame onStart={start} onBack={() => setScreen({ k: 'home' })} hostOnline={screen.host} />
 		if (screen.k === 'join')
 			return screen.code ? (
@@ -276,6 +292,7 @@ function TheApp() {
 			<Home
 				onNew={() => setScreen({ k: 'new' })}
 				onJoin={() => setScreen({ k: 'join' })}
+				onLearn={() => setScreen({ k: 'learn' })}
 				onResume={
 					saved
 						? () => {
@@ -304,7 +321,10 @@ function TheApp() {
 	const consoleLayout = g.mode === 'pvp' && !fit.phone && !fit.portrait
 	const board = (
 		<Board
+			key={session.chapter ?? 'game'}
 			g={g}
+			chapter={chapterOf(session.chapter)}
+			onChapter={startChapter}
 			viewer={me}
 			setViewer={(p) => (seat === undefined ? setViewer(p) : undefined)}
 			layout={consoleLayout ? 'console' : 'table'}

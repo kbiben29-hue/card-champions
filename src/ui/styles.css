@@ -27,6 +27,10 @@ TYPE   Bangers (comic lettering) for titles and buttons, Comic Neue for reading.
 	--glow: #52f08a;
 	--line: rgba(255, 255, 255, 0.12);
 	color-scheme: only dark;
+	--sat: env(safe-area-inset-top, 0px);
+	--sar: env(safe-area-inset-right, 0px);
+	--sab: env(safe-area-inset-bottom, 0px);
+	--sal: env(safe-area-inset-left, 0px);
 }
 * {
 	box-sizing: border-box;
@@ -6011,4 +6015,90 @@ div.textcard.f-bas {
 	background: rgba(6, 10, 22, 0.85);
 	border-radius: 8px;
 	padding: 2px 8px;
+}
+
+/* ═════════ the guided lesson (spotlight.tsx) ═════════ */
+.lesson-spot,
+.lesson-dim {
+	position: fixed;
+	z-index: 100;
+	pointer-events: none;
+}
+.lesson-dim {
+	inset: 0;
+	background: rgba(6, 8, 18, 0.6);
+}
+.lesson-spot {
+	border-radius: 10px;
+	box-shadow: 0 0 0 4px #ffd400, 0 0 0 7px #000, 0 0 0 9999px rgba(6, 8, 18, 0.6);
+	transition: left 0.25s, top 0.25s, width 0.25s, height 0.25s;
+}
+@media (prefers-reduced-motion: reduce) {
+	.lesson-spot {
+		transition: none;
+	}
+}
+.lesson-card {
+	position: fixed;
+	z-index: 101;
+	box-sizing: border-box;
+	width: min(380px, calc(100vw - 16px));
+	padding: 10px 14px 12px;
+	background: #fff6d5;
+	color: #000;
+	border: 3px solid #000;
+	border-radius: 3px;
+	box-shadow: 5px 5px 0 #000;
+	font-size: 1.05rem;
+}
+.lesson-card small {
+	color: #5a4a1c;
+	font-weight: 700;
+}
+.lesson-card h3 {
+	margin: 0 0 2px;
+	font-family: 'Bangers', Impact, sans-serif;
+	font-size: 1.6rem;
+	font-weight: 400;
+	letter-spacing: 0.04em;
+	line-height: 1.1;
+	color: #b5121b;
+}
+.lesson-card p {
+	margin: 0;
+	line-height: 1.35;
+}
+.lesson-card .lesson-todo {
+	margin-top: 6px;
+	font-weight: 700;
+	color: #0b3f8f;
+}
+.lesson-card .btns {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 8px;
+}
+.lesson-card .btns button {
+	min-height: 44px;
+}
+.lesson-card .btns .link {
+	margin-left: auto;
+	color: #5a4a1c;
+}
+/* a window the player opened comes first; the lesson is back when it closes */
+body:has(.tabletop .viewer, .tabletop .reference, .log.floating, .pile-view, .pv-big, .gameover, .modal) .lesson,
+body:has(.ask-back) .lesson {
+	display: none;
+}
+.learn-screen h2 {
+	margin: 0;
+}
+.screen .mode-card.learn {
+	background: linear-gradient(135deg, #2f6bff, #1236a6) !important;
+}
+/* taller than the screen: start at the top (centred, its top could not be scrolled to) */
+.screen.home {
+	justify-content: safe center;
 }

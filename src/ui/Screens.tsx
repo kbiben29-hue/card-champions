@@ -8,6 +8,7 @@ import { ASPECT_NAME, ASPECTS, card, heroes, modularSets, PACKS, packInfo, pictu
 import { deckCodes, deckSize, fromMarvelCdb, packAspect, PRECONS, preconDeck, type DeckList } from '../engine/decks'
 import type { PlayerSetup, Setup } from '../engine/engine'
 import { CardImg } from './Card'
+import { chapterNo, CHAPTERS, chaptersDone, type Chapter } from './chapters'
 import { RULES } from './rules'
 
 export type Mode = 'solo' | 'two' | 'coop' | 'pvp'
@@ -28,7 +29,7 @@ function saveCollection(s: Set<string> | null) {
 	} catch {}
 }
 
-export function Home({ onNew, onResume, resumeLabel, onJoin }: { onNew: () => void; onResume?: () => void; resumeLabel?: string; onJoin: () => void }) {
+export function Home({ onNew, onResume, resumeLabel, onJoin, onLearn }: { onLearn: () => void; onNew: () => void; onResume?: () => void; resumeLabel?: string; onJoin: () => void }) {
 	return (
 		<div className="screen home">
 			<div className="logo">
@@ -55,6 +56,13 @@ export function Home({ onNew, onResume, resumeLabel, onJoin }: { onNew: () => vo
 					<b>New game</b>
 					<span>Solo, two-handed, co-op against the villain — or 1 v 1.</span>
 				</button>
+				<button className="mode-card learn" onClick={onLearn}>
+					<span className="faces n1">
+						<Face code="01001a" />
+					</span>
+					<b>Learn to play</b>
+					<span>Never played? Learn by doing, one small step at a time, with Spider-Man.</span>
+				</button>
 				<button className="mode-card join" onClick={onJoin}>
 					<span className="faces n2">
 						<Face code="03001a" />
@@ -65,6 +73,46 @@ export function Home({ onNew, onResume, resumeLabel, onJoin }: { onNew: () => vo
 				</button>
 			</div>
 			<p className="fine">Card data and pictures from MarvelCDB. Fan project — not affiliated with Fantasy Flight Games or Marvel.</p>
+		</div>
+	)
+}
+
+/** The tutorial's chapters. */
+export function Learn({ onBack, onStart, going, onGoOn }: { onBack: () => void; onStart: (c: Chapter) => void; /** The chapter whose practice game is saved. */ going?: Chapter; onGoOn: () => void }) {
+	const done = chaptersDone()
+	return (
+		<div className="screen home learn-screen">
+			<h2>Learn to play</h2>
+			<div className="home-buttons">
+				{going && (
+					<button className="mode-card resume" onClick={onGoOn}>
+						<span className="faces n1">
+							<Face code={going.face} />
+						</span>
+						<b>Go on</b>
+						<span>
+							Chapter {chapterNo(going)}, {going.title}: back to where you were.
+						</span>
+					</button>
+				)}
+				{CHAPTERS.map((c) => (
+					<button key={c.key} className="mode-card learn" onClick={() => onStart(c)}>
+						<span className="faces n1">
+							<Face code={c.face} />
+						</span>
+						<b>
+							{chapterNo(c)}. {c.title}
+							{done.includes(c.key) ? ' ✓' : ''}
+						</b>
+						<span>
+							{c.about}
+							{c.key === going?.key ? ' Starts again from the beginning.' : ''}
+						</span>
+					</button>
+				))}
+			</div>
+			<p className="fine">Practice games have their own save, so a game you are playing stays safe.</p>
+			<button onClick={onBack}>Back</button>
 		</div>
 	)
 }
