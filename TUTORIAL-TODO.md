@@ -21,8 +21,10 @@
 
 **Where it stands (2026-12-30):** the lesson machine works (`src/ui/lesson.ts`, `chapters.ts`, `spotlight.tsx`; how it fits together: "Tutorial" in `docs/ui.md`).
 Chapter 1, "Your first turn", is done (16 steps), and so is chapter 2, "The villain's turn" (12 steps, `src/ui/villainTurn.ts`): it starts after the kick and the thwart, and ends in
-round 3 as Peter Parker, with 4 of 7 threat and the Enhanced Ivory Horn on Rhino. Step 4 is a new chapter in its own file: copy the shape of `villainTurn.ts` (`setup` makes the earlier moves with `apply()`)
-and of its tests. Chapter 2 already said: Rhino attacks a hero and schemes against an alter-ego, and Peter holds 6 cards. Aunt May is a good alter-ego card.
+round 3 as Peter Parker. Chapter 3, "Hero or alter-ego", is done too (16 steps, `src/ui/changeForm.ts`): recover, Peter's own resource, Aunt May, the threat it costs, For Justice!.
+Step 5 is a new chapter in its own file: copy the shape of `changeForm.ts` (`setup` makes the earlier moves with `apply()`, then `stackHand()` deals the hand the lesson needs) and of its tests.
+Already said: a card is paid with other cards, some cards work only for Peter or only for the hero, supports stay and are exhausted, and a brain symbol makes For Justice! better.
+Peter's resource and Spider-Sense show as "Resource ability" and "Interrupt ability" in the bar. For Justice! asks what paid for it: it needs a step that points at the question.
 Keep cards that interrupt (Backflip, Emergency, Great Responsibility, Enhanced Spider-Sense) out of stacked hands and draws, or they open an extra question.
 The game always picks the payment itself, so the lesson says so. Sideways on a phone Rhino is scrolled away: never say "drag it onto Rhino", and keep captions to three lines.
 
@@ -35,7 +37,7 @@ The game always picks the payment itself, so the lesson says so. Sideways on a p
   only: the goal, the villain, the main scheme, your identity, your hand.
 - [x] **2. Chapter: your first turn.** (done 2026-12-30) Finish chapter 1: change to hero form, pay for a card with other cards, attack, thwart, end the turn, discard and draw back up.
 - [x] **3. Chapter: the villain's turn.** (done 2026-12-30) Threat goes up, Rhino attacks, defend or take it, the boost card, the encounter card. Then the same phase in alter-ego form, where he schemes instead.
-- [ ] **4. Chapter: hero or alter-ego.** When to flip, recovering, alter-ego cards, the bigger hand, and what it costs you in threat.
+- [x] **4. Chapter: hero or alter-ego.** (done 2026-12-30) When to flip, recovering, alter-ego cards, the bigger hand, and what it costs you in threat.
 
 ## Part 2: your cards
 

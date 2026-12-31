@@ -3,6 +3,7 @@
 import { scenarioById } from '../data/data'
 import { deckCodes, preconDeck } from '../engine/decks'
 import { newGame, type Game } from '../engine/engine'
+import { CHANGE_FORM, changeFormSetup } from './changeForm'
 import { FIRST_TURN, firstTurnSetup, type LessonStep, type LessonUI } from './lesson'
 import { VILLAIN_TURN, villainTurnSetup } from './villainTurn'
 
@@ -41,6 +42,15 @@ export const CHAPTERS: Chapter[] = [
 		seed: 20261231,
 		setup: villainTurnSetup,
 		steps: VILLAIN_TURN,
+	},
+	{
+		key: 'change-form',
+		title: 'Hero or alter-ego',
+		about: 'When to rest as Peter, who helps him, and what it costs you.',
+		face: '01001b',
+		seed: 20270101,
+		setup: changeFormSetup,
+		steps: CHANGE_FORM,
 	},
 ]
 

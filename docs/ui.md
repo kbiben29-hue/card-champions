@@ -65,6 +65,7 @@ Moved from CLAUDE.md.
   after Undo: every step that needs something done first has one. `stackHand()` / `onTop()` stack the decks;
   `firstTurnSetup()` also puts 1 threat on the main scheme, so there is something to thwart. The action buttons have `data-act` (flip, attack, thwart, recover, ability) to point at.
 - `src/ui/villainTurn.ts`: chapter 2. Its `setup` plays the first turn with `apply()` and stacks the encounter deck too. `[data-pile="encDiscard"]` points at the encounter discard pile.
+- `src/ui/changeForm.ts`: chapter 3. Its `setup` plays round 1, then deals the hand for round 2 and sets Peter's damage to exactly what resting and Aunt May heal.
 - `src/ui/spotlight.tsx`: `Lesson` rings the target and puts the caption beside it; the main button is first, on the left. Touches go through the dimmed part.
   A new window must be added to the `body:has(…) .lesson` rule in `styles.css`, so the caption makes way for it.
 - In `Board.tsx`: during a lesson one-time tips stay quiet, the intro splash comes first, and an open question waits while a `next` step explains something.

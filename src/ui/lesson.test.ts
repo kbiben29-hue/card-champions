@@ -4,6 +4,7 @@ import test from 'node:test'
 import { card, scenarioById } from '../data/data'
 import { apply, handSize, payFor, stat, threshold, type Game, type Intent } from '../engine/engine'
 import { CHAPTERS, doneFrom, lessonAt, placeFrom, placeKey, practiceGame, stepBefore } from './chapters'
+import { CHANGE_FORM, HAND } from './changeForm'
 import { FIRST_HAND, FIRST_TURN, type LessonStep } from './lesson'
 import { VILLAIN_TURN } from './villainTurn'
 
@@ -236,4 +237,115 @@ test('chapter 2: undo goes back, wandering off goes on', () => {
 	const stays = apply(hit, m.again(hit))
 	assert.equal(stays.queue[0].kind, 'defend')
 	for (const s of ['peter', 'again', 'schemes', 'order']) assert.equal(step(stays, s), 'order')
+})
+
+// ------------------------------------------------------------------ chapter 3: hero or alter-ego
+
+const onTable = (g: Game, code: string) => Object.values(g.insts).find((x) => x.code === code && x.zone === 'play')
+const TURN3: Record<string, (g: Game) => Intent> = {
+	flip: () => ({ t: 'flip', player: 0 }),
+	recover: () => ({ t: 'basic', player: 0, power: 'recover' }),
+	clever: (g) => ({ t: 'ability', player: 0, uid: g.players[0].ident, ab: 0 }),
+	may: (g) => ({ t: 'play', player: 0, uid: inHand(g, '01006'), pay: [] }),
+	care: (g) => ({ t: 'ability', player: 0, uid: onTable(g, '01006')!.uid, ab: 0 }),
+	end: () => ({ t: 'endTurn', player: 0, discard: [] }),
+	suit: () => ({ t: 'flip', player: 0 }),
+	justice: (g) => ({ t: 'play', player: 0, uid: inHand(g, '01060'), pay: [] }),
+	brain: () => answer(0),
+}
+
+test('chapter 3: every step comes and is true', () => {
+	const { shown, g } = follow(
+		(key, g) => {
+			const p = g.players[0]
+			const v = g.insts[g.areas[0].villain]
+			const id = g.insts[p.ident]
+			const thr = g.insts[g.areas[0].main].thr
+			const body = bodyOf(CHANGE_FORM, key, g)
+			if (key === 'story') {
+				assert.deepEqual([g.round, g.phase, p.form, id.ex, id.dmg, thr], [2, 'player', 'hero', false, 7, 1])
+				assert.deepEqual(p.hand.map((u) => g.insts[u].code), HAND)
+				assert.ok(!g.queue.length && !p.flippedThisRound)
+				assert.ok(p.hand.every((u) => g.insts[u].zone === 'hand') && p.deck.every((u) => g.insts[u].zone === 'deck'))
+			}
+			if (key === 'hurt') {
+				assert.match(body, /Only 3 /)
+				assert.equal(stat(g, v.uid, 'atk'), 2)
+				assert.equal(Math.max(...[...g.areas[0].encDeck, ...g.areas[0].encDiscard].map((u) => card(g.insts[u].code).boost ?? 0)), 2)
+			}
+			if (key === 'room') assert.match(body, /1 threat of 7/)
+			if (key === 'recover') {
+				assert.equal(stat(g, p.ident, 'rec'), 3)
+				assert.throws(() => apply(g, TURN3.flip(g)))
+			}
+			if (key === 'may') {
+				assert.equal(id.dmg, 4)
+				assert.ok(id.ex)
+				assert.equal(card('01006').cost, 1)
+				assert.equal(p.pool.length, 1)
+			}
+			if (key === 'care') assert.equal(p.hand.length, 5) // Peter paid, not a card
+			if (key === 'better') assert.match(body, /back to 10 /)
+			if (key === 'end') {
+				assert.equal(handSize(g, 0), 6)
+				assert.match(body, /For Justice!/)
+			}
+			if (key === 'price') {
+				assert.deepEqual([thr, stat(g, v.uid, 'sch'), card('01103').boost], [5, 1, 2])
+				assert.equal(p.hand.length, 6)
+				assert.equal(id.dmg, 0)
+				assert.ok(!onTable(g, '01006')!.ex)
+			}
+			if (key === 'danger') assert.ok(thr + 4 >= threshold(g, 0))
+			if (key === 'justice') {
+				assert.equal(handSize(g, 0), 5)
+				assert.match(body, /Paying now: Genius\./)
+			}
+			if (key === 'brain') {
+				assert.match(body, /answer is yes/)
+				const q = g.queue[0]
+				assert.ok(q.kind === 'choose' && /^Yes/.test(q.options[0]))
+			}
+		},
+		CHAPTERS[2],
+		TURN3,
+	)
+	assert.deepEqual(shown, CHANGE_FORM.map((s) => s.key))
+	assert.equal(g.insts[g.areas[0].main].thr, 1)
+})
+
+test('chapter 3: undo goes back, wandering off goes on', () => {
+	const step = (g: Game, from: string) => CHANGE_FORM[lessonAt(CHANGE_FORM, g, CHANGE_FORM.findIndex((s) => s.key === from), UI)].key
+	const go = (g: Game, ...keys: string[]) => keys.reduce((x, k) => apply(x, TURN3[k](x)), g)
+	const start = practiceGame(CHAPTERS[2])
+	const home = go(start, 'flip')
+	const fed = go(home, 'recover', 'clever', 'may', 'care')
+	const next = go(fed, 'end')
+	assert.equal(step(start, 'recover'), 'flip')
+	assert.equal(step(home, 'may'), 'clever')
+	assert.equal(step(go(home, 'clever'), 'may'), 'may')
+	assert.equal(step(go(home, 'recover', 'may'), 'better'), 'care')
+	assert.equal(step(home, 'better'), 'recover')
+	assert.equal(step(fed, 'price'), 'end')
+	assert.equal(step(next, 'justice'), 'suit')
+	assert.equal(step(next, 'both'), 'suit')
+	assert.equal(step(go(next, 'suit'), 'both'), 'justice')
+	assert.equal(step(go(next, 'suit', 'justice', 'brain'), 'justice'), 'both')
+	// Aunt May before the rest, or not at all
+	assert.equal(step(go(home, 'may', 'care'), 'recover'), 'recover')
+	assert.equal(step(go(home, 'may', 'care', 'recover'), 'recover'), 'better')
+	assert.equal(step(go(home, 'recover', 'end'), 'care'), 'price')
+	// tired before going home: no rest
+	const tired = go(apply(start, { t: 'basic', player: 0, power: 'attack', target: start.areas[0].villain }), 'flip')
+	assert.equal(step(tired, 'recover'), 'clever')
+	// For Justice! thrown away
+	const without = go(apply(fed, { t: 'endTurn', player: 0, discard: [inHand(fed, '01060')] }), 'suit')
+	assert.equal(step(without, 'justice'), 'both')
+	// staying Spider-Man and taking the hit
+	const asked = go(start, 'end')
+	assert.equal(asked.queue[0].kind, 'defend')
+	const out = apply(asked, answer(null))
+	assert.equal(out.phase, 'over')
+	for (const k of ['flip', 'better', 'justice', 'both']) assert.equal(step(out, k), 'both')
+	assert.match(bodyOf(CHANGE_FORM, 'both', out), /went wrong/)
 })
