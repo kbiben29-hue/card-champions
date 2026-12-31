@@ -1,0 +1,61 @@
+# Marvel Champions: tutorial to do
+
+**Goal:** someone who has never played can learn the whole game inside the app, by doing it, on an iPhone.
+
+**Kris:** say **"next Marvel tutorial"**. One step per chat.
+
+**Claude:** do only the first unticked step here (not `CARD-TODO.md`), then stop.
+
+1. Read the step, CLAUDE.md and the lines of `docs/ui.md` the step touches. Code here: `Home` in `src/ui/Screens.tsx`, `src/App.tsx` (saves, undo), `src/ui/Board.tsx`,
+   `src/ui/rules.ts` (rules in our own words, one-time tips), `newGame()` in `src/engine/engine.ts`. Search the big files, don't read them whole.
+2. The model is the tutorial of `kbiben29-hue/earthborne-rangers` (public, clone it read-only): `src/ui/chapters.ts`, `lesson.ts`, `spotlight.tsx`, `coach.ts`,
+   `lesson.test.ts`, and the lesson lines of its `docs/ui.md`. Copy the way it works, not its look: here it is comic captions and POW buttons. After step 1, copy from this repo instead.
+3. Teach by doing: point at one thing, two or three short sentences in our own words, then let the player make the move. Kris plays his own cards: never play them for him.
+   Check each rule and number against the engine and the card before writing it down. No rulebook text copied into the repo.
+4. Stack the decks on the UI side, after `newGame()` with a fixed seed. The engine stays untouched and DOM-free. Use only cards that need nothing done by hand.
+5. Kris plays left-handed on an iPhone: keep Next and the thing to tap easy to reach with the left thumb, never cover what is being explained, stay out of the notch.
+   Show choices as cards, not text buttons. Look at every new step at 430×932 and 932×430.
+6. Each chapter gets a test that plays it start to end through the engine and checks what its steps say. Then `npm run typecheck`, `npm test`, `npm run build`.
+7. In the same commit: tick the step with the date, update "Where it stands" and `docs/ui.md`, push to main. Then give Kris the play link
+   (https://kbiben29-hue.github.io/card-champions/) and the name of the next step. No Mac or Windows builds.
+
+**Where it stands (2026-12-30):** nothing built yet. The app has a searchable Rules panel, rules beside the card you open, notes on prompts, one-time tips and Undo, but no guided game.
+There is one saved game (`champions.save.v1`), so a lesson needs its own save or it would wipe the game in progress.
+
+**The practice game:** Spider-Man (his core starter deck) against Rhino, standard, unless a chapter names another hero.
+
+## Part 1: the first game
+
+- [ ] **1. The lesson machine.** Bring over the spotlight, the lesson card and the chapter list. "Learn to play" on Home, with a Spider-Man picture. A lesson has its own save, so a game in
+  progress is safe; the place is saved by step key. One-time tips stay quiet during a lesson. Undo, reload and leaving part way must all work. Try it with a short opening
+  only: the goal, the villain, the main scheme, your identity, your hand.
+- [ ] **2. Chapter: your first turn.** Finish chapter 1: change to hero form, pay for a card with other cards, attack, thwart, end the turn, discard and draw back up.
+- [ ] **3. Chapter: the villain's turn.** Threat goes up, Rhino attacks, defend or take it, the boost card, the encounter card. Then the same phase in alter-ego form, where he schemes instead.
+- [ ] **4. Chapter: hero or alter-ego.** When to flip, recovering, alter-ego cards, the bigger hand, and what it costs you in threat.
+
+## Part 2: your cards
+
+- [ ] **5. Chapter: kinds of cards.** Events, upgrades, supports, allies and resources; the coloured resources and cards that want one; actions, interrupts and responses, and when each can be used.
+- [ ] **6. Chapter: allies.** Attack and thwart with them, the damage they take for it, blocking with an ally, the limit of three.
+- [ ] **7. Chapter: stunned, confused and tough.** On you and on the villain, and how each is used up.
+
+## Part 3: the villain's cards
+
+- [ ] **8. Chapter: minions and side schemes.** Engaged minions, guard, the crisis, hazard and acceleration icons, and choosing what to deal with first.
+- [ ] **9. Chapter: nasty surprises.** Treacheries, attachments, surge, your obligation, your nemesis, an empty deck.
+- [ ] **10. Chapter: winning and losing.** Rhino's next stage, finishing him, the ways it goes wrong (no hit points left, the last main scheme completes) and how close each one is on the table.
+  Check the exact list against the engine first.
+
+## Part 4: ready for real games
+
+- [ ] **11. Chapter: getting around the app.** Hold or tap a card to read it, drag to play, swipe back to close, piles, the log, Rules, Ask, table tools for a card done by hand, Undo.
+- [ ] **12. Your first real game.** A guided New game: ways to play, a few easy heroes and villains to tap first, what the four aspects are good at, Standard or Expert, modular sets.
+- [ ] **13. A coach.** After the lessons, and for any solo game if switched on: one suggested move with the reason (a danger of losing first, then threat, minions, the villain). Never played for you.
+  Test that the suggestion is always allowed. `autoplay.ts` is too weak to copy its choices.
+- [ ] **14. "What is this?" on any card.** From a card's window: its keywords, icons and numbers in plain words, with a link to the chapter. Build on `rulesForText()`.
+
+## Part 5: extras
+
+- [ ] **15. Chapter: more than one hero.** Two-handed and team-up: turn order, the first player, helping each other, what grows with the number of players.
+- [ ] **16. Chapter: 1 v 1 (Civil War).** The leaders, the round, Choosing Sides, how to win. On its own table layout.
+- [ ] **17. Last read-through.** Play it all as a beginner on iPhone and iPad: same words everywhere, nothing repeated, nothing too long.

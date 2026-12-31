@@ -21,7 +21,7 @@ Rechecked Dec 2026: hero special decks and alt forms are done, movement and effe
 Several villains at once, wrong sets and scenario checks are now jobs F1-F5 in CARD-TODO.md. Still open, not started
 until Kris asks:
 1. A play-through on a real iPhone, upright and sideways (tests don't see the screen).
-2. Coach / guided first game, like Holodeck and Argaia (today: tips the first time something happens).
+2. Tutorial and coach: now its own list, `TUTORIAL-TODO.md`.
 3. Campaign modes (nothing carries over between games yet); Fear No Evil underling choice.
 4. Competitive mode: "the enemy team chooses" searches, leader basic cards from Choosing Sides / Now It's
    Personal, the equal-phases tie rule, 2v2 teams.
