@@ -3353,6 +3353,23 @@ input[type='checkbox'] {
 	mask: radial-gradient(circle, #000 25%, transparent 70%);
 	pointer-events: none;
 }
+.villain-row {
+	display: flex;
+	gap: 6px;
+	justify-content: center;
+	position: relative;
+}
+.villain-seat {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+.villain-seat.active {
+	/* the active counter */
+	border-bottom: 4px solid #ffd25a;
+}
 .attach-col {
 	display: flex;
 	flex-direction: column;

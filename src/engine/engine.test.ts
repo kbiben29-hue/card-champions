@@ -7382,3 +7382,26 @@ test('a set name shared by two boxes means the one from the scenario own box', (
 	assert.deepEqual(sets('taskmaster'), [['taskmaster', 'hydra_patrol'], ['weap_master']])
 	assert.deepEqual(sets('thunderbolts'), [['thunderbolts'], []])
 })
+
+test('Four Horsemen: all four in a row, the active counter passes, and all four must fall', () => {
+	let g = ready(game('four_horsemen', ['spider_man', 'she_hulk']))
+	const row = () => g.areas[0].villains!
+	assert.equal(row().length, 4)
+	assert.equal(new Set(row().map((u) => g.insts[u].code)).size, 4)
+	assert.ok(row().every((u) => g.insts[u].zone === 'villain'))
+	assert.equal(g.areas[0].villain, row()[0])
+	assert.equal(Object.values(g.insts).filter((x) => x.zone === 'side' && card(x.code).st === 'four_horsemen').length, 2)
+	// every activation (two in the villain phase, more from cards) passes the counter one seat along
+	for (const p of g.players) g = apply(g, { t: 'endTurn', player: p.id })
+	let n = 0
+	while (g.phase !== 'over' && !(g.phase === 'player' && g.round === 2) && n++ < 200) g = apply(g, autoIntent(g)!)
+	const moves = g.log.filter((l) => l.t.startsWith('The active counter moves')).length
+	assert.ok(moves >= 2)
+	assert.equal(g.areas[0].villain, row()[moves % 4])
+	for (const u of row().slice(0, 3)) g.insts[u].dmg = 999
+	g = apply(g, { t: 'endTurn', player: g.active })
+	assert.equal(g.areas[0].result, undefined)
+	g.insts[row()[3]].dmg = 999
+	g = apply(g, autoIntent(g)!)
+	assert.equal(g.areas[0].result, 'win')
+})

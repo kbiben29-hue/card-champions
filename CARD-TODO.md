@@ -4,7 +4,7 @@ Tell Claude: **"go down the card to-do list"**. It does the next open job, cross
 
 The numbers are how many lines of card text are left in that job.
 
-**95 of 214 jobs done. 2831 of 4188 cards (68%) need nothing more.** Kris's goal for now is 75%: 310 cards to go.
+**96 of 217 jobs done. 2833 of 4188 cards (68%) need nothing more.** Kris's goal for now is 75%: 308 cards to go.
 
 For Claude, each time:
 
@@ -43,13 +43,18 @@ One engine change each, and every card that uses the rule starts working. The nu
 - [x] **R16** ~~"Cannot", "can only" and "must" rules~~
 - [x] **R17** ~~Damage reduction, ignoring guard or crisis, "treat as"~~
 
-## Fixes first (1/5)
+## Fixes first (2/8)
 
 Found by playing every villain, not by reading cards. These come before more cards.
 
 - [x] **F1** ~~Some villains are shuffled up with another box's cards of the same name~~
-- [ ] **F2** Several villains at once, and the active counter
-  - only the first villain is put into play, so beating that one wins the game: Wrecking Crew, Sinister Six, Four Horsemen, Tower Defense. Needs several villains per area, the active counter picking who activates, and winning only when the card says so. Split it; old saves must load. Mansion Attack (villain deck) and Kang belong to their own jobs
+- [x] **F2** ~~Several villains at once, and the active counter: Four Horsemen~~
+- [ ] **F6** Several villains: Wrecking Crew
+  - 07001a/b on `Area.villains`: all four with their side schemes and encounter decks, counter to the villain whose scheme has the most threat, each schemes on his own side scheme, what defeating one does
+- [ ] **F7** Several villains: Sinister Six
+  - 1 per player + 1 in play, the rest set aside; Ambush!, their counter-moving responses and When Defeated, winning only by escaping (27102b)
+- [ ] **F8** Several villains: Tower Defense
+  - Proxima Midnight and Corvus Glaive both in play, each with stages, neither defeated while the other has hit points (schemes need F3)
 - [ ] **F3** "When this scheme would be completed, … instead"
   - the `completing` event exists; Tower Defense never triggers and the rest are partly by hand: 21098b, 21099b, 39002b, 40121b, 50104b (55033b with God of Lies)
 - [ ] **F4** Check how each villain sets up, wins and loses
@@ -210,7 +215,7 @@ In release order, each with the sets it always uses and its recommended modular 
 - [ ] **S-mister_sinister** Sinister Intent (NeXt Evolution) · 16
 - [ ] **S-stryfe** Uncontrollable Power (NeXt Evolution) · 23
 - [ ] **S-unus** Hunting Gene Traitors (Age of Apocalypse) · 5
-- [ ] **S-four_horsemen** The Horsemen of Apocalypse (Age of Apocalypse) · 28
+- [ ] **S-four_horsemen** The Horsemen of Apocalypse (Age of Apocalypse) · 24
 - [ ] **S-apocalypse** The Age of Apocalypse (Age of Apocalypse) · 22
 - [ ] **S-dark_beast** Dark Beast's Bogus Journey (Age of Apocalypse) · 5
 - [ ] **S-en_sabah_nur** En Sabah Nur's Pyramid (Age of Apocalypse) · 33

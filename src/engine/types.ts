@@ -173,7 +173,10 @@ export interface Area {
 	/** how the main scheme last advanced ("if the previous stage was advanced by knock counters") */
 	advancedBy?: 'threat' | 'counters' | 'effect'
 	vStage: number
+	/** the villain who holds the active counter: "the villain" */
 	villain: number
+	/** several villains in play at once, in their row order (not in older saves) */
+	villains?: number[]
 	schemeSeq: string[]
 	mStage: number
 	main: number
@@ -359,7 +362,7 @@ export type Job =
 	/** threat that some card may still prevent */
 	| { k: 'place'; uid: number; n: number; ctx: Ctx; step: number; less?: number | 'all'; /** of that, put somewhere else */ moved?: number }
 	| { k: 'villainPhase'; area: number; step: number; who?: number; told?: string[] }
-	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; /** the card whose steps wait to know if it really attacked */ by?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[]
+	| { k: 'activate'; area: number; enemy: number; target: number; mode: 'attack' | 'scheme'; step: number; boosts: number[]; extra: number; defender?: number; gains: string[]; prevent: number | 'all' | null; ctxSrc?: number; /** the card whose steps wait to know if it really attacked */ by?: number; plus?: number; dealt?: number; exact?: boolean; undo?: { uid: number; stat: 'atk' | 'thw' | 'def' | 'sch'; n: number }[]; after?: { steps: Step[]; ctx: Ctx }[]; /** villain phase: whoever holds the active counter when this starts */ counter?: true
 			/** Protect Humanity: the ally the attack is turned on (others may still defend), and the card that did it */
 			onAlly?: number
 			labor?: number

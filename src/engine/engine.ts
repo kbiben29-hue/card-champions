@@ -845,7 +845,7 @@ export const threshold = (g: Game, area: number) => {
 	const more = c.thr ? attachments(g, m.uid).flatMap((a) => rulesOn(g, a, 'raise')).reduce((a, r) => a + r.n * m.ctr, 0) : 0
 	return (c.thr ?? 0) * (has(c, 'thrF') ? 1 : perHero(g, area)) + more
 }
-export const enemies = (g: Game, area: number) => [g.areas[area].villain, ...minions(g, area).map((m) => m.uid)].filter((u) => g.insts[u])
+export const enemies = (g: Game, area: number) => [...(g.areas[area].villains ?? [g.areas[area].villain]), ...minions(g, area).map((m) => m.uid)].filter((u) => g.insts[u])
 export const schemes = (g: Game, area: number) => [g.areas[area].main, ...sides(g, area).map((s) => s.uid)]
 
 function draw(g: Game, p: number, n: number) {
@@ -1973,7 +1973,7 @@ function stepVillainPhase(g: Game, j: Extract<Job, { k: 'villainPhase' }>): bool
 		for (const p of [...order].reverse()) {
 			const mode = g.players[p].form === 'hero' ? 'attack' : 'scheme'
 			for (const mi of [...engaged(g, p)].reverse()) g.jobs.push({ ...activation(g, ar.id, mi.uid, p, mode), auto: true })
-			g.jobs.push({ ...activation(g, ar.id, ar.villain, p, mode), auto: true })
+			g.jobs.push({ ...activation(g, ar.id, ar.villain, p, mode), auto: true, ...(ar.villains ? { counter: true as const } : {}) })
 		}
 		return false
 	}
@@ -2009,6 +2009,7 @@ const dealsIndirect = (g: Game, uid: number) => /'s attacks deal indirect damage
 	Object.values(g.insts).some((y) => IN_PLAY.includes(y.zone) && traitWords(C(g, uid)).includes(/each attack from an? \[*(\w+)\]* enemy deals indirect damage/i.exec(face(y).x ?? '')?.[1].toLowerCase() ?? ''))
 
 function stepActivate(g: Game, j: Extract<Job, { k: 'activate' }>): boolean {
+	if (j.counter && !j.step) j.enemy = g.areas[j.area].villain
 	const e = g.insts[j.enemy]
 	const pl = g.players[j.target]
 	if (j.step >= 6 || pl.out || !e || !(['villain', 'engaged'].includes(e.zone) || (j.friend && IN_PLAY.includes(e.zone)))) {
@@ -2670,8 +2671,14 @@ function checkState(g: Game) {
 		if (ar.result) continue
 		// "The first player gains control of …"
 		for (const x of table(g, ar.id)) if (x.zone === 'play' && x.host === undefined && x.ctrl !== ar.players[ar.first] && rulesOn(g, x, 'firstPlayers').length) x.ctrl = ar.players[ar.first]
+		// several villains: none leaves alone, the players win when every one is out of hit points
+		if (ar.villains?.every((u) => I(g, u).dmg >= stat(g, u, 'hp'))) {
+			ar.result = 'win'
+			for (const u of ar.villains) I(g, u).zone = 'victory'
+			log(g, 'Every villain is defeated!')
+		}
 		// villain defeated
-		const v = g.insts[ar.villain]
+		const v = ar.villains ? undefined : g.insts[ar.villain]
 		const beaten = !!v && falls(g, v, v.dmg >= stat(g, ar.villain, 'hp') && !unbeatable(face(v)))
 		const after = beaten && v ? witnesses(g, { on: 'fell', area: ar.id, player: v.hit?.player, card: v.uid, hit: v.hit }) : null
 		if (v && beaten && ar.villainDeck) {
@@ -4538,7 +4545,7 @@ function targetsFor(g: Game, who: Who, ctx: Ctx, attackTag = false): number[] {
 			// whoever attacks: the ally whose attack this is, else your hero
 			const by = g.insts[ctx.src]?.zone === 'play' && C(g, ctx.src).t === 'ally' ? ctx.src : g.players[p].ident
 			const es = enemies(g, ctx.area).filter((u) => !attackTag || (!banned(g, 'attacked', u) && !banned(g, 'attack', by, ctx, u) && canToll(g, p, tolls(g, p, 'target', u))))
-			if (attackTag && !ignores(g, by, 'guard') && engaged(g, p).some((m) => kw(g, m.uid, 'guard'))) return es.filter((u) => u !== ar.villain)
+			if (attackTag && !ignores(g, by, 'guard') && engaged(g, p).some((m) => kw(g, m.uid, 'guard'))) return es.filter((u) => I(g, u).zone !== 'villain')
 			return es
 		}
 		case 'minion':
@@ -5673,6 +5680,45 @@ function stepEffect(g: Game, j: Extract<Job, { k: 'steps' }>): boolean {
 			ar.encDeck = ar.encDeck.filter((u) => !out.includes(u))
 			for (const u of out) I(g, u).zone = 'setAside'
 			if (out.length) log(g, `Setup: ${[...new Set(out.map((u) => nameOf(g, u)))].join(', ')} set aside.`)
+			return next()
+		}
+		case 'villainRow': {
+			const ar = g.areas[area]
+			const sc = scenarioById(ar.scenario)
+			const cur = I(g, ar.villain)
+			const side = cur.code.slice(-1)
+			const codes = shuffle(g, CARDS.filter((c) => c.t === 'villain' && sc?.sets.includes(c.st ?? '') && c.c.endsWith(side)).map((c) => c.c))
+			ar.villains = codes.map((code, k) => {
+				const u = k ? make(g, code, -1, area, 'villain') : cur.uid
+				I(g, u).code = code
+				I(g, u).tough = kw(g, u, 'toughness') ? 1 : 0
+				return u
+			})
+			ar.villainSeq = [codes[0]]
+			log(g, `Setup: ${codes.map((c) => card(c).n).join(', ')} stand in a row; ${card(codes[0]).n} has the active counter.`)
+			return next()
+		}
+		case 'nextVillain': {
+			const ar = g.areas[area]
+			if (ar.villains) {
+				ar.villain = ar.villains[(ar.villains.indexOf(ar.villain) + 1) % ar.villains.length]
+				log(g, `The active counter moves to ${nameOf(g, ar.villain)}.`)
+			}
+			return next()
+		}
+		case 'randomSides': {
+			const ar = g.areas[area]
+			const set = scenarioById(ar.scenario)?.sets[0]
+			const picked: number[] = []
+			for (const p of rotate(ar.players, ar.first)) {
+				const left = ar.encDeck.filter((u) => C(g, u).t === 'side_scheme' && C(g, u).st === set)
+				if (!left.length) break
+				const u = shuffle(g, left)[0]
+				ar.encDeck = ar.encDeck.filter((x) => x !== u)
+				I(g, u).zone = 'dealt'
+				picked.push(u)
+				g.jobs.push({ k: 'reveal', area, player: p, uid: u, step: 0, fromDeck: false })
+			}
 			return next()
 		}
 		case 'villainDeck': {

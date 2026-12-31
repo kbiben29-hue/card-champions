@@ -277,6 +277,10 @@ export type Step =
 	| { k: 'win' }
 	| { k: 'setAside'; what: string[] }
 	| { k: 'villainDeck' }
+	/** several villains at once, in a row (Four Horsemen): set them up, then pass the active counter along */
+	| { k: 'villainRow' }
+	| { k: 'nextVillain' }
+	| { k: 'randomSides' }
 	| { k: 'resTopDiscard' }
 	| { k: 'gainTrait'; trait: string; round?: true }
 	| { k: 'ifTrait'; trait: string; yes: Step[]; no: Step[] }
@@ -1182,6 +1186,11 @@ function sentenceCore(raw: string, names: string[], villainNames: string[]): Ste
 	if ((m = s.match(/^set (?:the |each )?(.+?) aside(?:,? out of play)?$/i)) && !/modular|encounter set/i.test(m[1]))
 		return [{ k: 'setAside', what: m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.replace(/^(the|each|every|all) /i, '').trim()).filter(Boolean) }]
 	if (/^shuffle the villains together\s*(?:\(without looking\))?\s*to create the villain deck$/i.test(s)) return [{ k: 'villainDeck' }]
+	if (/^shuffle the (?:four )?(?:\[\[)?horsemen(?:\]\])? villains, then reveal them in a row from left to right$/i.test(s)) return [{ k: 'villainRow' }]
+	// villainRow puts the counter on the leftmost villain itself
+	if (/^place the active counter on the leftmost villain(?: \(see rulebook\))?$/i.test(s)) return []
+	if (/^each player reveals a random side scheme from the .+ encounter set$/i.test(s)) return [{ k: 'randomSides' }]
+	if (/^move the active counter to the next villain$/i.test(s)) return [{ k: 'nextVillain' }]
 	if (/^advance to stage \d+A$/i.test(s)) return [{ k: 'advanceScheme' }]
 	if ((m = s.match(/^this card gets \+(\d+|X) boost icons?(?: \(\[boost\]\))?(?:,? where X is (?:equal to )?(.+?))?(?: for this activation)?$/i)))
 		return [{ k: 'boostPlus', n: m[1] === 'X' ? (m[2] ? { expr: m[2] } : 0) : Number(m[1]) }]

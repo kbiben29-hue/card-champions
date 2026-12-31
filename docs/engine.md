@@ -24,3 +24,10 @@ Moved from CLAUDE.md.
   Obligations with only an Alter-Ego Action stay in front of you: their plain orders ("Search …", "Flip …") are a When Revealed, the rest is constant text.
   Looking through piles (`PileView`, Kris's request): `pileCards()` = discards any time, decks only under a `manual` prompt (`peekLimit()`: "top N cards"); taking one is a `tool` op, `Prompt.took` shuffles the deck on Done.
   Table tools (`tool` intent) fix anything by hand; the card's box stays open after each change until Done / × (Kris's request).
+
+## Several villains at once
+
+`Area.villains` is the row (only set by the `villainRow` setup step, so older saves have none); `Area.villain` is
+whoever holds the active counter, which is what "the villain" means. `enemies()` includes the whole row; villain-phase
+activations (`counter`) take the holder when they start; `nextVillain` passes it on. None leaves play alone:
+`checkDefeats` wins when every one is out of hit points. Built for Four Horsemen (the other scenarios: F6-F8).

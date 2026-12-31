@@ -848,8 +848,21 @@ export function Board({
 			{g.mode === 'pvp' && <EnemyStrip g={g} area={1 - area} />}
 			<section className="sky">
 				<div className="group villain-group">
-					{villain && tile(villain, { size: 'v', label: true })}
-					{villain && attachments(g, villain.uid).length > 0 && <div className="attach-col">{attachments(g, villain.uid).map((a) => tile(a, { size: 's' }))}</div>}
+					{ar.villains ? (
+						<div className="villain-row">
+							{ar.villains.map((u) => (
+								<div key={u} className={`villain-seat ${u === ar.villain ? 'active' : ''}`}>
+									{tile(g.insts[u], { size: 'm', label: true })}
+									<div className="attach-row">{attachments(g, u).map((a) => tile(a, { size: 's' }))}</div>
+								</div>
+							))}
+						</div>
+					) : (
+						<>
+							{villain && tile(villain, { size: 'v', label: true })}
+							{villain && attachments(g, villain.uid).length > 0 && <div className="attach-col">{attachments(g, villain.uid).map((a) => tile(a, { size: 's' }))}</div>}
+						</>
+					)}
 					{boostCards.length > 0 && (
 						<div className="boosts">
 							{boostCards.map((b) => (

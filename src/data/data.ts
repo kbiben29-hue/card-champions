@@ -256,7 +256,7 @@ export function scenarios(): Scenario[] {
 		}
 		const schemes = CARDS.filter((c) => c.t === 'main_scheme' && c.st === set && /A$/.test(c.stage ?? '')).map((c) => c.c)
 		let special: string | undefined
-		if (names.length > 1) special = `Several villains (${names.join(', ')}): only ${vname} is put into play automatically.`
+		if (names.length > 1 && set !== 'four_horsemen') special = `Several villains (${names.join(', ')}): only ${vname} is put into play automatically.`
 		if (/Underling/i.test(contents)) special = 'Uses a chosen Underling villain: pick it on the setup screen.'
 		list.push({ id: set, name: ms.n, pack: ms.p, villainName: vname, standard, expert, schemes, sets, modular, modularCount: modularCount || (/modular/i.test(contents) ? 1 : 0), special })
 	}
