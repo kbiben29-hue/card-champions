@@ -19,7 +19,7 @@
 7. In the same commit: tick the step with the date, update "Where it stands" and `docs/ui.md`, push to main. Then give Kris the play link
    (https://kbiben29-hue.github.io/card-champions/) and the name of the next step. No Mac or Windows builds.
 
-**Where it stands (2026-12-31):** the lesson machine works (`src/ui/lesson.ts`, `chapters.ts`, `spotlight.tsx`; how it fits together: "Tutorial" in `docs/ui.md`).
+**Where it stands (2027-01-01):** the lesson machine works (`src/ui/lesson.ts`, `chapters.ts`, `spotlight.tsx`; how it fits together: "Tutorial" in `docs/ui.md`).
 Chapter 1, "Your first turn", is done (16 steps), and so is chapter 2, "The villain's turn" (12 steps, `src/ui/villainTurn.ts`): it starts after the kick and the thwart, and ends in
 round 3 as Peter Parker. Chapter 3, "Hero or alter-ego", is done too (16 steps, `src/ui/changeForm.ts`): recover, Peter's own resource, Aunt May, the threat it costs, For Justice!.
 Chapter 4, "Kinds of cards", is done (17 steps, `src/ui/cardKinds.ts`): Energy, Black Cat, Surveillance Team, Web-Shooter, Tenacity, Backflip; action, response, interrupt; the fist and wild symbols.
@@ -28,10 +28,12 @@ Chapter 6, "Stunned, confused, tough", is done (15 steps, one only if Mockingbir
 Chapter 7, "Minions and side schemes", is done (17 steps, `src/ui/sideTrouble.ts`): Spider-Tracer and Haymaker on a guard, crisis, hazard (two cards come), acceleration, a Hydra Bomber's choice, Jessica Jones clears a scheme of the player's choice.
 Chapter 8, "Nasty surprises", is done (22 steps, two only off the main path, `src/ui/surprises.ts`): the horn and the suit, a treachery that surges, Eviction Notice, an empty deck, Vulture and Highway Robbery.
 Chapter 9, "Winning and losing", is done (17 steps, one only off the main path, `src/ui/winLose.ts`): both dangers, Rhino II, defend or lose, a choice between damage and threat, the last kick. A win in a lesson has "Go on", a defeat "Take that back".
-Step 11 is a new chapter in its own file: copy the shape of `surprises.ts` or `winLose.ts` (`setup` makes the earlier moves with `apply()`, `stackHand()` deals the hand, and one `TODO` list gives every step its `done` and `back`) and of its tests.
+Chapter 10, "Getting around the app", is done (20 steps, one only off the main path, `src/ui/aroundApp.ts`): read a card, a pile, the log, Rules, Ask, Undo, drag to play, hide a question, "Your move!", table tools, leaving and coming back. Steps can wait for a window to be opened (`ui.seen`).
+Step 12 is not a chapter on the table but a guided New game (the wizard in `Screens.tsx`); chapter 10's last caption has no "Next chapter" yet, so lead to it from there.
+For a new chapter in its own file, copy the shape of `surprises.ts` or `winLose.ts` (`setup` makes the earlier moves with `apply()`, `stackHand()` deals the hand, and one `TODO` list gives every step its `done` and `back`) and of its tests.
 Already said: a status card stays until used, one of each kind, tough stops one hit but not a stun, an ally stays on the table and fights beside you, can act the turn it arrives, is ready again after your turn, takes all the damage when it blocks (the rest is lost, unless "overkill"), uses counters, "Forced" always happens, a card is paid with other cards, some cards work only for Peter or only for the hero, supports stay and are exhausted, a brain symbol makes For Justice! better, a minion attacks every round after the villain, guard, crisis, hazard, acceleration, defending leaves you tired in your next turn, what to deal with first, attachments, treacheries, surge, the obligation, the nemesis, an empty deck (an extra encounter card) and Rhino's empty deck (1 more threat every round), villain stages (leftover damage is lost), both ways to lose, counting before ending a turn, Expert is stages II and III, main schemes with more stages.
 Peter's resource and Spider-Sense show as "Resource ability" and "Interrupt ability" in the bar. For Justice! asks what paid for it: it needs a step that points at the question.
-Nick Fury (01084) can't be in a chapter yet: discarding him at the end of the round is still done by hand. Mockingbird stuns Rhino when she arrives (chapter 5 uses that in `setup`, unseen).
+Nick Fury (01084): discarding him at the end of the round is still done by hand. Chapter 10 teaches table tools with exactly that; keep him out of the others. Mockingbird stuns Rhino when she arrives (chapter 5 uses that in `setup`, unseen).
 Keep cards that interrupt (Backflip, Emergency, Great Responsibility, Enhanced Spider-Sense) out of stacked hands and draws, or they open an extra question (chapter 4 draws Backflip on purpose).
 The game always picks the payment itself, so the lesson says so. It takes resource cards first: play the card that needs one before the cheap ones. Then it goes by hand order: put a card that must be kept last.
 Check that each encounter card does what it prints before building on it (step 7 found two of Rhino's that didn't). Spider-Sense draws a card whenever Rhino attacks: count it when stacking draws. `npm run typecheck` reports 46 old errors in `src/engine`: only new ones matter.
@@ -65,7 +67,7 @@ Sideways on a phone Rhino is scrolled away: never say "drag it onto Rhino", and 
 
 ## Part 4: ready for real games
 
-- [ ] **11. Chapter: getting around the app.** Hold or tap a card to read it, drag to play, swipe back to close, piles, the log, Rules, Ask, table tools for a card done by hand, Undo.
+- [x] **11. Chapter: getting around the app.** (done 2027-01-01) Hold or tap a card to read it, drag to play, swipe back to close, piles, the log, Rules, Ask, table tools for a card done by hand, Undo.
 - [ ] **12. Your first real game.** A guided New game: ways to play, a few easy heroes and villains to tap first, what the four aspects are good at, Standard or Expert, modular sets.
 - [ ] **13. A coach.** After the lessons, and for any solo game if switched on: one suggested move with the reason (a danger of losing first, then threat, minions, the villain). Never played for you.
   Test that the suggestion is always allowed. `autoplay.ts` is too weak to copy its choices.

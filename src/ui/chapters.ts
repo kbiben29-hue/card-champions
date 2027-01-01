@@ -4,6 +4,7 @@ import { scenarioById } from '../data/data'
 import { deckCodes, preconDeck } from '../engine/decks'
 import { newGame, type Game } from '../engine/engine'
 import { ALLIES, alliesSetup } from './allies'
+import { AROUND_APP, aroundSetup } from './aroundApp'
 import { CARD_KINDS, cardKindsSetup } from './cardKinds'
 import { CHANGE_FORM, changeFormSetup } from './changeForm'
 import { FIRST_TURN, firstTurnSetup, type LessonStep, type LessonUI } from './lesson'
@@ -111,6 +112,15 @@ export const CHAPTERS: Chapter[] = [
 		seed: 20270109,
 		setup: winLoseSetup,
 		steps: WIN_LOSE,
+	},
+	{
+		key: 'around-app',
+		title: 'Getting around the app',
+		about: 'Read cards, look back, undo a slip, and help a card along.',
+		face: '01084',
+		seed: 20270110,
+		setup: aroundSetup,
+		steps: AROUND_APP,
 	},
 ]
 

@@ -99,8 +99,11 @@ export function Board({
 }) {
 	// the guided lesson: its step, saved so it is still there after a reload
 	const [lk, setLkRaw] = useState(() => (chapter ? loadPlace(chapter.steps) : 0))
+	// what was opened since the step began, for the steps that wait for it
+	const [seen, setSeen] = useState<string[]>([])
 	const setLk = (n: number) => {
 		setLkRaw(n)
+		setSeen([])
 		if (chapter) savePlace(chapter.steps, n)
 	}
 	const lessonOn = !!chapter && lk < chapter.steps.length
@@ -138,6 +141,11 @@ export function Board({
 	}, [g.log.length, tips])
 	const me = viewer
 	const pl = g.players[me]
+	useEffect(() => {
+		if (!lessonOn) return
+		const now = [sel !== null && 'card', sel !== null && pl.hand.includes(sel) && 'hand', openPile && 'pile', showLog && 'log', showRef && 'rules'].filter((x): x is string => !!x)
+		if (now.length) setSeen((o) => [...o, ...now])
+	}, [sel, openPile, showLog, showRef])
 	const area = pl.area
 	const ar = g.areas[area]
 	const head: Prompt | undefined = g.queue[0]
@@ -663,7 +671,7 @@ export function Board({
 				<Caption>Your deck</Caption>
 				<div className="piles mine">
 					{deckPile()}
-					<Pile label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} onTap={look('discard')} />
+					<Pile name="discard" label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} onTap={look('discard')} />
 					{spell}
 				</div>
 			</section>
@@ -700,11 +708,11 @@ export function Board({
 
 	const statusBar = (
 		<div className="topbar">
-			<button onClick={onMenu} title="Menu">
+			<button onClick={onMenu} title="Menu" data-tool="menu">
 				☰<span className="wide-only"> Menu</span>
 			</button>
 			{onUndo && (
-				<button onClick={onUndo} title="Undo">
+				<button onClick={() => (setSeen((o) => [...o, 'undo']), onUndo())} title="Undo" data-tool="undo">
 					↶<span className="wide-only"> Undo</span>
 				</button>
 			)}
@@ -728,10 +736,10 @@ export function Board({
 			)}
 			{netBadge}
 			<span className="grow" />
-			<button className={showRef ? 'on' : ''} onClick={() => setShowRef(!showRef)}>
+			<button data-tool="rules" className={showRef ? 'on' : ''} onClick={() => setShowRef(!showRef)}>
 				Rules
 			</button>
-			<button className={showLog ? 'on' : ''} onClick={() => setShowLog(!showLog)}>
+			<button data-tool="log" className={showLog ? 'on' : ''} onClick={() => setShowLog(!showLog)}>
 				Log
 			</button>
 		</div>
@@ -980,7 +988,7 @@ export function Board({
 						</div>
 						<div className="piles small">
 							{deckPile(true)}
-							<Pile label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} onTap={look('discard')} />
+							<Pile name="discard" label="Discard" n={pl.discard.length} code={pl.discard.length ? g.insts[pl.discard[pl.discard.length - 1]].code : undefined} onTap={look('discard')} />
 							{spell}
 						</div>
 					</div>
@@ -1058,7 +1066,7 @@ export function Board({
 				</>,
 				document.body,
 			)}
-			{lessonOn && !intro && <Lesson chapter={chapter} g={g} ui={{ aiming: !!aim, ending }} k={lk} setK={setLk} onHome={onMenu} onChapter={(c) => onChapter?.(c)} />}
+			{lessonOn && !intro && <Lesson chapter={chapter} g={g} ui={{ aiming: !!aim, ending, seen }} k={lk} setK={setLk} onHome={onMenu} onChapter={(c) => onChapter?.(c)} />}
 			<div className="trays">
 				{prompt}
 				{waiting}

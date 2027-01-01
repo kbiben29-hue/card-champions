@@ -5,6 +5,7 @@ import { card, scenarioById } from '../data/data'
 import { allyLimit, apply, attackTargets, handSize, payFor, stat, threshold, thwartTargets, type Game, type Intent } from '../engine/engine'
 import { CHAPTERS, doneFrom, lessonAt, placeFrom, placeKey, practiceGame, stepBefore } from './chapters'
 import { ALLIES, ALLIES_HAND } from './allies'
+import { AROUND_APP, AROUND_HAND } from './aroundApp'
 import { CARD_KINDS, KINDS_HAND } from './cardKinds'
 import { CHANGE_FORM, HAND } from './changeForm'
 import { FIRST_HAND, FIRST_TURN, type LessonStep } from './lesson'
@@ -1010,5 +1011,98 @@ test('chapter 9: the other way to lose, undo, and wandering off', () => {
 		}
 		assert.equal(x.phase, 'over', `${name}: ${seen}`)
 		assert.equal(step(x, 'free'), x.winner === 'heroes' ? 'won' : 'free', name)
+	}
+})
+
+// ------------------------------------------------------------------ chapter 10: getting around the app
+
+const TURN10: Record<string, (g: Game) => Intent> = {
+	flip: () => ({ t: 'flip', player: 0 }),
+	fury: playIt('01084'),
+	choose: () => answer(2),
+	yours: () => answer(1),
+	end: () => ({ t: 'endTurn', player: 0, discard: [] }),
+	question: () => answer(null),
+	leave: (g) => ({ t: 'tool', player: 0, uid: Object.values(g.insts).find((x) => x.code === '01084')!.uid, op: 'discard' }),
+}
+/** The steps that wait until something was opened, and what. */
+const LOOKS: Record<string, string> = { read: 'card', pile: 'pile', log: 'log', rules: 'rules', look: 'hand' }
+
+/** Plays chapter 10 with undo and windows; `moves` are what this player does differently, once each. */
+function around(other: Record<string, (g: Game) => Intent> = {}, see: (key: string, g: Game) => void = () => {}) {
+	const moves = { ...other }
+	const history = [practiceGame(CHAPTERS[9])]
+	let k = 0
+	let seen: string[] = []
+	const shown: string[] = []
+	for (let n = 0; n < 80; n++) {
+		const g = history.at(-1)!
+		const to = lessonAt(AROUND_APP, g, k, { ...UI, seen })
+		if (to !== k) seen = []
+		k = to
+		const s = AROUND_APP[k]
+		if (shown.at(-1) !== s.key) shown.push(s.key)
+		see(s.key, g)
+		if (s.target) assert.notEqual(s.target(g), null, `${s.key} points at nothing`)
+		bodyOf(AROUND_APP, s.key, g)
+		if (k === AROUND_APP.length - 1) return { g, shown }
+		const move = moves[s.key] ?? TURN10[s.key]
+		if (moves[s.key]) {
+			history.push(apply(g, move(g)))
+			delete moves[s.key]
+		} else if (s.next) k++
+		else if (LOOKS[s.key]) seen.push(LOOKS[s.key])
+		else if (s.key === 'undo') (history.pop(), seen.push('undo'))
+		else history.push(apply(g, move(g)))
+	}
+	assert.fail(`stuck: ${shown}`)
+}
+
+test('chapter 10: every step comes and is true', () => {
+	const { shown } = around({}, (key, g) => {
+		const p = g.players[0]
+		if (key === 'story') {
+			assert.deepEqual([g.round, g.phase, p.form, g.queue.length], [2, 'player', 'alter', 0])
+			assert.deepEqual(p.hand.map((u) => g.insts[u].code), AROUND_HAND)
+		}
+		if (key === 'pile') assert.ok(p.discard.length >= 4 && g.areas[0].encDiscard.length > 0)
+		if (key === 'undo') assert.throws(() => apply(g, { t: 'flip', player: 0 })) // once a turn
+		if (key === 'fury') assert.match(bodyOf(AROUND_APP, key, g), /Paying now: Strength, Energy\.$/)
+		if (key === 'choose') assert.equal((g.queue[0] as { options: string[] }).options.length, 3)
+		// Nick Fury's last line is still done by hand; if this fails because he now leaves by himself, the chapter needs another card
+		if (key === 'yours') assert.match((g.queue[0] as { lines: string[] }).lines.join(), /end of the round/)
+		if (key === 'leave') assert.deepEqual([g.round, g.phase, g.queue.length], [3, 'player', 0])
+		if (key === 'tools') assert.ok(p.discard.some((u) => g.insts[u].code === '01084'))
+	})
+	assert.deepEqual(shown, AROUND_APP.map((s) => s.key).filter((k) => k !== 'question'))
+})
+
+test('chapter 10: undo, a reload, and wandering off', () => {
+	const step = (g: Game, from: string, seen: string[] = []) => AROUND_APP[lessonAt(AROUND_APP, g, AROUND_APP.findIndex((s) => s.key === from), { ...UI, seen })].key
+	let g = practiceGame(CHAPTERS[9])
+	assert.equal(step(g, 'log'), 'log') // what was opened is forgotten on a reload: it only waits for its own window
+	assert.equal(step(g, 'undo'), 'flip')
+	assert.equal(step(g, 'undo', ['undo']), 'look')
+	for (const key of ['fury', 'choose', 'yours', 'end', 'leave']) {
+		for (const s of AROUND_APP.slice(AROUND_APP.findIndex((s) => s.key === key) + 1)) assert.equal(step(g, s.key).replace('help', 'yours'), key, `${key} undone, from ${s.key}`)
+		g = apply(g, TURN10[key](g))
+	}
+	const ways: Record<string, Record<string, (g: Game) => Intent>> = {
+		'ends at once': { read: TURN10.end },
+		'plays him at once': { read: TURN10.fury },
+		'plays him from his window': { look: TURN10.fury },
+		'fights as Spider-Man': { look: TURN10.flip, question: TURN10.question },
+		'less threat': { choose: () => answer(0) },
+		'three cards': { choose: () => answer(1) },
+		'kicks first': { undo: playIt('01005') },
+		'sends him away early': { end: (x) => (Object.values(x.insts).some((i) => i.code === '01084' && i.zone === 'play') ? TURN10.leave(x) : TURN10.end(x)) },
+	}
+	for (const [name, moves] of Object.entries(ways)) {
+		try {
+			const r = around(moves)
+			assert.equal(r.shown.at(-1), 'recap', name)
+		} catch (e) {
+			assert.fail(`${name}: ${(e as Error).message}`)
+		}
 	}
 })

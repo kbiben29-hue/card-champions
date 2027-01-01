@@ -10,6 +10,8 @@ export interface LessonUI {
 	aiming: boolean
 	/** "End turn" was tapped once: choosing cards to discard. */
 	ending: boolean
+	/** What was opened or tapped since this step began: card, hand (a card in hand), pile, log, rules, undo. */
+	seen?: string[]
 }
 export interface LessonStep {
 	/** The saved place: never change it. */

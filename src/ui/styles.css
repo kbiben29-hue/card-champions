@@ -6107,7 +6107,7 @@ div.textcard.f-bas {
 }
 /* a window the player opened comes first; the lesson is back when it closes */
 body:has(.tabletop .viewer, .tabletop .reference, .log.floating, .pile-view, .pv-big, .gameover, .modal) .lesson,
-body:has(.ask-back) .lesson {
+body:has(.ask-back, .manual-pop-wrap) .lesson {
 	display: none;
 }
 .learn-screen h2 {
