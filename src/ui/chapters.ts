@@ -9,6 +9,7 @@ import { CHANGE_FORM, changeFormSetup } from './changeForm'
 import { FIRST_TURN, firstTurnSetup, type LessonStep, type LessonUI } from './lesson'
 import { SIDE_TROUBLE, sideTroubleSetup } from './sideTrouble'
 import { STATUSES, statusesSetup } from './statuses'
+import { SURPRISES, surprisesSetup } from './surprises'
 import { VILLAIN_TURN, villainTurnSetup } from './villainTurn'
 
 export interface Chapter {
@@ -91,6 +92,15 @@ export const CHAPTERS: Chapter[] = [
 		seed: 20270105,
 		setup: sideTroubleSetup,
 		steps: SIDE_TROUBLE,
+	},
+	{
+		key: 'surprises',
+		title: 'Nasty surprises',
+		about: 'Gear for Rhino, trouble at home, an old enemy and an empty deck.',
+		face: '01167',
+		seed: 20270107,
+		setup: surprisesSetup,
+		steps: SURPRISES,
 	},
 ]
 

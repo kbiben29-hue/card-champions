@@ -10,6 +10,7 @@ import { CHANGE_FORM, HAND } from './changeForm'
 import { FIRST_HAND, FIRST_TURN, type LessonStep } from './lesson'
 import { SIDE_TROUBLE, TROUBLE_HAND } from './sideTrouble'
 import { STATUSES, STATUS_HAND } from './statuses'
+import { SURPRISE_HAND, SURPRISES } from './surprises'
 import { VILLAIN_TURN } from './villainTurn'
 
 const UI = { aiming: false, ending: false }
@@ -762,4 +763,126 @@ test('chapter 7: undo goes back, wandering off goes on', () => {
 	// going home
 	const home = go(apply(start, { t: 'flip', player: 0 }), 'end')
 	assert.ok(['bomber', 'accel'].includes(step(home, 'tracer')))
+})
+
+const cardAt = (g: Game, code: string) => Object.values(g.insts).find((x) => x.code === code && ['attached', 'engaged', 'side', 'play'].includes(x.zone))
+const TURN8: Record<string, (g: Game) => Intent> = {
+	horn: (g) => ({ t: 'ability', player: 0, uid: cardAt(g, '01100')!.uid, ab: 0 }),
+	suit: strike,
+	punch: playIt('01087'),
+	end: () => ({ t: 'endTurn', player: 0, discard: [] }),
+	charge: () => answer(null),
+	home: () => answer(0),
+	rent: () => answer(0),
+	aid: playIt('01086'),
+	empty: (g) => ({ t: 'ability', player: 0, uid: cardAt(g, '01091')!.uid, ab: 0 }),
+	night: () => ({ t: 'endTurn', player: 0, discard: [] }),
+	suitup: () => ({ t: 'flip', player: 0 }),
+	kick: playIt('01005'),
+	thwart: (g) => ({ t: 'basic', player: 0, power: 'thwart', target: cardAt(g, '01166')!.uid }),
+}
+/** The move, and then the card's target if the game asks for one. */
+const TARGET8: Record<string, (g: Game) => number> = { punch: (g) => g.areas[0].villain, aid: (g) => g.players[0].ident, kick: (g) => cardAt(g, '01167')!.uid }
+/** One thing at a time: the card, then the answer. */
+const MOVES8 = Object.fromEntries(Object.keys(TURN8).map((k) => [k, (g: Game) => (g.queue[0]?.kind === 'target' ? answer(TARGET8[k](g)) : TURN8[k](g))]))
+const do8 = (g: Game, key: string) => {
+	const x = g.queue[0]?.kind === 'target' ? g : apply(g, TURN8[key](g))
+	return x.queue[0]?.kind === 'target' && TARGET8[key] ? apply(x, answer(TARGET8[key](g))) : x
+}
+
+test('chapter 8: every step comes and is true', () => {
+	const { g: over, shown } = follow(
+		(key, g) => {
+			const p = g.players[0]
+			const id = g.insts[p.ident]
+			const main = g.insts[g.areas[0].main]
+			const rhino = g.areas[0].villain
+			const body = bodyOf(SURPRISES, key, g)
+			if (key === 'story') {
+				assert.deepEqual([g.round, g.phase, p.form, id.ex, id.dmg, main.thr, g.insts[rhino].dmg], [3, 'player', 'hero', false, 2, 0, 0])
+				assert.deepEqual(p.hand.map((u) => g.insts[u].code), SURPRISE_HAND)
+			}
+			if (key === 'horn') assert.equal(stat(g, rhino, 'atk'), 3)
+			if (key === 'suit') {
+				assert.equal(stat(g, rhino, 'atk'), 2)
+				assert.match(card('01098').x!, /at least 5 damage here, discard/)
+			}
+			if (key === 'punch') assert.match(body, /has 2 damage/)
+			if (key === 'end') assert.deepEqual([cardAt(g, '01098'), g.insts[rhino].dmg, p.hand.length], [undefined, 0, 0])
+			if (key === 'charge') assert.match(body, /have 8 hit points/)
+			if (key === 'treachery') assert.equal(g.insts[g.areas[0].encDiscard.at(-1)!].code, '01104')
+			if (key === 'rent') {
+				assert.equal(p.form, 'alter')
+				assert.match(body, /Exhaust Peter/)
+			}
+			if (key === 'aid') {
+				assert.deepEqual([g.round, id.ex, id.dmg, p.deck.length, p.hand.length], [4, true, 4, 0, 6])
+				assert.match(body, /exhausted.*Paying now: Heroic Intuition\./)
+				assert.ok(!Object.values(g.insts).some((x) => x.code === '01165' && ['encDeck', 'encDiscard'].includes(x.zone)))
+			}
+			if (key === 'empty') assert.deepEqual([id.dmg, p.deck.length], [2, 0])
+			if (key === 'extra') assert.deepEqual([p.discard.length, Object.values(g.insts).filter((x) => x.zone === 'dealt').map((x) => x.code)], [0, ['01190']])
+			if (key === 'nemesis') {
+				assert.deepEqual([g.round, p.form, id.ex, id.dmg, main.thr], [5, 'alter', false, 2, 3])
+				assert.match(body, /Lucky/)
+			}
+			if (key === 'robbery') assert.equal(Object.values(g.insts).filter((x) => x.owner === 0 && x.host === cardAt(g, '01166')!.uid).length, 1)
+			if (key === 'kick') assert.match(body, /has 4 hit points.*(Paying now: .+|pick who gets it)\./)
+			if (key === 'thwart') {
+				assert.equal(cardAt(g, '01167'), undefined)
+				assert.match(body, /has 3 threat/)
+				assert.ok(thwartTargets(g, 0).includes(cardAt(g, '01166')!.uid))
+			}
+		},
+		CHAPTERS[7],
+		MOVES8,
+	)
+	assert.deepEqual([...new Set(shown)], SURPRISES.map((s) => s.key).filter((k) => !['help', 'early'].includes(k)))
+	assert.equal(cardAt(over, '01166')!.thr, 2)
+})
+
+test('chapter 8: undo goes back, wandering off goes on', () => {
+	const step = (g: Game, from: string) => SURPRISES[lessonAt(SURPRISES, g, SURPRISES.findIndex((s) => s.key === from), UI)].key
+	const go = (g: Game, ...keys: string[]) => keys.reduce(do8, g)
+	const start = practiceGame(CHAPTERS[7])
+	let g = start
+	for (const key of Object.keys(TURN8)) {
+		for (const s of SURPRISES.slice(SURPRISES.findIndex((s) => s.key === key) + 1)) assert.equal(step(g, s.key), key, `${key} undone, from ${s.key}`)
+		g = go(g, key)
+	}
+	assert.equal(step(g, 'thwart'), 'decks')
+	// Every other way to answer and to skip moves: the lesson never gets stuck and never throws.
+	// Only leaving Rhino his gear and taking the harder answers too can lose the game
+	const ways: [string, string[], (g: Game) => Intent][] = [
+		['ends at once', [], TURN8.end],
+		['keeps the suit', ['horn'], TURN8.end],
+		['stays a hero', ['horn', 'suit', 'punch', 'end', 'charge'], () => answer(1)],
+		['loses a card', ['horn', 'suit', 'punch', 'end', 'charge', 'home'], () => answer(1)],
+		['defends', ['horn', 'suit', 'punch', 'end'], (x) => answer(x.players[0].ident)],
+		['no first aid', ['horn', 'suit', 'punch', 'end', 'charge', 'home', 'rent'], TURN8.empty],
+		['leaves the deck empty', ['horn', 'suit', 'punch', 'end', 'charge', 'home', 'rent', 'aid'], TURN8.night],
+		['goes home first', [], TURN8.suitup],
+	]
+	for (const [name, before, move] of ways)
+		for (const last of [0, 1]) {
+			let x = go(start, ...before)
+			x = apply(x, move(x))
+			let k = 0
+			const seen: string[] = []
+			for (let n = 0; n < 60 && k < SURPRISES.length - 1; n++) {
+				k = lessonAt(SURPRISES, x, k, UI)
+				const s = SURPRISES[k]
+				seen.push(s.key)
+				bodyOf(SURPRISES, s.key, x)
+				if (s.target) assert.notEqual(s.target(x), null, `${name}: ${s.key} points at nothing`)
+				if (s.next) k++
+				else if (s.key === 'help' || s.key === 'rent') {
+					const q = x.queue[0]
+					x = apply(x, answer(q.kind === 'choose' ? Math.min(last, q.options.length - 1) : q.kind === 'defend' && (last || stat(x, x.players[0].ident, 'hp') - x.insts[x.players[0].ident].dmg <= 5) ? (q.options[0] ?? null) : null))
+				} else x = s.key === 'early' ? apply(x, TURN8.suitup(x)) : do8(x, s.key)
+				if (x.phase === 'over') break
+			}
+			if (x.phase === 'over') assert.ok(name === 'keeps the suit' && last, `${name}: lost (${seen}) ${x.log.slice(-12).map((l) => l.t).join(' / ')}`)
+			else assert.equal(SURPRISES[k].key, 'recap', `${name}: ${seen}`)
+		}
 })
