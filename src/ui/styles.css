@@ -5474,6 +5474,24 @@ div.textcard.f-bas {
 	font-size: 17px;
 	margin: 0 0 14px;
 }
+@media (max-height: 500px) {
+	.go-art {
+		width: 90px;
+		margin-top: -30px;
+	}
+	.go-word {
+		font-size: 56px !important;
+	}
+}
+.go-btns {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 10px;
+}
+.go-btns button {
+	min-height: 44px;
+}
 .confetti i {
 	position: absolute;
 	top: -20px;
@@ -6161,11 +6179,12 @@ body:has(.ask-back) .lesson {
 	color: #1b1b24;
 	font-weight: 700;
 }
-/* the tutorial says "tap Crowd Control" (chapter 7) and “tap Vulture” (chapter 8): sideways, the question would lie
+/* the tutorial says "tap Crowd Control" (chapter 7), “tap Vulture” (chapter 8) and “tap Rhino” (chapter 9): sideways, the question would lie
    over that very card. The whole .trays box goes, or it still catches the tap */
 @media (max-height: 500px) {
 	body:has(.lesson.at-choose .lesson-spot) .tabletop .trays:has(.tray.k-target),
-	body:has(.lesson.at-kick .lesson-spot) .tabletop .trays:has(.tray.k-target) {
+	body:has(.lesson.at-kick .lesson-spot) .tabletop .trays:has(.tray.k-target),
+	body:has(.lesson.at-finish .lesson-spot) .tabletop .trays:has(.tray.k-target) {
 		visibility: hidden;
 	}
 }

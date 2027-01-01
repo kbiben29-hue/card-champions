@@ -11,6 +11,7 @@ import { SIDE_TROUBLE, sideTroubleSetup } from './sideTrouble'
 import { STATUSES, statusesSetup } from './statuses'
 import { SURPRISES, surprisesSetup } from './surprises'
 import { VILLAIN_TURN, villainTurnSetup } from './villainTurn'
+import { WIN_LOSE, winLoseSetup } from './winLose'
 
 export interface Chapter {
 	/** Saved with the practice game and the ticks: never change it. */
@@ -101,6 +102,15 @@ export const CHAPTERS: Chapter[] = [
 		seed: 20270107,
 		setup: surprisesSetup,
 		steps: SURPRISES,
+	},
+	{
+		key: 'win-lose',
+		title: 'Winning and losing',
+		about: 'Both ways to lose, how close they are, and how to finish Rhino.',
+		face: '01095',
+		seed: 20270109,
+		setup: winLoseSetup,
+		steps: WIN_LOSE,
 	},
 ]
 

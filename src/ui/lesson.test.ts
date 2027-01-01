@@ -12,6 +12,7 @@ import { SIDE_TROUBLE, TROUBLE_HAND } from './sideTrouble'
 import { STATUSES, STATUS_HAND } from './statuses'
 import { SURPRISE_HAND, SURPRISES } from './surprises'
 import { VILLAIN_TURN } from './villainTurn'
+import { LAST_HAND, WIN_LOSE } from './winLose'
 
 const UI = { aiming: false, ending: false }
 const ENDING = { ...UI, ending: true }
@@ -885,4 +886,129 @@ test('chapter 8: undo goes back, wandering off goes on', () => {
 			if (x.phase === 'over') assert.ok(name === 'keeps the suit' && last, `${name}: lost (${seen}) ${x.log.slice(-12).map((l) => l.t).join(' / ')}`)
 			else assert.equal(SURPRISES[k].key, 'recap', `${name}: ${seen}`)
 		}
+})
+
+// ------------------------------------------------------------------ chapter 9: winning and losing
+
+const TURN9: Record<string, (g: Game) => Intent> = {
+	justice: (g) => (g.queue[0]?.kind === 'target' ? answer(g.areas[0].main) : playIt('01060')(g)),
+	brain: () => answer(0),
+	small: strike,
+	kick: playIt('01005'),
+	end: () => ({ t: 'endTurn', player: 0, discard: [] }),
+	defend: (g) => answer(g.players[0].ident),
+	bomber: () => answer(1),
+	finish: (g) => (g.queue[0]?.kind === 'target' ? answer(g.areas[0].villain) : playIt('01005')(g)),
+}
+const do9 = (g: Game, key: string) => {
+	const x = apply(g, TURN9[key](g))
+	return key === 'finish' && x.queue[0]?.kind === 'target' ? apply(x, TURN9.finish(x)) : x
+}
+
+test('chapter 9: every step comes and is true', () => {
+	const { g: over, shown } = follow(
+		(key, g) => {
+			const p = g.players[0]
+			const id = g.insts[p.ident]
+			const main = g.insts[g.areas[0].main]
+			const rhino = g.insts[g.areas[0].villain]
+			const body = bodyOf(WIN_LOSE, key, g)
+			if (key === 'story') {
+				assert.deepEqual([g.round, g.phase, p.form, id.ex, id.conf, rhino.tough, rhino.code], [3, 'player', 'hero', false, 0, 0, '01094'])
+				assert.deepEqual(p.hand.map((u) => g.insts[u].code), LAST_HAND)
+				assert.equal(g.areas[0].villainSeq.length, 2)
+			}
+			if (key === 'hearts') assert.match(body, /have 4 hit points left.*hits for 2,/)
+			if (key === 'plan') assert.match(body, /^5 threat, and at 7/)
+			if (key === 'justice') assert.match(body, /Paying now: Genius\./)
+			if (key === 'brain') assert.match(body, /answer is yes/)
+			if (key === 'small') {
+				assert.equal(main.thr, 1)
+				assert.match(body, /has 2 hit points left.*attack for 2,/)
+			}
+			if (key === 'stage') {
+				assert.deepEqual([rhino.code, rhino.dmg], ['01095', 0])
+				assert.match(body, /15 hit points, and he hits for 3\./)
+			}
+			if (key === 'arrives') assert.ok(foe(g, '01107'))
+			if (key === 'kick') assert.match(body, /Paying now: Strength, Energy\./)
+			if (key === 'end') assert.match(body, /needs 6 more.*hits for 3 plus.*have 4 hit points/)
+			if (key === 'defend') {
+				assert.match(body, /hits for 3,.*have 4 hit points.*blocks 3\./)
+				// taking it really is the end
+				const lost = apply(g, answer(null))
+				assert.deepEqual([lost.phase, lost.winner], ['over', 'villain'])
+			}
+			if (key === 'bomber') {
+				assert.match(body, /have 2 hit points left.*room for 5 more.*would finish you/)
+				const q = g.queue[0]
+				assert.ok(q.kind === 'choose' && /2 damage/.test(q.options[0]) && /1 threat/.test(q.options[1]))
+				assert.equal(apply(g, answer(0)).winner, 'villain')
+			}
+			if (key === 'finish' && !g.queue[0]) {
+				assert.match(body, /has 7 hit points left.*Paying now: \w/)
+				assert.ok(inHand(g, '01086'), 'First Aid is there to be tempted by')
+			}
+			if (key === 'won') assert.deepEqual([g.phase, g.winner], ['over', 'heroes'])
+		},
+		CHAPTERS[8],
+		TURN9,
+	)
+	assert.deepEqual([...new Set(shown)], WIN_LOSE.map((s) => s.key).filter((k) => k !== 'free'))
+	assert.equal(over.winner, 'heroes')
+})
+
+test('chapter 9: the other way to lose, undo, and wandering off', () => {
+	const step = (g: Game, from: string) => WIN_LOSE[lessonAt(WIN_LOSE, g, WIN_LOSE.findIndex((s) => s.key === from), UI)].key
+	const go = (g: Game, ...keys: string[]) => keys.reduce(do9, g)
+	const start = practiceGame(CHAPTERS[8])
+	let g = start
+	for (const key of Object.keys(TURN9)) {
+		for (const s of WIN_LOSE.slice(WIN_LOSE.findIndex((s) => s.key === key) + 1)) assert.equal(step(g, s.key), key, `${key} undone, from ${s.key}`)
+		g = go(g, key)
+	}
+	assert.equal(step(g, 'finish'), 'won')
+	// 7 threat is the end, right then, as the lesson says
+	const plan = structuredClone(go(start, 'justice', 'brain', 'small', 'kick'))
+	plan.insts[plan.areas[0].main].thr = 6
+	assert.equal(go(plan, 'end').winner, 'villain')
+	// a defeat waits at "free" (behind the Defeat window); taking it back returns to the question
+	const asked = go(start, 'justice', 'brain', 'small', 'kick', 'end')
+	assert.equal(step(apply(asked, answer(null)), 'defend'), 'free')
+	assert.equal(step(asked, 'free'), 'defend')
+	// whatever else he does, the lesson goes on and points at something, until the game is over
+	const ways: [string, string[], (g: Game) => Intent][] = [
+		['ends at once', [], TURN9.end],
+		['kicks first', [], TURN9.kick],
+		['goes home', [], () => ({ t: 'flip', player: 0 })],
+		['thwarts instead', ['justice', 'brain'], (x) => ({ t: 'basic', player: 0, power: 'thwart', target: x.areas[0].main })],
+		['says no', ['justice'], () => answer(1)],
+		['keeps the kick', ['justice', 'brain', 'small'], TURN9.end],
+		['ends before the last kick', ['justice', 'brain', 'small', 'kick', 'end', 'defend', 'bomber'], TURN9.end],
+		['kicks the Bomber', ['justice', 'brain', 'small', 'kick', 'end', 'defend', 'bomber'], TURN9.kick],
+	]
+	for (const [name, before, move] of ways) {
+		let x = go(start, ...before)
+		x = apply(x, move(x))
+		if (name === 'kicks the Bomber') x = apply(x, answer(foe(x, '01110')!.uid))
+		let k = 0
+		const seen: string[] = []
+		for (let n = 0; n < 80 && x.phase !== 'over'; n++) {
+			k = lessonAt(WIN_LOSE, x, k, UI)
+			const s = WIN_LOSE[k]
+			seen.push(s.key)
+			assert.ok(!['won', 'others', 'recap'].includes(s.key), `${name}: ${seen}`)
+			bodyOf(WIN_LOSE, s.key, x)
+			if (s.target) assert.notEqual(s.target(x), null, `${name}: ${s.key} points at nothing`)
+			if (s.next) k++
+			else if (s.key !== 'free') x = do9(x, s.key)
+			else {
+				const q = x.queue[0]
+				if (q) x = apply(x, answer(q.kind === 'choose' ? 0 : ((q as { options?: number[] }).options?.[0] ?? null)))
+				else x = apply(x, x.players[0].form === 'hero' && !x.insts[x.players[0].ident].ex && attackTargets(x, 0).length ? { t: 'basic', player: 0, power: 'attack', target: attackTargets(x, 0)[0] } : TURN9.end(x))
+			}
+		}
+		assert.equal(x.phase, 'over', `${name}: ${seen}`)
+		assert.equal(step(x, 'free'), x.winner === 'heroes' ? 'won' : 'free', name)
+	}
 })

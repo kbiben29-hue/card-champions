@@ -104,6 +104,11 @@ export function Board({
 		if (chapter) savePlace(chapter.steps, n)
 	}
 	const lessonOn = !!chapter && lk < chapter.steps.length
+	// the victory screen was closed, to see the lesson's last steps
+	const [endSeen, setEndSeen] = useState(false)
+	useEffect(() => {
+		if (g.phase !== 'over') setEndSeen(false)
+	}, [g.phase])
 	const [sel, setSel] = useState<number | null>(null)
 	const [aim, setAim] = useState<Aim | null>(null)
 	const [err, setErr] = useState<string | null>(null)
@@ -734,7 +739,7 @@ export function Board({
 
 	// a gentle warning: in hero form with little health left, the villain will attack you
 	const hp0 = g.insts[pl.ident] ? stat(g, pl.ident, 'hp') - g.insts[pl.ident].dmg : 0
-	const lowHp = myTurn && pl.form === 'hero' && !pl.flippedThisRound && hp0 <= Math.max(3, Math.ceil(stat(g, pl.ident, 'hp') * 0.4))
+	const lowHp = myTurn && !lessonOn && pl.form === 'hero' && !pl.flippedThisRound && hp0 <= Math.max(3, Math.ceil(stat(g, pl.ident, 'hp') * 0.4))
 	const mustDo = myTurn ? forcedLeft(g, me).map((o) => nameOf(g, o.uid)) : []
 	const forcedNote = mustDo.length > 0 && <span className="hint warn">Forced Action still to use: {mustDo.join(', ')}. Use it when it suits you, or it happens before the player phase ends.</span>
 	const actionBar = myTurn && !aim && (
@@ -798,7 +803,7 @@ export function Board({
 			startAim={(a) => (setSel(null), setAim(a))}
 		/>
 	)
-	const over = g.phase === 'over' && <GameOver g={g} me={me} onMenu={onMenu} />
+	const over = g.phase === 'over' && !(lessonOn && endSeen) && <GameOver g={g} me={me} onMenu={onMenu} onGoOn={lessonOn ? () => setEndSeen(true) : undefined} onTakeBack={lessonOn ? onUndo : undefined} />
 
 	if (layout === 'console')
 		return (

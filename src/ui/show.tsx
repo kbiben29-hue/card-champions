@@ -105,7 +105,8 @@ export function Floaters({ items }: { items: Floater[] }) {
 
 // ───────── game over ─────────
 
-export function GameOver({ g, me, onMenu }: { g: Game; me: number; onMenu: () => void }) {
+/** In a lesson, a win goes on to its last steps and a defeat can be taken back. */
+export function GameOver({ g, me, onMenu, onGoOn, onTakeBack }: { g: Game; me: number; onMenu: () => void; onGoOn?: () => void; onTakeBack?: () => void }) {
 	const ar = g.areas[g.players[me]?.area ?? 0]
 	const won = g.mode === 'coop' ? g.winner === 'heroes' : ar.result === 'win'
 	const vCode = ar.villainSeq?.[ar.villainSeq.length - 1] ?? g.insts[ar.villain]?.code
@@ -131,9 +132,21 @@ export function GameOver({ g, me, onMenu }: { g: Game; me: number; onMenu: () =>
 							: `${vCode ? card(vCode).n : 'The villain'} got away with it this time.`
 						: `${g.winner} take the day in round ${g.round}.`}
 				</p>
-				<button className="primary" onClick={onMenu}>
-					Back to the menu
-				</button>
+				<div className="go-btns">
+					{won && onGoOn && (
+						<button className="primary" onClick={onGoOn}>
+							Go on
+						</button>
+					)}
+					{!won && onTakeBack && (
+						<button className="primary" onClick={onTakeBack}>
+							Take that back
+						</button>
+					)}
+					<button className={(won ? onGoOn : onTakeBack) ? '' : 'primary'} onClick={onMenu}>
+						Back to the menu
+					</button>
+				</div>
 			</div>
 		</div>
 	)

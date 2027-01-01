@@ -27,8 +27,8 @@ export function Lesson({ chapter, g, ui, k, setK, onHome, onChapter }: { chapter
 		if (at !== k) setK(at)
 	}, [at, k])
 	useEffect(() => {
-		if (last) markDone(chapter)
-	}, [last, chapter])
+		if (last || (g.phase === 'over' && g.winner === 'heroes')) markDone(chapter)
+	}, [last, chapter, g.phase, g.winner])
 
 	const box = useRef<HTMLDivElement>(null)
 	const [rect, setRect] = useState<DOMRect | null>(null)
@@ -97,10 +97,12 @@ export function Lesson({ chapter, g, ui, k, setK, onHome, onChapter }: { chapter
 									Next chapter
 								</button>
 							)}
-							<button className={next ? '' : 'primary'} onClick={leave}>
-								Keep playing
-							</button>
-							<button onClick={() => (leave(), onHome())}>Home</button>
+							{g.phase !== 'over' && (
+								<button className={next ? '' : 'primary'} onClick={leave}>
+									Keep playing
+								</button>
+							)}
+							<button className={next || g.phase !== 'over' ? '' : 'primary'} onClick={() => (leave(), onHome())}>Home</button>
 						</>
 					) : (
 						s.next && (
