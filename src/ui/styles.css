@@ -6213,3 +6213,79 @@ body:has(.ask-back, .manual-pop-wrap) .lesson {
 		visibility: hidden;
 	}
 }
+
+/* ═════════ the coach (coach.ts): a caption on the hand bar, and a ring around what it suggests ═════════ */
+.coach-box {
+	display: block;
+	box-sizing: border-box;
+	width: min(560px, 100%);
+	min-height: 44px;
+	margin: 0 auto 8px;
+	padding: 6px 12px 8px;
+	text-align: left;
+	background: #fff6d5;
+	color: #000;
+	border: 3px solid #000;
+	border-radius: 3px;
+	box-shadow: 4px 4px 0 #000;
+	font-family: 'Comic Neue', 'Comic Sans MS', sans-serif;
+	font-size: 1rem;
+	font-weight: 400;
+	letter-spacing: 0;
+	line-height: 1.25;
+	text-transform: none;
+	white-space: normal;
+}
+.trays .coach-box {
+	flex: none;
+	width: 100%;
+	margin: 0;
+}
+.coach-box b {
+	font-size: 1.1rem;
+}
+.coach-box b i {
+	margin-right: 4px;
+	padding: 0 7px;
+	background: #b5121b;
+	color: #fff;
+	font-family: 'Bangers', Impact, sans-serif;
+	font-style: normal;
+	font-weight: 400;
+	letter-spacing: 0.05em;
+}
+.coach-box span {
+	display: block;
+	margin-top: 2px;
+}
+.coach-box small {
+	margin-left: 8px;
+	color: #0b3f8f;
+	font-weight: 700;
+}
+.hcard.coach > img,
+.hcard.coach > .textcard,
+.tile.coach > img,
+.tile.coach > .textcard,
+.tile.coach > .drone-back,
+.pick-cards button.coach,
+.dock button.coach,
+.tray button.coach {
+	outline: 4px solid #ffd400;
+	outline-offset: 2px;
+}
+@media (max-height: 500px) {
+	.coach-box {
+		width: fit-content;
+		max-width: 100%;
+		margin-bottom: 4px;
+		padding: 3px 10px;
+	}
+	.coach-box:not(.open) {
+		min-height: 34px;
+	}
+	/* no room for both: the coach's reason says it shorter */
+	.trays:has(.coach-box) .rule-note {
+		display: none;
+	}
+}

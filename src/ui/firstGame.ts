@@ -155,7 +155,7 @@ export const FIRST_GAME_STEPS: Step[] = [
 	{
 		key: 'start',
 		title: 'You are ready!',
-		body: (w) => `${w.replaces ? 'This takes the place of the game you have saved. ' : ''}Losing a first game is normal. Small tips pop up when something new happens, and “Rules” is always at the top.`,
+		body: (w) => `${w.replaces ? 'This takes the place of the game you have saved. ' : ''}Losing a first game is normal. A coach suggests a move whenever it is up to you. “Coach” at the top turns that off and on.`,
 		target: () => NEXT,
 		back: on(3).back,
 		done: () => false,

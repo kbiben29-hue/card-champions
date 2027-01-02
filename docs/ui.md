@@ -82,3 +82,10 @@ Moved from CLAUDE.md.
 - `src/ui/lesson.test.ts` plays each chapter: a new step needs its move in `follow()` and its numbers in "what each step says is true".
 - Sideways phones: the defend buttons are smaller (`@media (max-height: 500px)` at the end of `styles.css`), so "Don't defend" fits above the hand with an ally in play, beside the caption; with four or more answers they stand two beside each other.
 - Over the ally limit, the question shows the allies as cards to tap (it lies over the ones on the table on a sideways phone).
+- `src/ui/coach.ts` (step 13): `adviceFor(g, p)` gives one suggested move, its reason, and what to ring (`uids`, `act` = a button's `data-act`, `end` = End turn). It tries every
+  move on a copy (`trial()`, questions answered by `worth()`), so a suggestion is always allowed and its numbers are what really happens. `unseen()` puts hidden cards in a fixed
+  order first: never skip it, or the coach gives secrets away; a Drone is never named. Order in `turn()`: win, main scheme, hit points, minions, side schemes and threat, cards (`value()` minus what pays for
+  them), the villain, change form or end the turn. `question()` does mulligan, defend, ally limit, targets and choices, and says "Your call" when nothing is clearly better. Nothing for a card done by hand.
+  The numbers were tuned on 300 Rhino games: followed blindly it wins about 6% (`autoplay.ts`: none), so it teaches priorities but is no expert.
+  `Board.tsx`: `CoachBox` stands on the hand bar, or under the question; "Coach" in the top bar (`champions.coach`) switches it. Off in a normal game until switched on, on after a lesson ("Keep playing")
+  and after the guided New game. Silent during lessons, online and in 1 v 1. Tests: `coach.test.ts`.

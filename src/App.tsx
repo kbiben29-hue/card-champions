@@ -4,6 +4,7 @@ import { AskGemini } from './ui/AskGemini'
 import { Board } from './ui/Board'
 import { Home, JoinScreen, Learn, NewGame, type SetupResult } from './ui/Screens'
 import { chapterOf, markDone, practiceGame, savePlace, type Chapter } from './ui/chapters'
+import { setCoach } from './ui/coach'
 import { FIRST_GAME } from './ui/firstGame'
 import { hostGame, joinGame, newGameCode, type Conn, type Host } from './net/transport'
 import { JoinQr } from './ui/Qr'
@@ -285,7 +286,10 @@ function TheApp() {
 		if (screen.k === 'new') return (
 				<NewGame
 					onStart={(r) => {
-						if (screen.guide) markDone(FIRST_GAME)
+						if (screen.guide) {
+							markDone(FIRST_GAME)
+							setCoach(true) // the first real game comes with the coach
+						}
 						start(r)
 					}}
 					onBack={() => setScreen({ k: screen.guide ? 'learn' : 'home' })}

@@ -48,6 +48,7 @@ import {
 	shownUnder,
 } from '../engine/engine'
 import { parse } from '../engine/text'
+import { adviceFor, coachOn, setCoach, type Advice } from './coach'
 import { loadPlace, savePlace, type Chapter } from './chapters'
 import { Lesson } from './spotlight'
 import { CardImg, isLandscape, RulesText, cardTitle } from './Card'
@@ -125,6 +126,9 @@ export function Board({
 	const [openPile, setOpenPile] = useState<PileName | null>(null)
 	const [tips, setTipsState] = useState(tipsOn)
 	const [tip, setTip] = useState<Rule | null>(null)
+	// the coach (coach.ts): on after a lesson, or switched on in a normal game
+	const [coach, setCoachState] = useState(() => coachOn(!!chapter))
+	const switchCoach = (on: boolean) => (setCoach(on), setCoachState(on))
 	const seenTips = useRef<Set<string>>(new Set())
 	const logSeen = useRef(0)
 	useEffect(() => {
@@ -166,6 +170,20 @@ export function Board({
 	useEffect(() => {
 		if (!myTurn) setEnding(false)
 	}, [myTurn])
+
+	const canCoach = g.mode === 'coop' && g.players.every((p) => canControl(p.id))
+	const advice = useMemo(() => {
+		if (!coach || !canCoach || lessonOn || !canControl(me)) return null
+		try {
+			return adviceFor(g, me)
+		} catch {
+			return null // a card the coach trips over: no advice, and the game goes on
+		}
+	}, [g, me, coach, canCoach, lessonOn])
+	const coached = (u: number) => !!advice?.uids.includes(u)
+	const coachAct = (k: string) => (advice?.act === k ? 'coach' : '')
+	/** What the coach would answer: undefined when it has nothing to say. */
+	const coachAnswer = advice?.intent?.t === 'answer' ? (advice.intent.value as number | null) : undefined
 
 	const send = (it: Intent) => {
 		const e = dispatch(it)
@@ -538,7 +556,7 @@ export function Board({
 		pl.special && spellTop !== undefined && <Pile label={pl.special.name} n={pl.special.deck.length} code={g.insts[spellTop].code} onTap={() => tapCard(spellTop)} />
 	)
 	const tile = (x: Inst, opts: { size?: 'v' | 'm' | 's' | 'land' | 'land-s'; mine?: boolean; showHp?: boolean; label?: boolean } = {}) => (
-		<Tile key={x.uid} g={g} x={x} size={opts.size ?? 'm'} label={opts.label} glow={glow.has(x.uid)} selected={sel === x.uid} marked={marked.includes(x.uid)} {...dragProps(x.uid, !!opts.mine)} />
+		<Tile key={x.uid} g={g} x={x} size={opts.size ?? 'm'} label={opts.label} glow={glow.has(x.uid)} selected={sel === x.uid} marked={marked.includes(x.uid)} coach={coached(x.uid)} {...dragProps(x.uid, !!opts.mine)} />
 	)
 
 	const villain = g.insts[ar.villain]
@@ -692,7 +710,7 @@ export function Board({
 							<div
 								key={u}
 								data-uid={u}
-								className={`hand-card ${playable(u) ? 'playable' : ''} ${sel === u ? 'selected' : ''} ${marked.includes(u) ? 'marked' : ''} ${glow.has(u) ? 'glow' : ''}`}
+								className={`hand-card ${playable(u) ? 'playable' : ''} ${sel === u ? 'selected' : ''} ${marked.includes(u) ? 'marked' : ''} ${glow.has(u) ? 'glow' : ''} ${coached(u) ? 'coach' : ''}`}
 								style={{ transform: `translateY(${lift}px) rotate(${rot}deg)`, zIndex: sel === u ? 50 : k }}
 								{...dragProps(u, true)}
 							>
@@ -738,6 +756,11 @@ export function Board({
 			)}
 			{netBadge}
 			<span className="grow" />
+			{canCoach && !lessonOn && (
+				<button data-tool="coach" className={coach ? 'on' : ''} aria-pressed={coach} title={coach ? 'Turn the coach off' : 'Turn the coach on: one suggested move, with the reason'} onClick={() => switchCoach(!coach)}>
+					Coach
+				</button>
+			)}
 			<button data-tool="rules" className={showRef ? 'on' : ''} onClick={() => setShowRef(!showRef)}>
 				Rules
 			</button>
@@ -749,7 +772,7 @@ export function Board({
 
 	// a gentle warning: in hero form with little health left, the villain will attack you
 	const hp0 = g.insts[pl.ident] ? stat(g, pl.ident, 'hp') - g.insts[pl.ident].dmg : 0
-	const lowHp = myTurn && !lessonOn && pl.form === 'hero' && !pl.flippedThisRound && hp0 <= Math.max(3, Math.ceil(stat(g, pl.ident, 'hp') * 0.4))
+	const lowHp = myTurn && !lessonOn && !advice && pl.form === 'hero' && !pl.flippedThisRound && hp0 <= Math.max(3, Math.ceil(stat(g, pl.ident, 'hp') * 0.4))
 	const mustDo = myTurn ? forcedLeft(g, me).map((o) => nameOf(g, o.uid)) : []
 	const forcedNote = mustDo.length > 0 && <span className="hint warn">Forced Action still to use: {mustDo.join(', ')}. Use it when it suits you, or it happens before the player phase ends.</span>
 	const actionBar = myTurn && !aim && (
@@ -773,7 +796,7 @@ export function Board({
 
 	// an explanation in the lesson may point at what the question would cover: it waits
 	const lessonHolds = lessonOn && !!chapter.steps[lk].next
-	const prompt = myPrompt && !hidePrompt && !lessonHolds && <PromptBox g={g} p={myPrompt} me={me} marked={marked} send={send} onHide={() => setHidePrompt(true)} onPile={setOpenPile} onAsk={onAsk} />
+	const prompt = myPrompt && !hidePrompt && !lessonHolds && <PromptBox g={g} p={myPrompt} me={me} marked={marked} coach={coachAnswer} send={send} onHide={() => setHidePrompt(true)} onPile={setOpenPile} onAsk={onAsk} />
 	const waiting = head && !myPrompt && <div className="tray waiting">Waiting for {g.players[head.who]?.name}…</div>
 	const aimBox = aim && (
 		<div className="tray aim">
@@ -1001,8 +1024,11 @@ export function Board({
 			</section>
 		</main>
 	)
+	// the advice stands on the hand bar, in the page, so it never lies over the table; with a question, right under it
+	const coachBox = advice && !aim && !ending && <CoachBox a={advice} />
 	const handbar = (
 		<section className="handbar">
+			{!head && coachBox}
 			<div className="dock">
 				<button className="ask-btn" onClick={onAsk} title="Ask about the game">
 					Ask
@@ -1011,12 +1037,12 @@ export function Board({
 				{myTurn && !aim && !ending && (
 					<span className="acts">
 						{idAct.map((a, k) => (
-							<button key={k} className={`act act-${k}`} data-act={a.intent.t === 'basic' ? a.intent.power : a.intent.t} disabled={!!a.why} title={a.why ? `${a.label} — ${a.why}` : a.label} onClick={() => startAim(a.intent)}>
+							<button key={k} className={`act act-${k} ${coachAct(a.intent.t === 'basic' ? a.intent.power : a.intent.t)}`} data-act={a.intent.t === 'basic' ? a.intent.power : a.intent.t} disabled={!!a.why} title={a.why ? `${a.label} — ${a.why}` : a.label} onClick={() => startAim(a.intent)}>
 								{a.intent.t === 'ability' ? `${a.label.split(':')[0]} ability` : a.intent.t === 'flip' && a.intent.to ? <span className="form-card"><CardImg code={a.intent.to} /></span> : a.label}
 							</button>
 						))}
 						{lowHp && <span className="hint warn">Low on health: flip to {card(g.players[me].alter).n} and Recover before you end your turn.</span>}
-						<button className="primary end" onClick={() => setEnding(true)}>
+						<button className={`primary end ${coachAct('end')}`} onClick={() => setEnding(true)}>
 							End turn
 						</button>
 					</span>
@@ -1025,7 +1051,7 @@ export function Board({
 					<span className="acts">
 						{forcedNote}
 						<span className="hint">Tap cards to discard before drawing up to {handSize(g, me)}</span>
-						<button className="primary end" onClick={() => (send({ t: 'endTurn', player: me, discard: marked }), setEnding(false), setMarked([]))}>
+						<button className={`primary end ${coachAct('end')}`} onClick={() => (send({ t: 'endTurn', player: me, discard: marked }), setEnding(false), setMarked([]))}>
 							End turn{marked.length ? ` (discard ${marked.length})` : ''}
 						</button>
 						<button onClick={() => (setEnding(false), setMarked([]))}>Back</button>
@@ -1041,7 +1067,7 @@ export function Board({
 						<div
 							key={u}
 							data-uid={u}
-							className={`hcard ${playable(u) ? 'playable' : ''} ${sel === u ? 'selected' : ''} ${marked.includes(u) ? 'marked' : ''} ${glow.has(u) ? 'glow' : ''}`}
+							className={`hcard ${playable(u) ? 'playable' : ''} ${sel === u ? 'selected' : ''} ${marked.includes(u) ? 'marked' : ''} ${glow.has(u) ? 'glow' : ''} ${coached(u) ? 'coach' : ''}`}
 							style={{ ['--r' as string]: `${(k - mid) * Math.min(4, 24 / n)}deg`, ['--y' as string]: `${Math.abs(k - mid) ** 1.6 * 2}px`, zIndex: sel === u ? 50 : k }}
 							{...dragProps(u, true)}
 						>
@@ -1071,6 +1097,7 @@ export function Board({
 			{lessonOn && !intro && <Lesson chapter={chapter} g={g} ui={{ aiming: !!aim, ending, seen }} k={lk} setK={setLk} onHome={onMenu} onChapter={(c) => onChapter?.(c)} onFirstGame={() => onFirstGame?.()} />}
 			<div className="trays">
 				{prompt}
+				{prompt && coachBox}
 				{waiting}
 				{aimBox}
 			</div>
@@ -1107,6 +1134,19 @@ export function Board({
 	)
 }
 
+/** The coach's one suggestion and its reason. Sideways on a phone only the move shows; a tap opens the reason. */
+function CoachBox({ a }: { a: Advice }) {
+	const [open, setOpen] = useState(() => !matchMedia('(max-height: 500px)').matches)
+	return (
+		<button className={`coach-box ${open ? 'open' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+			<b>
+				<i>Coach</i> {a.what}
+			</b>
+			{open ? <span>{a.why}</span> : <small>Why?</small>}
+		</button>
+	)
+}
+
 /** A comic caption box: the label in the corner of each panel. */
 function Caption({ children }: { children: React.ReactNode }) {
 	return <div className="caption">{children}</div>
@@ -1120,7 +1160,7 @@ function Spotlight({ code }: { code: string }) {
 	)
 }
 
-function Tile({ g, x, size, glow, selected, marked, label, ...rest }: { g: Game; x: Inst; size: string; glow: boolean; selected: boolean; marked: boolean; label?: boolean } & React.HTMLAttributes<HTMLDivElement>) {
+function Tile({ g, x, size, glow, selected, marked, coach, label, ...rest }: { g: Game; x: Inst; size: string; glow: boolean; selected: boolean; marked: boolean; coach?: boolean; label?: boolean } & React.HTMLAttributes<HTMLDivElement>) {
 	const c = card(x.code)
 	const hp = c.hp !== undefined || x.zone === 'identity' ? stat(g, x.uid, 'hp') : undefined
 	const isScheme = x.zone === 'main' || x.zone === 'side'
@@ -1132,7 +1172,7 @@ function Tile({ g, x, size, glow, selected, marked, label, ...rest }: { g: Game;
 	return (
 		<div
 			data-uid={x.uid}
-			className={`tile size-${size} ${land ? 'land' : ''} ${x.ex ? 'exhausted' : ''} ${glow ? 'glow' : ''} ${selected ? 'selected' : ''} ${marked ? 'marked' : ''} ${x.facedown && energy ? 'form-off' : ''} zone-${x.zone}`}
+			className={`tile size-${size} ${land ? 'land' : ''} ${x.ex ? 'exhausted' : ''} ${glow ? 'glow' : ''} ${selected ? 'selected' : ''} ${marked ? 'marked' : ''} ${coach ? 'coach' : ''} ${x.facedown && energy ? 'form-off' : ''} zone-${x.zone}`}
 			title={cardTitle(x.code)}
 			style={{ ['--tilt' as string]: `${((x.uid * 37) % 7) - 3}deg` }}
 			{...rest}
@@ -1296,7 +1336,8 @@ function Counters({ g, me, send }: { g: Game; me: number; send: Dispatch }) {
 	)
 }
 
-function PromptBox({ g, p, me, marked, send, onHide, onPile, onAsk }: { onAsk: () => void; onPile: (k: PileName) => void; g: Game; p: Prompt; me: number; marked: number[]; send: Dispatch; onHide: () => void }) {
+function PromptBox({ g, p, me, marked, coach, send, onHide, onPile, onAsk }: { onAsk: () => void; onPile: (k: PileName) => void; g: Game; p: Prompt; me: number; marked: number[]; /** the coach's answer */ coach?: number | null; send: Dispatch; onHide: () => void }) {
+	const ring = (v: number | null) => (coach !== undefined && coach === v ? 'coach' : '')
 	const nm = (u: number) => (g.insts[u] ? nameOf(g, u) : '?')
 	const body = (() => {
 		switch (p.kind) {
@@ -1315,7 +1356,7 @@ function PromptBox({ g, p, me, marked, send, onHide, onPile, onAsk }: { onAsk: (
 						<p>Tap a glowing card, or pick:</p>
 						<div className="opts">
 							{p.options.map((u) => (
-								<button key={u} onClick={() => send({ t: 'answer', player: me, value: u })}>
+								<button key={u} className={ring(u)} onClick={() => send({ t: 'answer', player: me, value: u })}>
 									{nm(u)}
 								</button>
 							))}
@@ -1331,18 +1372,18 @@ function PromptBox({ g, p, me, marked, send, onHide, onPile, onAsk }: { onAsk: (
 				return (
 					<div className="opts">
 						{p.options.map((u) => (
-							<button key={u} className="primary" onClick={() => send({ t: 'answer', player: me, value: u })}>
+							<button key={u} className={`primary ${ring(u)}`} onClick={() => send({ t: 'answer', player: me, value: u })}>
 								{g.insts[u].zone === 'identity' ? `Defend with ${nm(u)} (DEF ${stat(g, u, 'def')})` : `${nm(u)} defends (takes the hit)`}
 							</button>
 						))}
-						{!p.must && <button onClick={() => send({ t: 'answer', player: me, value: null })}>Don't defend</button>}
+						{!p.must && <button className={ring(null)} onClick={() => send({ t: 'answer', player: me, value: null })}>Don't defend</button>}
 					</div>
 				)
 			case 'choose':
 				return (
 					<div className="opts col">
 						{p.options.map((o, k) => (
-							<button key={k} onClick={() => send({ t: 'answer', player: me, value: k })}>
+							<button key={k} className={ring(k)} onClick={() => send({ t: 'answer', player: me, value: k })}>
 								{o}
 							</button>
 						))}
@@ -1352,11 +1393,11 @@ function PromptBox({ g, p, me, marked, send, onHide, onPile, onAsk }: { onAsk: (
 				return (
 					<div className="opts col">
 						{p.options.map((o, k) => (
-							<button key={k} className="primary" onClick={() => send({ t: 'answer', player: me, value: k })}>
+							<button key={k} className={`primary ${ring(k)}`} onClick={() => send({ t: 'answer', player: me, value: k })}>
 								{o.label}
 							</button>
 						))}
-						<button onClick={() => send({ t: 'answer', player: me, value: null })}>No</button>
+						<button className={ring(null)} onClick={() => send({ t: 'answer', player: me, value: null })}>No</button>
 					</div>
 				)
 			case 'manual':
@@ -1380,7 +1421,7 @@ function PromptBox({ g, p, me, marked, send, onHide, onPile, onAsk }: { onAsk: (
 				return (
 					<div className="pick-cards">
 						{p.options.map((u, k) => (
-							<button key={u} onClick={() => send({ t: 'answer', player: me, value: u })}>
+							<button key={u} className={ring(u)} onClick={() => send({ t: 'answer', player: me, value: u })}>
 								{p.down ? <div className="textcard facedown">{p.down[k]}</div> : <CardImg code={g.insts[u].code} />}
 							</button>
 						))}
@@ -1396,7 +1437,7 @@ function PromptBox({ g, p, me, marked, send, onHide, onPile, onAsk }: { onAsk: (
 				return (
 					<div className="pick-cards">
 						{(p.options ?? limited(g, me)).map((u) => (
-							<button key={u} aria-label={`Discard ${nm(u)}`} onClick={() => send({ t: 'answer', player: me, value: u })}>
+							<button key={u} className={ring(u)} aria-label={`Discard ${nm(u)}`} onClick={() => send({ t: 'answer', player: me, value: u })}>
 								<CardImg code={g.insts[u].code} />
 								{face(g.insts[u]).t === 'ally' && <small>♥ {stat(g, u, 'hp') - g.insts[u].dmg} left</small>}
 							</button>
