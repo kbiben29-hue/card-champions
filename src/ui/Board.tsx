@@ -74,6 +74,7 @@ export function Board({
 	canControl,
 	chapter,
 	onChapter,
+	onFirstGame,
 	netBadge,
 	pocket = false,
 	tall = false,
@@ -92,6 +93,7 @@ export function Board({
 	/** A lesson (chapters.ts), and how to start another one. */
 	chapter?: Chapter
 	onChapter?: (c: Chapter) => void
+	onFirstGame?: () => void
 	netBadge?: React.ReactNode
 	pocket?: boolean
 	tall?: boolean
@@ -1066,7 +1068,7 @@ export function Board({
 				</>,
 				document.body,
 			)}
-			{lessonOn && !intro && <Lesson chapter={chapter} g={g} ui={{ aiming: !!aim, ending, seen }} k={lk} setK={setLk} onHome={onMenu} onChapter={(c) => onChapter?.(c)} />}
+			{lessonOn && !intro && <Lesson chapter={chapter} g={g} ui={{ aiming: !!aim, ending, seen }} k={lk} setK={setLk} onHome={onMenu} onChapter={(c) => onChapter?.(c)} onFirstGame={() => onFirstGame?.()} />}
 			<div className="trays">
 				{prompt}
 				{waiting}

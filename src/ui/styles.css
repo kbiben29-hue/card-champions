@@ -6179,6 +6179,31 @@ body:has(.ask-back, .manual-pop-wrap) .lesson {
 	color: #1b1b24;
 	font-weight: 700;
 }
+/* the guided New game (firstGame.ts): the good first heroes or villains, in one row at the left, so the caption has room under or beside it */
+.first-picks {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 116px);
+	gap: 0.5rem;
+	width: fit-content;
+	max-width: 100%;
+	margin-bottom: 0.8rem;
+}
+.first-picks .from {
+	display: none;
+}
+@media (max-height: 500px) {
+	.first-picks {
+		grid-auto-columns: 92px;
+	}
+	.guided .chosen {
+		position: static;
+	}
+}
+/* “Next” on the left, like in the captions: the left thumb gets there */
+.guided .wiz-foot {
+	flex-direction: row-reverse;
+}
 /* the tutorial says "tap Crowd Control" (chapter 7), “tap Vulture” (chapter 8) and “tap Rhino” (chapter 9): sideways, the question would lie
    over that very card. The whole .trays box goes, or it still catches the tap */
 @media (max-height: 500px) {

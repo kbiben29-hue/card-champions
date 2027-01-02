@@ -3,7 +3,8 @@ import { apply, newGame, type Game, type Intent, type PlayerSetup, type Setup } 
 import { AskGemini } from './ui/AskGemini'
 import { Board } from './ui/Board'
 import { Home, JoinScreen, Learn, NewGame, type SetupResult } from './ui/Screens'
-import { chapterOf, practiceGame, savePlace, type Chapter } from './ui/chapters'
+import { chapterOf, markDone, practiceGame, savePlace, type Chapter } from './ui/chapters'
+import { FIRST_GAME } from './ui/firstGame'
 import { hostGame, joinGame, newGameCode, type Conn, type Host } from './net/transport'
 import { JoinQr } from './ui/Qr'
 import { FxDemo } from './ui/fx'
@@ -74,7 +75,7 @@ export default function App() {
 
 function TheApp() {
 	const [session, setSession] = useState<Session | null>(null)
-	const [screen, setScreen] = useState<{ k: 'home' } | { k: 'learn' } | { k: 'new'; host?: boolean } | { k: 'join'; code?: string } | { k: 'lobby' }>(() => {
+	const [screen, setScreen] = useState<{ k: 'home' } | { k: 'learn' } | { k: 'new'; host?: boolean; guide?: boolean } | { k: 'join'; code?: string } | { k: 'lobby' }>(() => {
 		const j = joinCodeFromUrl()
 		return j ? { k: 'join', code: j } : { k: 'home' }
 	})
@@ -279,9 +280,20 @@ function TheApp() {
 		if (screen.k === 'learn') {
 			const l = loadSave(LESSON_SAVE)
 			const c = l && l.history[l.history.length - 1]?.phase !== 'over' ? chapterOf(l.chapter) : undefined
-			return <Learn onBack={() => setScreen({ k: 'home' })} onStart={startChapter} going={c} onGoOn={() => ((lastActor.current = null), setSession(l))} />
+			return <Learn onBack={() => setScreen({ k: 'home' })} onStart={startChapter} onFirstGame={() => setScreen({ k: 'new', guide: true })} going={c} onGoOn={() => ((lastActor.current = null), setSession(l))} />
 		}
-		if (screen.k === 'new') return <NewGame onStart={start} onBack={() => setScreen({ k: 'home' })} hostOnline={screen.host} />
+		if (screen.k === 'new') return (
+				<NewGame
+					onStart={(r) => {
+						if (screen.guide) markDone(FIRST_GAME)
+						start(r)
+					}}
+					onBack={() => setScreen({ k: screen.guide ? 'learn' : 'home' })}
+					hostOnline={screen.host}
+					guide={screen.guide}
+					replaces={!!saved}
+				/>
+			)
 		if (screen.k === 'join')
 			return screen.code ? (
 				<NewGame onStart={() => {}} onBack={() => setScreen({ k: 'home' })} onGuest={(p) => openGuest(screen.code!, { ...p, name: 'Friend' })} />
@@ -325,6 +337,7 @@ function TheApp() {
 			g={g}
 			chapter={chapterOf(session.chapter)}
 			onChapter={startChapter}
+			onFirstGame={() => (setSession(null), setScreen({ k: 'new', guide: true }))}
 			viewer={me}
 			setViewer={(p) => (seat === undefined ? setViewer(p) : undefined)}
 			layout={consoleLayout ? 'console' : 'table'}

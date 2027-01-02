@@ -13,24 +13,25 @@ export interface LessonUI {
 	/** What was opened or tapped since this step began: card, hand (a card in hand), pile, log, rules, undo. */
 	seen?: string[]
 }
-export interface LessonStep {
+/** `G` is what a step looks at: the game, or the new-game wizard (firstGame.ts). */
+export interface LessonStep<G = Game, U = LessonUI> {
 	/** The saved place: never change it. */
 	key: string
-	title: string
-	body: string | ((g: Game) => string)
+	title: string | ((g: G) => string)
+	body: string | ((g: G) => string)
 	/** CSS selector of what to point at (null: it isn't there, so an explanation of it is passed over). */
-	target?: (g: Game) => string | null
+	target?: (g: G) => string | null
 	/** What to point at instead while the player picks a target on the table (after “Thwart”, say). */
-	aim?: (g: Game) => string | null
+	aim?: (g: G) => string | null
 	/** Show a "Next" button (otherwise the step waits for `done`). */
 	next?: boolean
-	done?: (g: Game, ui: LessonUI) => boolean
+	done?: (g: G, ui: U) => boolean
 	/** What to do, in a few words. */
-	todo?: string
+	todo?: string | ((g: G) => string)
 	/** The player undid what this step needs: the key of the step to go back to. */
-	back?: (g: Game, ui: LessonUI) => string | null
+	back?: (g: G, ui: U) => string | null
 	/** This step's moment has passed (or never came): go on without it. */
-	skip?: (g: Game) => boolean
+	skip?: (g: G) => boolean
 }
 
 /** A card on the table. */

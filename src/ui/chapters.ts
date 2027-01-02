@@ -159,7 +159,7 @@ export function chaptersDone(): string[] {
 		return []
 	}
 }
-export function markDone(c: Chapter) {
+export function markDone(c: Pick<Chapter, 'key' | 'unfinished'>) {
 	const done = chaptersDone()
 	if (c.unfinished || done.includes(c.key)) return
 	try {
@@ -193,7 +193,7 @@ export function savePlace(steps: LessonStep[], k: number) {
 }
 
 /** Where the lesson is now, from where it was: on past what the player did and what no longer applies, back if they undid it. */
-export function lessonAt(steps: LessonStep[], g: Game, k: number, ui: LessonUI): number {
+export function lessonAt<G = Game, U = LessonUI>(steps: LessonStep<G, U>[], g: G, k: number, ui: U): number {
 	let i = k
 	for (let n = 0; n < 2 * steps.length && i < steps.length; n++) {
 		const s = steps[i]
@@ -209,7 +209,7 @@ export function lessonAt(steps: LessonStep[], g: Game, k: number, ui: LessonUI):
 }
 
 /** The explanation before step `k` that still makes sense (not something already done), or -1. */
-export function stepBefore(steps: LessonStep[], g: Game, k: number, ui: LessonUI): number {
+export function stepBefore<G = Game, U = LessonUI>(steps: LessonStep<G, U>[], g: G, k: number, ui: U): number {
 	let i = k - 1
 	while (i >= 0 && !(steps[i].next && lessonAt(steps, g, i, ui) === i)) i--
 	return i

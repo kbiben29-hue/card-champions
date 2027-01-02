@@ -9,7 +9,9 @@ import { deckCodes, deckSize, fromMarvelCdb, packAspect, PRECONS, preconDeck, ty
 import type { PlayerSetup, Setup } from '../engine/engine'
 import { CardImg } from './Card'
 import { chapterNo, CHAPTERS, chaptersDone, type Chapter } from './chapters'
+import { FIRST_GAME, FIRST_GAME_STEPS, FIRST_HEROES, FIRST_VILLAINS } from './firstGame'
 import { RULES } from './rules'
+import { GameGuide } from './spotlight'
 
 export type Mode = 'solo' | 'two' | 'coop' | 'pvp'
 
@@ -78,7 +80,7 @@ export function Home({ onNew, onResume, resumeLabel, onJoin, onLearn }: { onLear
 }
 
 /** The tutorial's chapters. */
-export function Learn({ onBack, onStart, going, onGoOn }: { onBack: () => void; onStart: (c: Chapter) => void; /** The chapter whose practice game is saved. */ going?: Chapter; onGoOn: () => void }) {
+export function Learn({ onBack, onStart, onFirstGame, going, onGoOn }: { onFirstGame: () => void; onBack: () => void; onStart: (c: Chapter) => void; /** The chapter whose practice game is saved. */ going?: Chapter; onGoOn: () => void }) {
 	const done = chaptersDone()
 	return (
 		<div className="screen home learn-screen">
@@ -110,6 +112,16 @@ export function Learn({ onBack, onStart, going, onGoOn }: { onBack: () => void; 
 						</span>
 					</button>
 				))}
+				<button className="mode-card learn" onClick={onFirstGame}>
+					<span className="faces n1">
+						<Face code={FIRST_GAME.face} />
+					</span>
+					<b>
+						{CHAPTERS.length + 1}. {FIRST_GAME.title}
+						{done.includes(FIRST_GAME.key) ? ' ✓' : ''}
+					</b>
+					<span>{FIRST_GAME.about}</span>
+				</button>
 			</div>
 			<p className="fine">Practice games have their own save, so a game you are playing stays safe.</p>
 			<button onClick={onBack}>Back</button>
@@ -159,12 +171,18 @@ export function NewGame({
 	guestMode,
 	onGuest,
 	hostOnline,
+	guide,
+	replaces,
 }: {
 	onStart: (r: SetupResult) => void
 	onBack: () => void
 	guestMode?: Mode
 	onGuest?: (p: PlayerSetup) => void
 	hostOnline?: boolean
+	/** The tutorial's guided New game (firstGame.ts). */
+	guide?: boolean
+	/** A game is saved that this one takes the place of. */
+	replaces?: boolean
 }) {
 	const guest = !!onGuest
 	const [step, setStep] = useState(guest ? 1 : 0)
@@ -186,6 +204,10 @@ export function NewGame({
 	const [resLeader, setResLeader] = useState('captain_america_leader')
 	const [modular, setModular] = useState<string[] | null>(null)
 	const [expert, setExpert] = useState(false)
+	const [gk, setGk] = useState(guide ? 0 : FIRST_GAME_STEPS.length)
+	const guiding = gk < FIRST_GAME_STEPS.length
+	const [pickedHero, setPickedHero] = useState(false)
+	const [pickedVillain, setPickedVillain] = useState(false)
 	const owned = (pack: string) => !coll || coll.has(pack)
 
 	const nSeats = guest ? 1 : mode === 'solo' ? 1 : mode === 'two' ? 2 : mode === 'pvp' ? (online ? 1 : 2) : online ? 1 : count
@@ -226,9 +248,9 @@ export function NewGame({
 	const back = () => (step === 0 || (guest && step === 1) ? onBack() : setStep(step - 1))
 
 	return (
-		<div className="screen wizard">
+		<div className={`screen wizard ${guide ? 'guided' : ''}`}>
 			<div className="wiz-head">
-				<button onClick={back}>← {step === 0 || guest ? 'Home' : 'Back'}</button>
+				<button onClick={back}>← {step > 0 && !guest ? 'Back' : guide ? 'Lessons' : 'Home'}</button>
 				<div className="wiz-steps">
 					{steps.map((s, k) => {
 						const idx = guest ? 1 : k
@@ -317,8 +339,19 @@ export function NewGame({
 						{(() => {
 							const k = Math.min(editing, nSeats - 1)
 							const s = seats[k]
+							const pick = (set: string) => {
+								setPickedHero(true)
+								upd(k, { kind: 'pre', hero: set, aspect: packAspect(set), cdb: null })
+							}
 							return (
 								<div className="seat-editor2">
+									{guide && (
+										<div className="first-picks">
+											{Object.keys(FIRST_HEROES).map((set) => (
+												<DeckTile key={set} set={set} on={s.hero === set} owned={owned} onPick={pick} />
+											))}
+										</div>
+									)}
 									{mode === 'coop' && !online && (
 										<div className="row">
 											<label>
@@ -335,9 +368,9 @@ export function NewGame({
 										</button>
 									</div>
 									{s.kind === 'pre' ? (
-										<DeckGallery value={s.hero} owned={owned} onPick={(set) => upd(k, { hero: set, aspect: packAspect(set), cdb: null })} />
+										<DeckGallery value={s.hero} owned={owned} onPick={pick} />
 									) : (
-										<CdbImport seat={s} onChange={(f) => upd(k, f)} onLoaded={(dl) => upd(k, { cdb: dl, hero: dl.hero, aspect: dl.aspect })} />
+										<CdbImport seat={s} onChange={(f) => upd(k, f)} onLoaded={(dl) => (setPickedHero(true), upd(k, { cdb: dl, hero: dl.hero, aspect: dl.aspect }))} />
 									)}
 									<div className="chosen">
 										<CardImg code={pictureOf(heroes().find((x) => x.set === s.hero)!.code, heroes().find((x) => x.set === s.hero)!.alter)} className="sum-img" />
@@ -359,7 +392,9 @@ export function NewGame({
 						scs={allScs}
 						value={scenario}
 						owned={owned}
+						first={guide}
 						onPick={(id) => {
+							setPickedVillain(true)
 							setScenario(id)
 							setModular(null)
 						}}
@@ -417,7 +452,7 @@ export function NewGame({
 							</div>
 							<div className="panel">
 								<h3>Difficulty</h3>
-								<div className="seg">
+								<div className="seg difficulty">
 									<button className={!expert ? 'on' : ''} onClick={() => setExpert(false)}>
 										Standard
 									</button>
@@ -437,7 +472,7 @@ export function NewGame({
 										</div>
 										{sc.special && <p className="warn">{sc.special}</p>}
 										<h3>Modular sets</h3>
-										<div className="chips">
+										<div className="chips mods">
 											{mods.map((m) => (
 												<span className="chip" key={m}>
 													{setInfo(m)?.name}
@@ -468,11 +503,12 @@ export function NewGame({
 			<div className="wiz-foot">
 				<button onClick={back}>Back</button>
 				<span className="grow" />
-				<button className="primary big" onClick={next}>
+				<button className="primary big" onClick={next} disabled={guiding && mode !== 'solo'}>
 					{guest ? 'Join the game' : step < last ? 'Next →' : online ? 'Invite my friend' : 'Start the game'}
 				</button>
 			</div>
 
+			{guiding && <GameGuide k={gk} setK={setGk} w={{ page: step, mode, hero: shown[0].hero, scenario: sc.id, mods, pickedHero, pickedVillain, replaces: !!replaces }} />}
 			{showColl && (
 				<Collection
 					coll={coll}
@@ -524,7 +560,7 @@ function CdbImport({ seat, onChange, onLoaded }: { seat: Seat; onChange: (f: Par
 	)
 }
 
-function VillainPicker({ scs, value, onPick, owned }: { scs: Scenario[]; value: string; onPick: (id: string) => void; owned: (p: string) => boolean }) {
+function VillainPicker({ scs, value, onPick, owned, first }: { /** Show the good first villains on top. */ first?: boolean; scs: Scenario[]; value: string; onPick: (id: string) => void; owned: (p: string) => boolean }) {
 	const packs = PACKS.filter((p) => scs.some((s) => s.pack === p.code))
 	const [pack, setPack] = useState<string | null>(null)
 	const [q, setQ] = useState('')
@@ -532,7 +568,24 @@ function VillainPicker({ scs, value, onPick, owned }: { scs: Scenario[]; value: 
 	if (pack === null && !found)
 		return (
 			<>
-				<h2>Choose an expansion</h2>
+				{first && (
+					<>
+						<h2>Choose a villain</h2>
+						<div className="first-picks">
+							{Object.entries(FIRST_VILLAINS).map(([id, f]) => {
+								const s = scs.find((x) => x.id === id)!
+								return (
+									<button key={id} className={`deck-tile ${value === id ? 'picked' : ''} ${owned(s.pack) ? '' : 'unowned'}`} onClick={() => onPick(id)}>
+										<CardImg code={scenarioPicture(s)} />
+										<b>{s.villainName}</b>
+										<small>{f.level}</small>
+									</button>
+								)
+							})}
+						</div>
+					</>
+				)}
+				<h2>{first ? 'Or choose an expansion' : 'Choose an expansion'}</h2>
 				<div className="filters">
 					<input className="search" placeholder="…or search for a villain" value={q} onChange={(e) => setQ(e.target.value)} />
 				</div>
@@ -575,6 +628,23 @@ function VillainPicker({ scs, value, onPick, owned }: { scs: Scenario[]; value: 
 	)
 }
 
+/** A hero with their premade deck, to tap. */
+function DeckTile({ set, on, owned, onPick }: { set: string; on: boolean; owned: (p: string) => boolean; onPick: (heroSet: string) => void }) {
+	const h = heroes().find((x) => x.set === set)!
+	const d = preconDeck(set)
+	return (
+		<button className={`deck-tile ${on ? 'picked' : ''} ${owned(h.pack) ? '' : 'unowned'}`} onClick={() => onPick(set)}>
+			<span className={`asp-band ${d.aspect}`} />
+			<CardImg code={pictureOf(h.code, h.alter)} />
+			<b>{h.name}</b>
+			<small>
+				{ASPECT_NAME[d.aspect] ?? d.aspect}
+				<span className="from"> · {packInfo(h.pack)?.name}</span>
+			</small>
+		</button>
+	)
+}
+
 function DeckGallery({ value, owned, onPick }: { value: string; owned: (p: string) => boolean; onPick: (heroSet: string) => void }) {
 	const [q, setQ] = useState('')
 	const [asp, setAsp] = useState<string | null>(null)
@@ -596,15 +666,8 @@ function DeckGallery({ value, owned, onPick }: { value: string; owned: (p: strin
 				</label>
 			</div>
 			<div className="deck-grid">
-				{list.map(({ p, h, d }) => (
-					<button key={p.set} className={`deck-tile ${value === p.set ? 'picked' : ''} ${owned(h!.pack) ? '' : 'unowned'}`} onClick={() => onPick(p.set)}>
-						<span className={`asp-band ${d.aspect}`} />
-						<CardImg code={pictureOf(h!.code, h!.alter)} />
-						<b>{h!.name}</b>
-						<small>
-							{ASPECT_NAME[d.aspect] ?? d.aspect} · {packInfo(h!.pack)?.name}
-						</small>
-					</button>
+				{list.map(({ p }) => (
+					<DeckTile key={p.set} set={p.set} on={value === p.set} owned={owned} onPick={onPick} />
 				))}
 			</div>
 		</>
